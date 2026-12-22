@@ -1,4 +1,4 @@
-// Смоук-тест игровой логики mountain_aul (v1.2.0): карты-переворашки, стадии ночи, двойной голос тхамады.
+// Смоук-тест игровой логики mountain_aul (v1.5.0): карты-переворашки, стадии ночи, выступления, двойной голос тхамады.
 // Запуск: npx tsx scripts/test-aul.ts
 import * as aulMod from '../games/mountain_aul/index.ts';
 const mountainAul: any = (aulMod as any).default?.default ?? (aulMod as any).default ?? aulMod;
@@ -7,6 +7,15 @@ let fails = 0;
 function check(name: string, cond: boolean, extra = '') {
   console.log((cond ? 'OK  ' : 'FAIL') + ' ' + name + (extra ? ` [${extra}]` : ''));
   if (!cond) fails++;
+}
+
+/** Тикать по таймерам, пока фаза не станет целевой (проходит выступления по одному тику) */
+function tickTo(state: any, phase: string, maxSteps = 200) {
+  let steps = 0;
+  while (state.phase !== phase && steps++ < maxSteps) {
+    state = mountainAul.onTick(state, Date.now() + 999_000).state;
+  }
+  return state;
 }
 
 const players = Array.from({ length: 10 }, (_, i) => ({ userId: i + 1, nickname: 'P' + (i + 1) }));
@@ -86,9 +95,8 @@ const privM: any = mountainAul.getPrivateView(state0, mafiaIds[0]);
 check('мафия видит напарника', privM.mafiaTeammates.length === 1 && privM.mafiaTeammates[0].userId === mafiaIds[1]);
 
 // 5. Вторая ночь: повторное лечение той же цели отклонено
-let cur = state0;
-for (let i = 0; i < 4; i++) cur = mountainAul.onTick(cur, Date.now() + 999_000).state;
-// morning -> day -> voting -> vote_result -> night
+let cur = tickTo(state0, 'night');
+// morning -> speeches -> day -> voting -> vote_result -> night
 check('наступила вторая ночь', cur.phase === 'night' && cur.dayNumber === 2 && cur.nightStageOrder[cur.nightStageIndex] === 'mafia');
 // чужаки пропускают ход (таймер стадии), лекарь ходит вторым
 cur = mountainAul.onTick(cur, Date.now() + 999_000).state;
@@ -104,9 +112,8 @@ const healTarget2 = cur.players.map((p: any) => p.userId)
 mountainAul.onAction(cur, doctorId, 'night_action', { targetId: healTarget2 });
 
 // 6. Двойной голос тхамады: дойдём до голосования и проголосуем
-let cur2 = cur;
-for (let i = 0; i < 4; i++) cur2 = mountainAul.onTick(cur2, Date.now() + 999_000).state;
-// после лекаря: стадия следопыта -> заговорщика -> утро -> день -> голосование
+let cur2 = tickTo(cur, 'voting');
+// после лекаря: стадия следопыта -> заговорщика -> утро -> выступления -> день -> голосование
 check('дошли до голосования', cur2.phase === 'voting');
 const pubV: any = mountainAul.getPublicView(cur2);
 check('ТВ видит не проголосовавших', Array.isArray(pubV.pendingVoters) && pubV.pendingVoters.length > 0);
@@ -135,7 +142,7 @@ check('таймер вышел — ночь стартует без отстав
 // 8. Результаты
 const results = mountainAul.getResults(cur2);
 check('results содержат survived/daysPlayed', results.every(r => typeof (r.stats as any).survived === 'boolean'));
-check('версия 1.4.0', (mountainAul as any).version === '1.4.0');
+check('версия 1.5.0', (mountainAul as any).version === '1.5.0');
 
 console.log(fails === 0 ? '\nALL PASSED' : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

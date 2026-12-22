@@ -72,7 +72,8 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
     reveal: { name: 'ОЗНАКОМЛЕНИЕ С РОЛЯМИ', emoji: '🎭', color: '#a855f7', bg: 'radial-gradient(circle at 50% 30%, #2e1065, #070912)' },
     night: { name: `НОЧЬ ${game.dayNumber}`, emoji: '🌙', color: '#818cf8', bg: 'radial-gradient(circle at 50% 30%, #1e1b4b, #030712)' },
     morning: { name: `УТРО ${game.dayNumber}`, emoji: '☀️', color: '#fbbf24', bg: 'radial-gradient(circle at 50% 30%, #78350f, #070912)' },
-    day: { name: `ДЕНЬ ${game.dayNumber}`, emoji: '💬', color: '#22d3ee', bg: 'radial-gradient(circle at 50% 30%, #0c4a6e, #070912)' },
+    speeches: { name: `ВЫСТУПЛЕНИЯ · ДЕНЬ ${game.dayNumber}`, emoji: '🎤', color: '#c084fc', bg: 'radial-gradient(circle at 50% 30%, #4a1d96, #070912)' },
+    day: { name: `ОБЩЕЕ ОБСУЖДЕНИЕ · ДЕНЬ ${game.dayNumber}`, emoji: '💬', color: '#22d3ee', bg: 'radial-gradient(circle at 50% 30%, #0c4a6e, #070912)' },
     voting: { name: 'ГОЛОСОВАНИЕ', emoji: '🗳', color: '#ec4899', bg: 'radial-gradient(circle at 50% 30%, #831843, #070912)' },
     vote_result: { name: 'ИТОГ ГОЛОСОВАНИЯ', emoji: '📊', color: '#f87171', bg: 'radial-gradient(circle at 50% 30%, #7f1d1d, #070912)' },
     finished: { name: 'ИГРА ЗАВЕРШЕНА', emoji: '🏆', color: '#4ade80', bg: 'radial-gradient(circle at 50% 30%, #14532d, #070912)' },
@@ -146,6 +147,24 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
               minWidth: 200, textAlign: 'center',
             }}>
             {timeStr}
+          </div>
+        )}
+      </div>
+
+      {/* Статистика дня: живых / выбыло / счёт голосов */}
+      <div style={{ display: 'flex', gap: 14, zIndex: 2, flexWrap: 'wrap' }}>
+        <div style={{ padding: '10px 22px', borderRadius: 14, background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.4)', fontSize: 20, fontWeight: 800, color: '#4ade80' }}>
+          🟢 Живых: {game.aliveCount}
+        </div>
+        <div style={{ padding: '10px 22px', borderRadius: 14, background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.4)', fontSize: 20, fontWeight: 800, color: '#f87171' }}>
+          ⚫ Выбыло: {game.dead.length}
+        </div>
+        {game.phase === 'voting' && (
+          <div style={{
+            padding: '10px 22px', borderRadius: 14, fontSize: 20, fontWeight: 800, color: '#ec4899',
+            background: 'rgba(236,72,153,0.1)', border: '1px solid rgba(236,72,153,0.4)',
+          }}>
+            🗳 Проголосовало: {game.votedCount} / {game.aliveCount}
           </div>
         )}
       </div>
@@ -237,6 +256,44 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
         </div>
       )}
 
+      {/* Выступления: большой экран текущего спикера */}
+      {game.phase === 'speeches' && game.speech && (
+        <div className="aul-anim-phase" style={{
+          padding: '26px 40px', borderRadius: 24,
+          background: 'linear-gradient(120deg, rgba(74,29,150,0.55), rgba(0,0,0,0.6))',
+          border: '2px solid #c084fc',
+          display: 'flex', alignItems: 'center', gap: 32,
+          boxShadow: '0 0 50px rgba(192,132,252,0.25)',
+        }}>
+          <div style={{ fontSize: 96, animation: 'aul-glow 2.5s ease-in-out infinite' }}>🎤</div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 20, opacity: 0.75, letterSpacing: 2 }}>
+              СЕЙЧАС ГОВОРИТ · ВЫСТУПЛЕНИЕ {game.speech.index} ИЗ {game.speech.total}
+            </div>
+            <div style={{ fontSize: 64, fontWeight: 900, color: '#e9d5ff', textShadow: '0 0 40px rgba(192,132,252,0.6)' }}>
+              {game.speech.nickname}
+            </div>
+          </div>
+          <div style={{ textAlign: 'right', maxWidth: 420 }}>
+            <div style={{ fontSize: 16, opacity: 0.75, marginBottom: 8 }}>
+              Дальше выступают:
+            </div>
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#d8b4fe' }}>
+              {game.speech.upcoming.length > 0
+                ? game.speech.upcoming.slice(0, 4).map((p: any) => p.nickname).join(' → ') + (game.speech.upcoming.length > 4 ? ` → … (${game.speech.upcoming.length})` : '')
+                : 'последнее выступление'}
+            </div>
+            <div style={{ marginTop: 10, height: 10, borderRadius: 5, overflow: 'hidden', background: 'rgba(0,0,0,0.5)' }}>
+              <div style={{
+                height: '100%', width: `${(game.speech.index / game.speech.total) * 100}%`,
+                background: 'linear-gradient(90deg, #c084fc, #8b5cf6)',
+                transition: 'width 0.5s ease',
+              }} />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Мигающее предупреждение с именами отставших (последние 10 секунд) */}
       {game.phase !== 'reveal' && warning && rotateName && (
         <div key={rotateName} style={{
@@ -264,31 +321,43 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
             🟢 Живые ({game.alive.length})
             {game.phase === 'voting' && (
               <span style={{ fontSize: 16, opacity: 0.75, marginLeft: 12 }}>
-                проголосовало: {game.votedCount} / {game.aliveCount}
+                живой счёт голосов
               </span>
             )}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {game.alive.map((p: any, i: number) => (
-              <div key={p.userId} className={p.votes > 0 ? 'aul-anim-row' : ''} style={{
-                animationDelay: `${Math.min(i * 0.04, 1)}s`,
-                padding: '14px 20px', borderRadius: 12,
-                background: 'rgba(74,222,128,0.08)', border: '1px solid rgba(74,222,128,0.25)',
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                fontSize: 22, fontWeight: 600,
-              }}>
-                <span>{p.nickname}</span>
-                {p.votes > 0 && (
-                  <span key={p.votes} className="aul-anim-vote" style={{
-                    padding: '4px 14px', borderRadius: 12,
-                    background: '#ef4444', color: '#fff',
-                    fontSize: 18, fontWeight: 800,
-                  }}>
-                    {p.votes} 🗳
-                  </span>
-                )}
-              </div>
-            ))}
+            {game.alive.map((p: any, i: number) => {
+              const maxVotes = game.phase === 'voting' || game.phase === 'vote_result'
+                ? Math.max(0, ...game.alive.map((x: any) => x.votes || 0)) : 0;
+              const isLeader = maxVotes > 0 && (p.votes || 0) === maxVotes;
+              return (
+                <div key={p.userId} className={p.votes > 0 ? 'aul-anim-row' : ''} style={{
+                  animationDelay: `${Math.min(i * 0.04, 1)}s`,
+                  padding: '14px 20px', borderRadius: 12,
+                  background: isLeader ? 'rgba(236,72,153,0.22)' : 'rgba(74,222,128,0.08)',
+                  border: isLeader ? '2px solid #ec4899' : '1px solid rgba(74,222,128,0.25)',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  fontSize: 22, fontWeight: 600,
+                }}>
+                  <span>{p.nickname}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {isLeader && game.phase === 'voting' && (
+                      <span style={{ fontSize: 14, fontWeight: 800, color: '#f9a8d4' }}>лидирует</span>
+                    )}
+                    {p.votes > 0 && (
+                      <span key={p.votes} className="aul-anim-vote" style={{
+                        padding: '4px 14px', borderRadius: 12,
+                        background: isLeader ? '#ec4899' : 'rgba(239,68,68,0.85)',
+                        color: '#fff',
+                        fontSize: 18, fontWeight: 800,
+                      }}>
+                        {p.votes} 🗳
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 

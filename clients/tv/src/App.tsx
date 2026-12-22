@@ -65,7 +65,8 @@ function estimateRoundSeconds(rawSettings: any, players: number) {
     + (num(s.commissarCount, 1) > 0 ? 1 : 0)
     + (num(s.mistressCount, 1) > 0 ? 1 : 0);
   const night = num(s.stageSeconds, 20) * Math.max(1, activeRoles) + num(s.morningSeconds, 15);
-  const day = num(s.daySeconds, 120) + num(s.votingSeconds, 30) + num(s.voteResultSeconds, 15);
+  const speeches = s.speechesEnabled !== false ? num(s.speechSeconds, 25) * players : 0;
+  const day = speeches + num(s.daySeconds, 120) + num(s.votingSeconds, 30) + num(s.voteResultSeconds, 15);
   // раундов обычно 2–4 в зависимости от числа игроков
   const rounds = players >= 25 ? 6 : players >= 12 ? 5 : players >= 8 ? 4 : players >= 5 ? 3 : 2;
   return {
@@ -545,7 +546,10 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
 
               <div style={{ marginTop: 12, fontSize: 12, opacity: 0.75, lineHeight: 1.6 }}>
                 <div>🌙 Ход роли ночью: {s.stageSeconds ?? 20}с · ☀️ Утро: {s.morningSeconds ?? 15}с</div>
-                <div>💬 День: {s.daySeconds ?? 120}с · 🗳 Голосование: {s.votingSeconds ?? 30}с</div>
+                <div>
+                  🎤 Выступления: {s.speechesEnabled === false ? 'выкл' : `${s.speechSeconds ?? 25}с / игрок`}
+                  {' · '}💬 Обсуждение: {s.daySeconds ?? 120}с · 🗳 Голосование: {s.votingSeconds ?? 30}с
+                </div>
                 <div>
                   🎭 Раздача ролей: {s.revealSeconds ?? 30}с · 🔊 Озвучка: {s.voiceEnabled !== false ? 'вкл' : 'выкл'}
                 </div>

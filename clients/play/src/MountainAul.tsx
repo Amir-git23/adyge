@@ -24,10 +24,15 @@ const PHASE_META: Record<string, PhaseMeta> = {
     bg: 'linear-gradient(160deg, #78350f 0%, #0f0a1f 100%)',
     instruction: 'Новости на ТВ. Кто-то не пережил эту ночь…',
   },
+  speeches: {
+    emoji: '🎤', name: 'Выступления', color: '#c084fc',
+    bg: 'linear-gradient(160deg, #4a1d96 0%, #0f0a1f 100%)',
+    instruction: 'Каждый скажет своё слово. Потом — общее обсуждение.',
+  },
   day: {
-    emoji: '💬', name: 'День', color: '#22d3ee',
+    emoji: '💬', name: 'Общее обсуждение', color: '#22d3ee',
     bg: 'linear-gradient(160deg, #0c4a6e 0%, #0f0a1f 100%)',
-    instruction: 'Обсуждайте. Слушайте. Наблюдайте. Кто-то из вас — чужак.',
+    instruction: 'Все высказались. Теперь спрашивайте, спорьте, ищите чужаков.',
   },
   voting: {
     emoji: '🗳', name: 'Голосование', color: '#ec4899',
@@ -185,6 +190,9 @@ export function MountainAulPhone({
         />
       )}
       {phase === 'morning' && <MorningView priv={priv} />}
+      {phase === 'speeches' && (
+        <SpeechesView priv={priv} myUserId={myUserId} onAction={onAction} />
+      )}
       {phase === 'day' && <DayView priv={priv} />}
       {phase === 'voting' && (
         <VotingView
@@ -208,6 +216,7 @@ function getTotalPhaseSeconds(phase: string, settings: any): number {
     case 'reveal': return parseInt(s.revealSeconds ?? '30', 10) || 30;
     case 'night': return parseInt(s.stageSeconds ?? '20', 10) || 20;
     case 'morning': return parseInt(s.morningSeconds ?? '15', 10) || 15;
+    case 'speeches': return parseInt(s.speechSeconds ?? '25', 10) || 25;
     case 'day': return parseInt(s.daySeconds ?? '120', 10) || 120;
     case 'voting': return parseInt(s.votingSeconds ?? '30', 10) || 30;
     case 'vote_result': return parseInt(s.voteResultSeconds ?? '15', 10) || 15;
@@ -223,8 +232,8 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
   const teammates = priv.mafiaTeammates || [];
   const [flipped, setFlipped] = useState(false);
 
-  // Карта закрыта, но игрок уже нажал «Ознакомился» в прошлый раз (возврат в лобби) — откроем снова
-  useEffect(() => { setFlipped(false); }, [priv?.dayNumber]);
+  // Карта всегда начинается закрытой: при смене дня/новой игре — снова закрываем
+  useEffect(() => { setFlipped(false); }, [priv?.dayNumber, priv?.ackTotal]);
 
   const acked = !!priv.ackSelf;
   const ackCount = priv.ackCount ?? 0;
@@ -232,34 +241,27 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-      <style>{`
-        .aul-card-scene { perspective: 1200px; }
-        .aul-card-inner { transition: transform 0.7s cubic-bezier(0.4, 0.2, 0.2, 1); transform-style: preserve-3d; position: relative; }
-        .aul-card-inner.flipped { transform: rotateY(180deg); }
-        .aul-card-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-        .aul-card-back { transform: rotateY(180deg); }
-        @keyframes aul-card-glow { 0%, 100% { box-shadow: 0 0 40px rgba(99,102,241,0.35); } 50% { box-shadow: 0 0 70px rgba(99,102,241,0.6); } }
-        @keyframes aul-tap-hint { 0%, 100% { transform: translateY(0); opacity: 0.8; } 50% { transform: translateY(-8px); opacity: 1; } }
-      `}</style>
-
       {/* Переворачивающаяся карта роли */}
-      <div className="aul-card-scene ap-in" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div
-          className={`aul-card-inner ${flipped ? 'flipped' : ''}`}
-          onClick={() => { if (!flipped) setFlipped(true); }}
-          style={{
-            flex: 1, minHeight: 340, cursor: flipped ? 'default' : 'pointer',
-          }}
-        >
-          {/* Лицо карты — рубашка */}
-          <div className="aul-card-face" style={{
-            position: 'absolute', inset: 0,
-            borderRadius: 24, textAlign: 'center',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12,
-            background: 'linear-gradient(145deg, #1e1b4b, #0f172a)',
-            border: '2px solid #6366f1',
-            animation: 'aul-card-glow 2.4s ease-in-out infinite',
-          }}>
+      <div className="ap-in" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 340 }}>
+        {!flipped ? (
+          /* Лицо карты — рубашка. Роль физически НЕ отрисована в DOM, пока карта не перевернута:
+             на любых устройствах (даже без поддержки 3D-трансформаций) роль не может «просвечивать». */
+          <div
+            onClick={() => setFlipped(true)}
+            style={{
+              flex: 1, minHeight: 340, cursor: 'pointer',
+              borderRadius: 24, textAlign: 'center',
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12,
+              background: 'linear-gradient(145deg, #1e1b4b, #0f172a)',
+              border: '2px solid #6366f1',
+              animation: 'aul-card-glow 2.4s ease-in-out infinite',
+            }}
+          >
+            <style>{`
+              @keyframes aul-card-glow { 0%, 100% { box-shadow: 0 0 40px rgba(99,102,241,0.35); } 50% { box-shadow: 0 0 70px rgba(99,102,241,0.6); } }
+              @keyframes aul-tap-hint { 0%, 100% { transform: translateY(0); opacity: 0.8; } 50% { transform: translateY(-8px); opacity: 1; } }
+              @keyframes aul-flip-in { 0% { transform: rotateY(90deg) scale(0.9); opacity: 0; } 60% { transform: rotateY(-8deg) scale(1.02); opacity: 1; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
+            `}</style>
             <div className="ap-float" style={{ fontSize: 96, lineHeight: 1 }}>🎴</div>
             <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 1 }}>Твоя роль — тайна</div>
             <div style={{ fontSize: 13, opacity: 0.75, lineHeight: 1.6, maxWidth: 300 }}>
@@ -274,19 +276,26 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
               👆 Нажми, чтобы перевернуть
             </div>
           </div>
-
-          {/* Оборот — роль */}
-          <div className="aul-card-face aul-card-back ap-pop" style={{
-            position: 'absolute', inset: 0,
-            borderRadius: 24, textAlign: 'center',
-            padding: 20,
-            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
-            background: isMafia
-              ? 'linear-gradient(145deg, #450a0a, #1f2937)'
-              : 'linear-gradient(145deg, #1e3a8a, #0f172a)',
-            border: `2px solid ${isMafia ? '#ef4444' : '#60a5fa'}`,
-            boxShadow: `0 0 40px ${isMafia ? 'rgba(239,68,68,0.35)' : 'rgba(96,165,250,0.35)'}`,
-          }}>
+        ) : (
+          /* Оборот — роль (рендерится только когда карта перевернута) */
+          <div
+            className="ap-pop"
+            style={{
+              flex: 1, minHeight: 340,
+              borderRadius: 24, textAlign: 'center',
+              padding: 20,
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
+              background: isMafia
+                ? 'linear-gradient(145deg, #450a0a, #1f2937)'
+                : 'linear-gradient(145deg, #1e3a8a, #0f172a)',
+              border: `2px solid ${isMafia ? '#ef4444' : '#60a5fa'}`,
+              boxShadow: `0 0 40px ${isMafia ? 'rgba(239,68,68,0.35)' : 'rgba(96,165,250,0.35)'}`,
+              animation: 'aul-flip-in 0.55s cubic-bezier(0.3, 0.9, 0.4, 1) both',
+            }}
+          >
+            <style>{`
+              @keyframes aul-flip-in { 0% { transform: rotateY(90deg) scale(0.9); opacity: 0; } 60% { transform: rotateY(-8deg) scale(1.02); opacity: 1; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
+            `}</style>
             <div style={{ fontSize: 72, lineHeight: 1 }}>{priv.myRoleEmoji}</div>
             <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 1 }}>
               {priv.myRoleName}
@@ -313,8 +322,19 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
                 🗳 Твой голос считается за два!
               </div>
             )}
+            <button
+              onClick={() => setFlipped(false)}
+              style={{
+                marginTop: 10, padding: '10px 22px', fontSize: 13, fontWeight: 800,
+                background: 'rgba(0,0,0,0.5)', color: '#e8ecf5',
+                border: '1px solid rgba(255,255,255,0.25)', borderRadius: 12,
+                cursor: 'pointer',
+              }}
+            >
+              🔒 Скрыть карту
+            </button>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Кнопка ознакомления */}
@@ -677,6 +697,104 @@ function MorningView({ priv }: { priv: any }) {
   );
 }
 
+/* ==================== SPEECHES ==================== */
+
+function SpeechesView({ priv, myUserId, onAction }: { priv: any; myUserId: number; onAction: (a: string, d?: any) => void }) {
+  if (!priv.isAlive) return <DeadView priv={priv} phase="speeches" />;
+
+  const sp = priv.speech || {};
+  const isMyTurn = !!sp.isMyTurn;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+      {isMyTurn ? (
+        <div className="ap-glow ap-in" style={{
+          padding: 28, borderRadius: 20, textAlign: 'center',
+          background: 'linear-gradient(145deg, #4a1d96cc, rgba(0,0,0,0.5))',
+          border: '2px solid #c084fc',
+          boxShadow: '0 0 32px rgba(192,132,252,0.35)',
+        }}>
+          <div className="ap-float" style={{ fontSize: 64 }}>🎤</div>
+          <div style={{ fontSize: 24, fontWeight: 900, marginTop: 10, color: '#c084fc' }}>
+            Сейчас говоришь ТЫ
+          </div>
+          <div style={{ fontSize: 13, opacity: 0.8, marginTop: 8, lineHeight: 1.5 }}>
+            Выступление {sp.index} из {sp.total}. Расскажи аулу о своих подозрениях.
+            Когда закончишь — нажми кнопку внизу.
+          </div>
+        </div>
+      ) : (
+        <div className="ap-in" style={{
+          padding: 28, borderRadius: 20, textAlign: 'center',
+          background: 'rgba(0,0,0,0.45)',
+          border: '1px solid rgba(192,132,252,0.4)',
+        }}>
+          <div className="ap-float" style={{ fontSize: 56 }}>🎤</div>
+          <div style={{ fontSize: 15, opacity: 0.7, marginTop: 8 }}>Сейчас говорит</div>
+          <div style={{ fontSize: 28, fontWeight: 900, color: '#c084fc', marginTop: 4 }}>
+            {sp.speakerName || '…'}
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 8 }}>
+            Выступление {sp.index} из {sp.total} · слушаем молча
+          </div>
+        </div>
+      )}
+
+      {/* Очередь выступающих */}
+      <div className="ap-in2" style={{
+        padding: 14, borderRadius: 14,
+        background: 'rgba(0,0,0,0.4)',
+        border: '1px solid rgba(255,255,255,0.1)',
+      }}>
+        <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>
+          {isMyTurn ? 'Дальше выступают' : 'Очередь выступлений'}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {(sp.upcoming || []).slice(0, 10).map((p: any, i: number) => (
+            <span key={p.userId} className="ap-in" style={{
+              animationDelay: `${Math.min(i * 0.04, 0.8)}s`,
+              padding: '4px 10px', borderRadius: 8,
+              background: p.userId === myUserId ? 'rgba(192,132,252,0.25)' : 'rgba(148,163,184,0.12)',
+              border: p.userId === myUserId ? '1px solid rgba(192,132,252,0.5)' : '1px solid rgba(148,163,184,0.3)',
+              fontSize: 12, fontWeight: 600,
+            }}>{i + 1}. {p.nickname}</span>
+          ))}
+          {(sp.upcoming || []).length === 0 && (
+            <span style={{ fontSize: 12, opacity: 0.5 }}>
+              {isMyTurn ? 'Ты последний выступающий' : 'Это последнее выступление'}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {isMyTurn && (
+        <div style={{ position: 'sticky', bottom: 14, marginTop: 'auto', paddingTop: 8 }}>
+          <button
+            className="ap-in"
+            onClick={() => onAction('speech_done')}
+            style={{
+              width: '100%', padding: 18, fontSize: 17, fontWeight: 800,
+              background: 'linear-gradient(90deg, #c084fc, #8b5cf6)',
+              color: '#fff', border: 'none', borderRadius: 16,
+              cursor: 'pointer',
+              boxShadow: '0 6px 24px rgba(192,132,252,0.45)',
+            }}
+          >
+            ✓ Я закончил говорить — передать слово
+          </button>
+          <div style={{ fontSize: 11, opacity: 0.6, textAlign: 'center', marginTop: 6 }}>
+            Больше сказать нечего? Передай слово следующему или жди таймера.
+          </div>
+        </div>
+      )}
+
+      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
+        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+      </div>
+    </div>
+  );
+}
+
 /* ==================== DAY ==================== */
 
 function DayView({ priv }: { priv: any }) {
@@ -688,9 +806,9 @@ function DayView({ priv }: { priv: any }) {
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
         <div className="ap-float" style={{ fontSize: 72 }}>💬</div>
-        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>День · обсуждение</div>
+        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Общее обсуждение</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
-          Слушай аргументы, задавай вопросы, ищи чужаков.
+          Выступления закончены. Спрашивай, спорь, сомневайся — и слушай ответы.
         </div>
       </div>
 
@@ -750,6 +868,22 @@ function VotingView({
           <div style={{ fontSize: 15, opacity: 0.85, marginTop: 8 }}>
             {votedFor ? `Ты проголосовал за: ${votedFor.nickname}` : 'Ты воздержался'}
           </div>
+          {priv.liveVotes && Object.keys(priv.liveVotes).length > 0 && (
+            <div style={{ marginTop: 14, textAlign: 'left' }}>
+              <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 }}>
+                Живой счёт голосов
+              </div>
+              {Object.entries(priv.liveVotes).sort((a: any, b: any) => b[1] - a[1]).map(([uid, cnt]: any) => {
+                const p = priv.alivePlayers.find((x: any) => x.userId === Number(uid));
+                return (
+                  <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 13 }}>
+                    <span>{p?.nickname || `#${uid}`}</span>
+                    <span style={{ color: '#ec4899', fontWeight: 800 }}>{cnt} 🗳</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div style={{ fontSize: 12, opacity: 0.65, marginTop: 12 }}>
             Жди, пока проголосуют остальные…
           </div>
@@ -820,6 +954,11 @@ function VotingView({
             ? `🎩 Твой голос — тхамада — считается за ${priv.voteWeight}. Большинство решает судьбу.`
             : 'Один голос — один игрок. Большинство решает судьбу.'}
         </div>
+        {priv.liveVotes && (
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#f9a8d4', marginTop: 6 }}>
+            ⏱ Голоса видны всем в реальном времени
+          </div>
+        )}
       </div>
 
       <div style={{ fontSize: 12, opacity: 0.65, letterSpacing: 1, textTransform: 'uppercase', marginTop: 4 }}>
@@ -831,6 +970,8 @@ function VotingView({
           .filter((p: any) => p.userId !== myUserId)
           .map((p: any) => {
             const isSel = voteTarget === p.userId;
+            const votes = priv.liveVotes ? (priv.liveVotes[p.userId] || 0) : 0;
+            const leader = votes > 0 && votes === Math.max(0, ...Object.values(priv.liveVotes || {}));
             return (
               <button
                 key={p.userId}
@@ -841,7 +982,7 @@ function VotingView({
                   borderRadius: 14,
                   textAlign: 'left',
                   background: isSel ? 'rgba(236,72,153,0.25)' : 'rgba(0,0,0,0.4)',
-                  border: isSel ? '2px solid #ec4899' : '1px solid rgba(255,255,255,0.1)',
+                  border: isSel ? '2px solid #ec4899' : leader ? '1px solid #f9a8d488' : '1px solid rgba(255,255,255,0.1)',
                   color: '#f1f5f9',
                   fontSize: 15, fontWeight: 600,
                   cursor: 'pointer',
@@ -851,7 +992,17 @@ function VotingView({
                 }}
               >
                 <span>{p.nickname}</span>
-                {isSel && <span style={{ fontSize: 20, color: '#ec4899' }}>●</span>}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {votes > 0 && (
+                    <span key={votes} className="ap-pop" style={{
+                      padding: '3px 10px', borderRadius: 10,
+                      background: leader ? '#ec4899' : 'rgba(236,72,153,0.25)',
+                      border: '1px solid #ec4899',
+                      color: '#fff', fontSize: 13, fontWeight: 800,
+                    }}>{votes} 🗳</span>
+                  )}
+                  {isSel && <span style={{ fontSize: 20, color: '#ec4899' }}>●</span>}
+                </div>
               </button>
             );
           })}
@@ -934,7 +1085,8 @@ function DeadView({ priv, phase }: { priv: any; phase: string }) {
         <div style={{ fontSize: 13, opacity: 0.75, marginTop: 8, lineHeight: 1.5 }}>
           {phase === 'night' && 'Ночь. Аул спит. Ты наблюдаешь с небес.'}
           {phase === 'voting' && 'Голосование идёт без тебя. Смотри на ТВ.'}
-          {phase === 'day' && 'День. Обсуждение идёт без тебя.'}
+          {phase === 'day' && 'Общее обсуждение идёт без тебя.'}
+          {phase === 'speeches' && 'Выступления идут. Ты можешь только наблюдать.'}
           {phase === 'morning' && 'Утро. Смотри новости на ТВ.'}
         </div>
       </div>

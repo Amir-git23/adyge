@@ -2,7 +2,7 @@ import type { GameModule, PlayerInfo, MatchResult, GameEvent } from '../../share
 import { pickPhrase } from './phrases.ts';
 import { ROLES, type RoleId } from './roles.ts';
 
-type Phase = 'reveal' | 'night' | 'morning' | 'day' | 'voting' | 'vote_result' | 'finished';
+type Phase = 'reveal' | 'night' | 'morning' | 'speeches' | 'day' | 'voting' | 'vote_result' | 'finished';
 
 // Голос тамады считается за два голоса
 export const TAMADA_VOTE_WEIGHT = 2;
@@ -11,6 +11,8 @@ export interface AulSettings {
   revealSeconds: number;
   stageSeconds: number;
   morningSeconds: number;
+  speechesEnabled: boolean; // поочерёдные выступления перед общим обсуждением
+  speechSeconds: number;    // время на выступление одного игрока
   daySeconds: number;
   votingSeconds: number;
   voteResultSeconds: number;
@@ -34,6 +36,8 @@ export const DEFAULT_SETTINGS: AulSettings = {
   revealSeconds: 30,
   stageSeconds: 20,
   morningSeconds: 15,
+  speechesEnabled: true,
+  speechSeconds: 25,
   daySeconds: 120,
   votingSeconds: 30,
   voteResultSeconds: 15,
@@ -64,6 +68,8 @@ export function mergeSettings(raw: any): AulSettings {
     revealSeconds: numOr(r.revealSeconds, DEFAULT_SETTINGS.revealSeconds, 10, 180),
     stageSeconds: numOr(r.stageSeconds, DEFAULT_SETTINGS.stageSeconds, 10, 60),
     morningSeconds: numOr(r.morningSeconds, DEFAULT_SETTINGS.morningSeconds, 5, 60),
+    speechesEnabled: r.speechesEnabled !== false,
+    speechSeconds: numOr(r.speechSeconds, DEFAULT_SETTINGS.speechSeconds, 10, 120),
     daySeconds: numOr(r.daySeconds, DEFAULT_SETTINGS.daySeconds, 30, 600),
     votingSeconds: numOr(r.votingSeconds, DEFAULT_SETTINGS.votingSeconds, 10, 180),
     voteResultSeconds: numOr(r.voteResultSeconds, DEFAULT_SETTINGS.voteResultSeconds, 5, 60),
@@ -151,6 +157,9 @@ interface AulState {
   players: PlayerSlot[];
   assignments: Record<number, RoleId>;
   phase: Phase;
+  // Выступления: поочерёдные высказывания перед общим обсуждением
+  speechOrder: number[];
+  speechIndex: number;
   phaseEndsAt: number;
   dayNumber: number;
   settings: AulSettings;
@@ -417,6 +426,48 @@ function advanceToMorning(state: AulState, events: GameEvent[]) {
   events.push({ type: 'phase_change', data: { phase: 'morning', phrase } });
 }
 
+function advanceToSpeeches(state: AulState, events: GameEvent[]) {
+  const order = aliveIds(state);
+  if (!state.settings.speechesEnabled || order.length <= 1) {
+    advanceToDay(state, events);
+    return;
+  }
+  state.phase = 'speeches';
+  state.speechOrder = order;
+  state.speechIndex = 0;
+  state.phaseEndsAt = Date.now() + state.settings.speechSeconds * 1000;
+  const speaker = playerById(state, order[0])!;
+  const phrase = setPhrase(state, 'speeches_start', { name: speaker.nickname });
+  state.lastAction = { type: 'speeches', text: phrase };
+  events.push({
+    type: 'speech_start',
+    data: {
+      userId: speaker.userId, nickname: speaker.nickname,
+      index: 1, total: order.length, phrase, dayNumber: state.dayNumber,
+    },
+  });
+}
+
+function nextSpeech(state: AulState, events: GameEvent[]) {
+  const idx = state.speechIndex + 1;
+  if (idx >= state.speechOrder.length) {
+    advanceToDay(state, events);
+    return;
+  }
+  state.speechIndex = idx;
+  state.phaseEndsAt = Date.now() + state.settings.speechSeconds * 1000;
+  const speaker = playerById(state, state.speechOrder[idx])!;
+  const phrase = setPhrase(state, 'speech_next', { name: speaker.nickname });
+  state.lastAction = { type: 'speeches', text: phrase };
+  events.push({
+    type: 'speech_start',
+    data: {
+      userId: speaker.userId, nickname: speaker.nickname,
+      index: idx + 1, total: state.speechOrder.length, phrase, dayNumber: state.dayNumber,
+    },
+  });
+}
+
 function advanceToDay(state: AulState, events: GameEvent[]) {
   state.phase = 'day';
   state.phaseEndsAt = Date.now() + state.settings.daySeconds * 1000;
@@ -434,15 +485,22 @@ function advanceToVoting(state: AulState, events: GameEvent[]) {
   events.push({ type: 'phase_change', data: { phase: 'voting', phrase } });
 }
 
-function resolveVoting(state: AulState, events: GameEvent[]) {
+// Живой подсчёт голосов (с учётом двойного голоса тхамады) — виден всем во время голосования
+function liveVoteCounts(state: AulState): Record<number, number> {
   const counts: Record<number, number> = {};
   for (const [voterId, t] of Object.entries(state.votes)) {
     if (t !== null) {
-      // Голос тхамады — двойной
       const weight = state.assignments[Number(voterId)] === 'tamada' ? TAMADA_VOTE_WEIGHT : 1;
       counts[t] = (counts[t] || 0) + weight;
-      statOf(state, Number(voterId)).votes += 1;
     }
+  }
+  return counts;
+}
+
+function resolveVoting(state: AulState, events: GameEvent[]) {
+  const counts: Record<number, number> = liveVoteCounts(state);
+  for (const [voterId, t] of Object.entries(state.votes)) {
+    if (t !== null) statOf(state, Number(voterId)).votes += 1;
   }
   const maxVotes = Math.max(0, ...Object.values(counts));
   const withMax = Object.entries(counts).filter(([, c]) => c === maxVotes);
@@ -533,13 +591,15 @@ function checkAndFinish(state: AulState, events: GameEvent[]): boolean {
 const game: GameModule = {
   id: 'mountain_aul',
   name: 'Тайна горного аула',
-  version: '1.4.0',
+  version: '1.5.0',
   minPlayers: 3,
   maxPlayers: 50,
   settingsSchema: {
     revealSeconds: { type: 'number', default: 30, label: 'Ознакомление с ролями (сек)' },
     stageSeconds: { type: 'number', default: 20, label: 'Ход одной роли ночью (сек)' },
     morningSeconds: { type: 'number', default: 15, label: 'Утро (сек)' },
+    speechesEnabled: { type: 'boolean', default: true, label: 'Поочерёдные выступления перед обсуждением' },
+    speechSeconds: { type: 'number', default: 25, label: 'Выступление одного игрока (сек)' },
     daySeconds: { type: 'number', default: 120, label: 'День (сек)' },
     votingSeconds: { type: 'number', default: 30, label: 'Голосование (сек)' },
     voteResultSeconds: { type: 'number', default: 15, label: 'Итог голосования (сек)' },
@@ -566,6 +626,8 @@ const game: GameModule = {
       players: slots,
       assignments,
       phase: 'reveal',
+      speechOrder: [],
+      speechIndex: 0,
       phaseEndsAt: Date.now() + settings.revealSeconds * 1000,
       dayNumber: 0,
       settings,
@@ -660,6 +722,19 @@ const game: GameModule = {
       throw new Error('Недопустимое действие ночью');
     }
 
+    if (state.phase === 'speeches') {
+      if (action === 'speech_done') {
+        // Закончить выступление может только текущий говорящий
+        const speakerId = state.speechOrder[state.speechIndex];
+        if (speakerId !== playerId) {
+          throw new Error('Сейчас говорит другой игрок');
+        }
+        nextSpeech(state, events);
+        return { state, events };
+      }
+      throw new Error('Недопустимое действие во время выступлений');
+    }
+
     if (state.phase === 'voting') {
       if (action === 'vote') {
         const targetId = data?.targetId;
@@ -704,7 +779,11 @@ const game: GameModule = {
         break;
       case 'morning':
         if (checkAndFinish(state, events)) break;
-        advanceToDay(state, events);
+        advanceToSpeeches(state, events);
+        break;
+      case 'speeches':
+        // время выступления вышло — передаём слово следующему
+        nextSpeech(state, events);
         break;
       case 'day':
         advanceToVoting(state, events);
@@ -722,11 +801,12 @@ const game: GameModule = {
   },
 
   getPublicView(state: AulState) {
+    // Живые счётчики голосов: показываем и во время голосования, и в итогах
+    const showLiveVotes = state.phase === 'voting' || state.phase === 'vote_result';
+    const liveCounts = showLiveVotes ? liveVoteCounts(state) : {};
     const alive = aliveIds(state).map(uid => {
       const p = playerById(state, uid)!;
-      const votes = state.phase === 'vote_result'
-        ? (state.lastVote?.votesByTarget[uid] || 0)
-        : 0;
+      const votes = showLiveVotes ? (liveCounts[uid] || 0) : 0;
       return { userId: uid, nickname: p.nickname, votes };
     });
     const votedCount = state.phase === 'voting' ? Object.keys(state.votes).length : 0;
@@ -771,6 +851,24 @@ const game: GameModule = {
           .map(uid => playerById(state, uid)!.nickname)
       : [];
 
+    // Выступления: кто говорит сейчас, кто дальше
+    const speech = state.phase === 'speeches' && state.speechOrder.length > 0 ? (() => {
+      const cur = playerById(state, state.speechOrder[state.speechIndex]);
+      if (!cur) return null;
+      const upcoming = state.speechOrder
+        .slice(state.speechIndex + 1)
+        .map(uid => playerById(state, uid)!)
+        .filter(Boolean)
+        .map(p => ({ userId: p.userId, nickname: p.nickname }));
+      return {
+        userId: cur.userId,
+        nickname: cur.nickname,
+        index: state.speechIndex + 1,
+        total: state.speechOrder.length,
+        upcoming,
+      };
+    })() : null;
+
     return {
       phase: state.phase,
       phaseEndsAt: state.phaseEndsAt,
@@ -781,6 +879,7 @@ const game: GameModule = {
       ack,
       nightStage,
       pendingVoters,
+      speech,
       dead: state.deaths.map(d => ({
         userId: d.userId, nickname: d.nickname, cause: d.cause, dayNumber: d.dayNumber,
         role: d.role,
@@ -796,6 +895,8 @@ const game: GameModule = {
         rolesPreview: computeRolesPreview(state.players.length, state.settings),
         allowAbstain: state.settings.allowAbstain,
         showDeadRole: state.settings.showDeadRole,
+        speechesEnabled: state.settings.speechesEnabled,
+        speechSeconds: state.settings.speechSeconds,
         // Голос ведущего — ТВ берёт эти значения как базу (локальные настройки ТВ их перекрывают)
         voice: {
           rate: state.settings.voiceRate,
@@ -807,6 +908,7 @@ const game: GameModule = {
           revealSeconds: state.settings.revealSeconds,
           stageSeconds: state.settings.stageSeconds,
           morningSeconds: state.settings.morningSeconds,
+          speechSeconds: state.settings.speechSeconds,
           daySeconds: state.settings.daySeconds,
           votingSeconds: state.settings.votingSeconds,
           voteResultSeconds: state.settings.voteResultSeconds,
@@ -866,6 +968,21 @@ const game: GameModule = {
     const ackSelf = state.acknowledged.includes(playerId);
     const ackCount = state.acknowledged.length;
 
+    // Выступления: моя очередь / кто говорит
+    const speechSpeakerId = state.phase === 'speeches'
+      ? (state.speechOrder[state.speechIndex] ?? null)
+      : null;
+    const speechSpeaker = speechSpeakerId !== null
+      ? (playerById(state, speechSpeakerId)?.nickname ?? null)
+      : null;
+    const speechUpcoming = state.phase === 'speeches'
+      ? state.speechOrder
+          .slice(state.speechIndex + (speechSpeakerId === playerId ? 1 : 0))
+          .map(uid => playerById(state, uid)!)
+          .filter(Boolean)
+          .map(p => ({ userId: p.userId, nickname: p.nickname }))
+      : [];
+
     return {
       phase: state.phase,
       phaseEndsAt: state.phaseEndsAt,
@@ -886,6 +1003,16 @@ const game: GameModule = {
       myTurn,
       nightAction: myNightAction,
       mafiaTeammates,
+      speech: {
+        active: state.phase === 'speeches',
+        isMyTurn: speechSpeakerId === playerId,
+        speakerId: speechSpeakerId,
+        speakerName: speechSpeaker,
+        index: state.phase === 'speeches' ? state.speechIndex + 1 : 0,
+        total: state.speechOrder.length,
+        upcoming: speechUpcoming,
+      },
+      liveVotes: state.phase === 'voting' ? liveVoteCounts(state) : null,
       lastHealTarget,
       lastBlockTarget,
       voteWeight,

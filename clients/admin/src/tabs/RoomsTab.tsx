@@ -5,6 +5,8 @@ const AUL_DEFAULTS = {
   revealSeconds: 30,
   stageSeconds: 20,
   morningSeconds: 15,
+  speechesEnabled: true,
+  speechSeconds: 25,
   daySeconds: 120,
   votingSeconds: 30,
   voteResultSeconds: 15,
@@ -27,7 +29,7 @@ const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any
   {
     id: 'fast', name: '⚡ Быстрая (вечерняя)',
     desc: 'Короткие фазы, 2 чужака, ходы по 15с',
-    settings: { revealSeconds: 20, stageSeconds: 15, morningSeconds: 10, daySeconds: 60, votingSeconds: 20, voteResultSeconds: 8, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 0, tamadaCount: 0, voiceEnabled: true },
+    settings: { revealSeconds: 20, stageSeconds: 15, morningSeconds: 10, daySeconds: 60, votingSeconds: 20, voteResultSeconds: 8, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 0, tamadaCount: 0, voiceEnabled: true, speechesEnabled: false },
   },
   {
     id: 'standard', name: '🏔 Стандарт',
@@ -258,6 +260,12 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
   // Предупреждения по составу ролей при текущем числе игроков
   const warnings: string[] = [];
   if (playersCount > 0) {
+    if (form.speechesEnabled && playersCount > 0) {
+      const spMin = Math.round((form.speechSeconds * playersCount) / 60);
+      if (spMin > 8) {
+        warnings.push(`Выступления при ${playersCount} игроках займут ≈ ${spMin} мин за раунд. Уменьшите время выступления или выключите их.`);
+      }
+    }
     if (playersCount < 5 && (form.doctorCount > 0 || form.commissarCount > 0)) {
       warnings.push(`При ${playersCount} игроках лекарь и следопыт не появятся — они активируются от 5 игроков.`);
     }
@@ -278,7 +286,8 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
     const activeRoles = (form.mafiaCount > 0 ? 1 : 0) + (form.doctorCount > 0 ? 1 : 0)
       + (form.commissarCount > 0 ? 1 : 0) + (form.mistressCount > 0 ? 1 : 0);
     const night = form.stageSeconds * Math.max(1, activeRoles) + form.morningSeconds;
-    const day = form.daySeconds + form.votingSeconds + form.voteResultSeconds;
+    const speeches = form.speechesEnabled ? form.speechSeconds * Math.max(0, playersCount) : 0;
+    const day = speeches + form.daySeconds + form.votingSeconds + form.voteResultSeconds;
     const rounds = playersCount >= 8 ? 4 : playersCount >= 5 ? 3 : 2;
     return { night, day, total: (night + day) * rounds + form.revealSeconds, rounds };
   })();
@@ -334,12 +343,24 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
 
       {/* ===== Секция: день и голосование ===== */}
       <div style={{ ...sectionStyle }}>
-        <div style={sectionTitleStyle}>💬 День и голосование</div>
+        <div style={sectionTitleStyle}>💬 Выступления, день и голосование</div>
         <div style={sectionHintStyle}>
-          В последние 10 секунд голосования ТВ называет имена тех, кто ещё не проголосовал.
+          Перед общим обсуждением каждый живой игрок по очереди говорит своё слово (выступление).
+          Говорящий может закончить раньше кнопкой «Я закончил говорить», иначе время истекает и слово
+          переходит следующему. После всех выступлений начинается общее обсуждение. В голосовании
+          счёт голосов у каждого виден всем в реальном времени. В последние 10 секунд голосования
+          ТВ называет имена тех, кто ещё не проголосовал.
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10 }}>
+          <BoolField
+            label="Поочерёдные выступления перед обсуждением"
+            hint="Каждый игрок говорит по очереди, потом общее обсуждение. Выключите, если обсуждение сразу общее."
+            checked={!!form.speechesEnabled} onChange={v => set('speechesEnabled', v)}
+          />
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-          <NumField label="День — обсуждение (сек)" value={form.daySeconds} min={30} max={600} onChange={v => set('daySeconds', v)} />
+          <NumField label="Выступление одного игрока (сек)" value={form.speechSeconds} min={10} max={120} onChange={v => set('speechSeconds', v)} />
+          <NumField label="Общее обсуждение (сек)" value={form.daySeconds} min={30} max={600} onChange={v => set('daySeconds', v)} />
           <NumField label="Голосование (сек)" value={form.votingSeconds} min={10} max={180} onChange={v => set('votingSeconds', v)} />
           <NumField label="Итог голосования (сек)" value={form.voteResultSeconds} min={5} max={60} onChange={v => set('voteResultSeconds', v)} />
         </div>

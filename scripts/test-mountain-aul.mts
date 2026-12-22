@@ -77,6 +77,26 @@ function finishByVotes(state: any, targetId: number | null) {
   }
 }
 
+/** Пройти фазу выступлений: каждый говорящий нажимает «закончил говорить» или ждёт таймера */
+function skipSpeeches(state: any, mode: 'done' | 'timer' = 'done') {
+  let guard = 0;
+  while (state.phase === 'speeches' && guard++ < 60) {
+    if (mode === 'done') {
+      const speaker = state.speechOrder[state.speechIndex];
+      act(state, speaker, 'speech_done');
+    } else {
+      tickPast(state);
+    }
+  }
+}
+
+/** утро → выступления → общее обсуждение → голосование */
+function toVoting(state: any) {
+  tickPast(state); // утро → speeches (или сразу day, если выступления выключены)
+  skipSpeeches(state);
+  tickPast(state); // общее обсуждение → голосование
+}
+
 // ===== 1. Настройки и лимиты =====
 
 await test('mergeSettings: жёсткие лимиты и клампинг', () => {
@@ -117,7 +137,7 @@ await test('computeRolesPreview: корректно для всех размер
 await test('модуль: maxPlayers = 50', () => {
   assert.equal(game.maxPlayers, 50);
   assert.equal(game.minPlayers, 3);
-  assert.equal(game.version, '1.4.0');
+  assert.equal(game.version, '1.5.0');
 });
 
 // ===== 2. Фразы =====
@@ -176,8 +196,10 @@ await test('сценарий: победа аула — чужак изгнан 
   const deadAfterNight = state.deaths.length;
   assert.ok(deadAfterNight <= 1, 'максимум 1 смерть за ночь');
 
-  // утро → день (по таймеру)
+  // утро → выступления (по таймеру) → общее обсуждение
   tickPast(state);
+  assert.equal(state.phase, 'speeches');
+  skipSpeeches(state, 'timer');
   assert.equal(state.phase, 'day');
 
   // день → голосование
@@ -255,8 +277,7 @@ await test('лекарь спасает жертву; повторное леч�
   assert.equal(state.stats[doctorId].saves, 1);
 
   // следующая ночь: лечение той же цели — ошибка
-  tickPast(state); // утро → день
-  tickPast(state); // день → голосование: все воздержались
+  toVoting(state); // утро → выступления → обсуждение → голосование: все воздержались
   for (const uid of aliveOf(state)) act(state, uid, 'vote', { targetId: null });
   tickPast(state); // итог голосования → ночь 2
   assert.equal(state.phase, 'night');
@@ -313,8 +334,7 @@ await test('заговорщик блокирует мафию — убийст�
   assert.equal(state.stats[mistId].blocks, 1);
 
   // ночь 2: та же цель запрещена
-  tickPast(state); // утро → день
-  tickPast(state); // день → голосование
+  toVoting(state); // утро → выступления → обсуждение → голосование
   finishByVotes(state, null);
   tickPast(state); // итог → ночь 2
   assert.equal(state.phase, 'night');
@@ -360,8 +380,7 @@ await test('следопыт: проверка чужака и мирного, �
   assert.equal(state.stats[comId].correctChecks, 1);
 
   // вторая ночь — проверка мирного
-  tickPast(state); // утро → день
-  tickPast(state); // день → голосование
+  toVoting(state); // утро → выступления → обсуждение → голосование
   finishByVotes(state, null);
   tickPast(state); // итог → ночь 2
   assert.equal(state.phase, 'night');
@@ -386,10 +405,10 @@ await test('тхамада: двойной голос решает исход', 
   assert.ok(tamadaId, 'тхамада назначен при 10 игроках');
 
   for (const uid of players) act(state, uid, 'acknowledge');
-  // ночь проходит без действий (мафия бездействует по таймеру) → утро → день → голосование
-  tickPast(state);
-  tickPast(state);
-  tickPast(state);
+  // ночь проходит без действий (мафия бездействует по таймеру)
+  tickPast(state); // раздача → ночь
+  tickPast(state); // ночь → утро
+  toVoting(state); // утро → выступления → обсуждение → голосование
   assert.equal(state.phase, 'voting');
 
   // расклад: 3 голоса за X, 3 голоса за Y, тхамада за X → 5 : 3, последний воздержался
@@ -415,7 +434,8 @@ await test('воздержание запрещено (allowAbstain=false) → �
   const state = game.createState(mkPlayers(5), { allowAbstain: false, doctorCount: 0, mistressCount: 0, commissarCount: 0 });
   const players = state.players.map((p: Slot) => p.userId);
   for (const uid of players) act(state, uid, 'acknowledge');
-  tickPast(state); tickPast(state); tickPast(state);
+  tickPast(state); tickPast(state); // раздача → ночь → утро
+  toVoting(state); // утро → выступления → обсуждение → голосование
   assert.equal(state.phase, 'voting');
   assert.throws(() => act(state, players[0], 'vote', { targetId: null }), /воздержаться нельзя/);
 });
@@ -432,7 +452,7 @@ await test('голос за себя и за мёртвого запрещён',
     }
     return map;
   });
-  tickPast(state); tickPast(state);
+  toVoting(state);
   const deadId = state.deaths[0].userId;
   const alive = aliveOf(state);
   const voter = alive[0];
@@ -444,7 +464,8 @@ await test('ничья в голосовании — никого не изго�
   const state = game.createState(mkPlayers(6), { doctorCount: 0, mistressCount: 0, commissarCount: 0 });
   const players = state.players.map((p: Slot) => p.userId);
   for (const uid of players) act(state, uid, 'acknowledge');
-  tickPast(state); tickPast(state); tickPast(state);
+  tickPast(state); tickPast(state); // раздача → ночь → утро
+  toVoting(state);
   assert.equal(state.phase, 'voting', 'фаза голосования');
   // 2 за A, 2 за B, 1 воздержался
   const alive = aliveOf(state);
@@ -467,7 +488,8 @@ await test('showDeadRole=false: нейтральная фраза и isMafia=nul
   const players = state.players.map((p: Slot) => p.userId);
   const mafiaId = rolesOf(state, 'mafia')[0];
   for (const uid of players) act(state, uid, 'acknowledge');
-  tickPast(state); tickPast(state); tickPast(state);
+  tickPast(state); tickPast(state); // раздача → ночь → утро
+  toVoting(state);
   finishByVotes(state, mafiaId);
   const ev = state.lastVote;
   assert.equal(ev.eliminated, mafiaId);
@@ -489,7 +511,7 @@ await test('мёртвый игрок не может действовать', (
     return map;
   });
   const deadId = state.deaths[0].userId;
-  tickPast(state); tickPast(state);
+  toVoting(state);
   assert.equal(state.phase, 'voting');
   assert.throws(() => act(state, deadId, 'vote', { targetId: mafiaId }), /мертвы/);
 });
@@ -529,6 +551,8 @@ await test('таймер: раздача стартует без ознаком�
   tickPast(state); // ночь все стадии пусты → утро
   assert.equal(state.phase, 'morning');
   tickPast(state);
+  assert.equal(state.phase, 'speeches', 'после утра — выступления');
+  skipSpeeches(state, 'timer'); // каждое выступление истекает по таймеру
   assert.equal(state.phase, 'day');
   tickPast(state);
   assert.equal(state.phase, 'voting');
@@ -601,9 +625,8 @@ await test('50 игроков: создание, ночи, голосовани�
   const elapsed = Date.now() - t0;
   assert.ok(elapsed < 5000, `50 игроков обрабатываются быстро (${elapsed} мс)`);
 
-  // день и голосование 47 живых
-  tickPast(state);
-  tickPast(state);
+  // выступления, день и голосование 47 живых
+  toVoting(state);
   assert.equal(state.phase, 'voting');
   const t1 = Date.now();
   finishByVotes(state, rolesOf(state, 'mafia')[0]);
@@ -690,7 +713,7 @@ await test('статистика игроков в результатах', () =
     }
     return map;
   });
-  tickPast(state); tickPast(state);
+  toVoting(state);
   assert.equal(state.phase, 'voting');
   finishByVotes(state, mafiaId);
   tickPast(state); // итог голосования → возможно победа
@@ -720,7 +743,9 @@ await test('победа чужаков при равенстве (мафия >=
   tickPast(state); // утро
   assert.equal(state.finished, false, '2 мирных против 1 чужака — играем дальше');
   // изгоняем мирного голосованием → 1 на 1 → победа мафии
-  tickPast(state);
+  tickPast(state);           // утро → выступления (2 живых)
+  skipSpeeches(state);
+  tickPast(state);           // обсуждение → голосование
   const alive = aliveOf(state);
   const target = alive.find((u) => u !== mafiaId)!;
   finishByVotes(state, target);
@@ -741,6 +766,163 @@ await test('роли: описания и команды корректны', ()
   assert.equal(ROLES.mafia.team, 'mafia');
   assert.equal(ROLES.civilian.nightAction, false);
   assert.equal(ROLES.doctor.nightAction, true);
+});
+
+// ===== 19. Выступления (поочерёдные высказывания) =====
+
+await test('выступления: порядок, фразы, кнопка «закончил говорить»', () => {
+  const state = game.createState(mkPlayers(5), { doctorCount: 0, mistressCount: 0, commissarCount: 0, speechSeconds: 15 });
+  const players = state.players.map((p: Slot) => p.userId);
+  for (const uid of players) act(state, uid, 'acknowledge');
+  tickPast(state); // ночь все стадии пусты → утро
+  tickPast(state);
+  assert.equal(state.phase, 'speeches', 'после утра начинаются выступления');
+
+  const order = state.speechOrder;
+  assert.equal(order.length, 5, 'выступают все живые');
+  assert.equal(order[0], players[0], 'порядок — по очереди посадки');
+
+  // публичный вид: кто говорит
+  let pub = game.getPublicView(state);
+  assert.equal(pub.speech.nickname, 'Горец1');
+  assert.equal(pub.speech.index, 1);
+  assert.equal(pub.speech.total, 5);
+  assert.equal(pub.speech.upcoming.length, 4);
+
+  // приватный вид: очередь первого
+  const priv1 = game.getPrivateView(state, players[0]);
+  assert.equal(priv1.speech.isMyTurn, true);
+  const priv2 = game.getPrivateView(state, players[1]);
+  assert.equal(priv2.speech.isMyTurn, false);
+  assert.equal(priv2.speech.speakerName, 'Горец1');
+
+  // не-говорящий не может передать слово
+  assert.throws(() => act(state, players[1], 'speech_done'), /говорит другой игрок/);
+
+  // каждый завершает выступление кнопкой
+  for (let i = 0; i < 5; i++) {
+    const sp = state.speechOrder[state.speechIndex];
+    act(state, sp, 'speech_done');
+  }
+  assert.equal(state.phase, 'day', 'после всех выступлений — общее обсуждение');
+  tickPast(state);
+  assert.equal(state.phase, 'voting');
+});
+
+await test('выступления по таймеру: слово переходит следующему', () => {
+  const state = game.createState(mkPlayers(4), { doctorCount: 0, mistressCount: 0, commissarCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  for (const uid of players) act(state, uid, 'acknowledge');
+  tickPast(state); tickPast(state);
+  assert.equal(state.phase, 'speeches');
+  const first = state.speechOrder[state.speechIndex];
+  tickPast(state); // время вышло
+  assert.equal(state.phase, 'speeches');
+  assert.equal(state.speechIndex, 1, 'слово перешло следующему');
+  assert.notEqual(state.speechOrder[state.speechIndex], first);
+});
+
+await test('speechesEnabled=false: обсуждение сразу общее', () => {
+  const state = game.createState(mkPlayers(6), { speechesEnabled: false, doctorCount: 0, mistressCount: 0, commissarCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  for (const uid of players) act(state, uid, 'acknowledge');
+  tickPast(state); // ночь → утро
+  tickPast(state); // утро → день (без выступлений)
+  assert.equal(state.phase, 'day', 'выступления выключены — сразу общее обсуждение');
+  assert.equal(state.speechOrder.length, 0);
+});
+
+await test('мёртвый не участвует в выступлениях и не может передать слово', () => {
+  const state = game.createState(mkPlayers(6), { doctorCount: 0, mistressCount: 0, commissarCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  const mafiaId = rolesOf(state, 'mafia')[0];
+  for (const uid of players) act(state, uid, 'acknowledge');
+  runNight(state, (role, actors) => {
+    const map: Record<number, number> = {};
+    if (role === 'mafia') for (const uid of actors) map[uid] = players.find((u) => u !== mafiaId)!;
+    return map;
+  });
+  const deadId = state.deaths[0].userId;
+  tickPast(state); tickPast(state);
+  assert.equal(state.phase, 'speeches');
+  assert.ok(!state.speechOrder.includes(deadId), 'мёртвого нет в очереди выступлений');
+  assert.throws(() => act(state, deadId, 'speech_done'), /мертвы/);
+  skipSpeeches(state);
+  assert.equal(state.phase, 'day');
+});
+
+await test('победа утром: выступления не начинаются', () => {
+  const state = game.createState(mkPlayers(3), {});
+  const players = state.players.map((p: Slot) => p.userId);
+  for (const uid of players) act(state, uid, 'acknowledge');
+  runNight(state, (role, actors) => {
+    const map: Record<number, number> = {};
+    if (role === 'mafia') for (const uid of actors) map[uid] = aliveOf(state).find((x) => x !== uid)!;
+    return map;
+  });
+  tickPast(state);
+  assert.equal(state.finished, true, 'мафия победила утром');
+  assert.notEqual(state.phase, 'speeches');
+});
+
+// ===== 20. Живые счётчики голосов =====
+
+await test('голосование: счёт у каждого виден в реальном времени (публично и приватно)', () => {
+  const state = game.createState(mkPlayers(6), { doctorCount: 0, mistressCount: 0, commissarCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  const mafiaId = rolesOf(state, 'mafia')[0];
+  for (const uid of players) act(state, uid, 'acknowledge');
+  runNight(state, (role, actors) => {
+    const map: Record<number, number> = {};
+    if (role === 'mafia') for (const uid of actors) map[uid] = players.find((u) => u !== mafiaId)!;
+    return map;
+  });
+  toVoting(state);
+  assert.equal(state.phase, 'voting');
+
+  // до голосов пусто
+  let pub = game.getPublicView(state);
+  assert.ok(pub.alive.every((p: any) => p.votes === 0), 'в начале голосования у всех 0 голосов');
+
+  // двое голосуют за мафию
+  const alive = aliveOf(state);
+  const voters = alive.filter((u) => u !== mafiaId).slice(0, 2);
+  for (const uid of voters) act(state, uid, 'vote', { targetId: mafiaId });
+
+  pub = game.getPublicView(state);
+  const mafiaRow = pub.alive.find((p: any) => p.userId === mafiaId);
+  assert.equal(mafiaRow.votes, 2, 'живой счёт: 2 голоса против чужака');
+  const privMafia = game.getPrivateView(state, mafiaId);
+  assert.equal(privMafia.liveVotes[mafiaId], 2, 'liveVotes в приватном виде');
+  const privOther = game.getPrivateView(state, voters[0]);
+  assert.equal(privOther.liveVotes[mafiaId], 2, 'живой счёт виден и голосовавшему');
+
+  // добиваем голосование
+  finishByVotes(state, mafiaId);
+  assert.equal(state.phase, 'vote_result');
+  pub = game.getPublicView(state);
+  assert.equal(pub.alive.find((p: any) => p.userId === mafiaId), undefined, 'мафия выбыла');
+});
+
+await test('тхамада: двойной голос виден в живом счёте', () => {
+  const state = game.createState(mkPlayers(10), { tamadaCount: 1, doctorCount: 0, commissarCount: 0, mistressCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  const tamadaId = rolesOf(state, 'tamada')[0];
+  for (const uid of players) act(state, uid, 'acknowledge');
+  tickPast(state); tickPast(state); // раздача → ночь → утро
+  toVoting(state);
+  const alive = aliveOf(state);
+  const target = alive.find((u) => u !== tamadaId)!;
+  act(state, tamadaId, 'vote', { targetId: target });
+  const pub = game.getPublicView(state);
+  assert.equal(pub.alive.find((p: any) => p.userId === target).votes, 2, 'голос тхамады весит 2 уже в живом счёте');
+});
+
+await test('фразы выступлений: категории на месте', () => {
+  for (const cat of ['speeches_start', 'speech_next', 'speeches_end']) {
+    assert.ok(Array.isArray(PHRASES[cat]) && PHRASES[cat].length >= 3, `категория ${cat} непустая`);
+    assert.ok(PHRASES[cat].every((p: string) => p.includes('{name}') || cat === 'speeches_end'), `${cat} использует {name}`);
+  }
 });
 
 // ===== Итог =====
