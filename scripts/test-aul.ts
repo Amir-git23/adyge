@@ -1,6 +1,7 @@
 // Смоук-тест игровой логики mountain_aul (v1.2.0): карты-переворашки, стадии ночи, двойной голос тхамады.
 // Запуск: npx tsx scripts/test-aul.ts
-import mountainAul from '../games/mountain_aul/index.ts';
+import * as aulMod from '../games/mountain_aul/index.ts';
+const mountainAul: any = (aulMod as any).default?.default ?? (aulMod as any).default ?? aulMod;
 
 let fails = 0;
 function check(name: string, cond: boolean, extra = '') {
@@ -8,15 +9,15 @@ function check(name: string, cond: boolean, extra = '') {
   if (!cond) fails++;
 }
 
-const players = Array.from({ length: 8 }, (_, i) => ({ userId: i + 1, nickname: 'P' + (i + 1) }));
+const players = Array.from({ length: 10 }, (_, i) => ({ userId: i + 1, nickname: 'P' + (i + 1) }));
 
 // 1. Раздача ролей: фаза reveal, ознакомление
 const state0 = mountainAul.createState(players, { tamadaCount: 1, mafiaCount: 2, revealSeconds: 30, stageSeconds: 20, daySeconds: 999 } as any);
 check('старт в фазе раздачи', state0.phase === 'reveal' && state0.dayNumber === 0);
 
 const pub0: any = mountainAul.getPublicView(state0);
-check('ТВ: все ещё не ознакомились', pub0.ack?.readyCount === 0 && pub0.ack?.totalCount === 8);
-check('ТВ: список не ознакомившихся = 8', pub0.ack?.waiting.length === 8);
+check('ТВ: все ещё не ознакомились', pub0.ack?.readyCount === 0 && pub0.ack?.totalCount === 10);
+check('ТВ: список не ознакомившихся = 10', pub0.ack?.waiting.length === 10);
 
 const priv1: any = mountainAul.getPrivateView(state0, 1);
 check('телефон: карта закрыта (ackSelf=false)', priv1.ackSelf === false);
@@ -25,12 +26,12 @@ check('телефон: карта закрыта (ackSelf=false)', priv1.ackSelf
 mountainAul.onAction(state0, 1, 'acknowledge');
 mountainAul.onAction(state0, 2, 'acknowledge');
 mountainAul.onAction(state0, 3, 'acknowledge');
-check('после 3 из 8 — всё ещё раздача', state0.phase === 'reveal');
+check('после 3 из 10 — всё ещё раздача', state0.phase === 'reveal');
 
 const roles = Object.values(state0.assignments);
 check('тхамада назначен ровно 1', roles.filter(r => r === 'tamada').length === 1);
 check('чужаков 2', roles.filter(r => r === 'mafia').length === 2);
-check('всего ролей = 8', roles.length === 8);
+check('всего ролей = 10', roles.length === 10);
 
 const tamadaId = Number(Object.entries(state0.assignments).find(([, r]) => r === 'tamada')![0]);
 const doctorId = Number(Object.entries(state0.assignments).find(([, r]) => r === 'doctor')![0]);
@@ -56,7 +57,8 @@ check('ход вне очереди отклонён', wrongTurn);
 
 // 3. Чужаки выбрали жертву — стадия завершилась мгновенно (без ожидания таймера)
 // жертва — гарантированно мирный (не спец-роль), чтобы спец-роли дожили до второй ночи
-const killTarget = [1, 2, 3, 4, 5, 6, 7, 8].find(u =>
+const ids = players.map(p => p.userId);
+const killTarget = ids.find(u =>
   ![...mafiaIds, doctorId, commissarId, mistressId, tamadaId].includes(u)
   && u !== doctorId && u !== commissarId && u !== mistressId)!;
 mountainAul.onAction(state0, mafiaIds[0], 'night_action', { targetId: killTarget });
@@ -65,12 +67,12 @@ mountainAul.onAction(state0, mafiaIds[1], 'night_action', { targetId: killTarget
 check('после второго чужака — стадия лекаря', state0.nightStageOrder[state0.nightStageIndex] === 'doctor');
 
 // 4. Лекарь лечит (не жертву чужаков, иначе ночь «спокойная»), следопыт проверяет, заговорщик блокирует
-const healTarget = [1, 2, 3, 4, 5, 6, 7, 8].find(u => u !== killTarget)!;
+const healTarget = ids.find(u => u !== killTarget)!;
 mountainAul.onAction(state0, doctorId, 'night_action', { targetId: healTarget });
-const checkTarget = [1, 2, 3, 4, 5, 6, 7, 8].find(u => u !== commissarId && u !== doctorId)!;
+const checkTarget = ids.find(u => u !== commissarId && u !== doctorId)!;
 mountainAul.onAction(state0, commissarId, 'night_action', { targetId: checkTarget });
 // заговорщик не блокирует лекаря и следопыта (иначе срывёт их действия в тесте)
-const blockTarget = [1, 2, 3, 4, 5, 6, 7, 8].find(u => u !== mistressId && u !== doctorId && u !== commissarId)!;
+const blockTarget = ids.find(u => u !== mistressId && u !== doctorId && u !== commissarId)!;
 mountainAul.onAction(state0, mistressId, 'night_action', { targetId: blockTarget });
 check('после всех стадий — утро', state0.phase === 'morning' && state0.dayNumber === 1);
 check('мирная жертва убита ночью', state0.deaths.some((d: any) => d.userId === killTarget));
@@ -113,15 +115,16 @@ const tamPriv: any = mountainAul.getPrivateView(cur2, tamadaId);
 check('тхамада видит вес голоса 2', tamPriv.voteWeight === 2);
 
 const alive = cur2.players.map((p: any) => p.userId).filter((u: number) => !cur2.deaths.some((d: any) => d.userId === u));
+const voteTarget = alive.find((u: number) => u !== tamadaId)!;
 for (const u of alive) {
-  if (u === 4) continue;
-  mountainAul.onAction(cur2, u, 'vote', { targetId: 4 });
+  if (u === voteTarget) continue;
+  mountainAul.onAction(cur2, u, 'vote', { targetId: voteTarget });
 }
-mountainAul.onAction(cur2, 4, 'vote', { targetId: null });
+mountainAul.onAction(cur2, voteTarget, 'vote', { targetId: null });
 check('фаза итога голосования', cur2.phase === 'vote_result');
-const votesFor4 = cur2.lastVote?.votesByTarget[4] ?? 0;
-const voters = alive.filter((u: number) => u !== 4).length;
-const bonus = alive.includes(tamadaId) && tamadaId !== 4 ? 1 : 0;
+const votesFor4 = cur2.lastVote?.votesByTarget[voteTarget] ?? 0;
+const voters = alive.filter((u: number) => u !== voteTarget).length;
+const bonus = alive.includes(tamadaId) && tamadaId !== voteTarget ? 1 : 0;
 check(`двойной голос тхамады учтён (${votesFor4} = ${voters} + ${bonus})`, votesFor4 === voters + bonus);
 
 // 7. Принудительный старт по таймеру: не все ознакомились
@@ -132,7 +135,7 @@ check('таймер вышел — ночь стартует без отстав
 // 8. Результаты
 const results = mountainAul.getResults(cur2);
 check('results содержат survived/daysPlayed', results.every(r => typeof (r.stats as any).survived === 'boolean'));
-check('версия 1.2.0', (mountainAul as any).version === '1.2.0');
+check('версия 1.4.0', (mountainAul as any).version === '1.4.0');
 
 console.log(fails === 0 ? '\nALL PASSED' : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

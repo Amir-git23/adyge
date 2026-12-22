@@ -49,6 +49,11 @@ const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any
     desc: 'Для полного стола: 3 чужака и тхамада с двойным голосом',
     settings: { revealSeconds: 35, stageSeconds: 20, morningSeconds: 15, daySeconds: 150, votingSeconds: 40, voteResultSeconds: 15, mafiaCount: 3, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 1, voiceEnabled: true },
   },
+  {
+    id: 'huge', name: '🏔 Весь аул (20–50)',
+    desc: 'Большая компания: 6 чужаков, по 3 лекаря и следопыта, 2 заговорщика и 2 тхамады',
+    settings: { revealSeconds: 45, stageSeconds: 18, morningSeconds: 15, daySeconds: 180, votingSeconds: 60, voteResultSeconds: 20, mafiaCount: 6, doctorCount: 3, commissarCount: 3, mistressCount: 2, tamadaCount: 2, voiceEnabled: true },
+  },
 ];
 
 export function RoomsTab() {
@@ -234,11 +239,11 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
   const playersCount = room.players.length;
   const preview = (() => {
     const n = playersCount;
-    let mafia = Math.max(1, Math.min(form.mafiaCount, Math.floor((n - 1) / 2)));
-    let doctor = n >= 5 ? form.doctorCount : 0;
-    let commissar = n >= 5 ? form.commissarCount : 0;
-    let mistress = n >= 6 ? form.mistressCount : 0;
-    let tamada = n >= 7 ? form.tamadaCount : 0;
+    let mafia = Math.max(1, Math.min(form.mafiaCount, Math.floor((n - 1) / 2), 10));
+    let doctor = n >= 5 ? Math.min(form.doctorCount, n >= 16 ? 3 : n >= 9 ? 2 : 1) : 0;
+    let commissar = n >= 5 ? Math.min(form.commissarCount, n >= 16 ? 3 : n >= 9 ? 2 : 1) : 0;
+    let mistress = n >= 8 ? Math.min(form.mistressCount, n >= 20 ? 2 : 1) : 0;
+    let tamada = n >= 10 ? Math.min(form.tamadaCount, n >= 20 ? 2 : 1) : 0;
     while (mafia + doctor + commissar + mistress + tamada >= n && (doctor + commissar + mistress + tamada) > 0) {
       if (tamada > 0) tamada--;
       else if (mistress > 0) mistress--;
@@ -256,11 +261,11 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
     if (playersCount < 5 && (form.doctorCount > 0 || form.commissarCount > 0)) {
       warnings.push(`При ${playersCount} игроках лекарь и следопыт не появятся — они активируются от 5 игроков.`);
     }
-    if (playersCount < 6 && form.mistressCount > 0) {
-      warnings.push(`При ${playersCount} игроках заговорщик не появится — он активируется от 6 игроков.`);
+    if (playersCount < 8 && form.mistressCount > 0) {
+      warnings.push(`При ${playersCount} игроках заговорщик не появится — он активируется от 8 игроков.`);
     }
-    if (playersCount < 7 && form.tamadaCount > 0) {
-      warnings.push(`При ${playersCount} игроках тхамада не появится — он активируется от 7 игроков.`);
+    if (playersCount < 10 && form.tamadaCount > 0) {
+      warnings.push(`При ${playersCount} игроках тхамада не появится — он активируется от 10 игроков.`);
     }
     const specialTotal = preview.mafia + preview.doctor + preview.commissar + preview.mistress + preview.tamada;
     if (specialTotal >= playersCount) {
@@ -344,14 +349,14 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
       <div style={{ ...sectionStyle }}>
         <div style={sectionTitleStyle}>👥 Состав ролей</div>
         <div style={sectionHintStyle}>
-          Роли выдаются случайно. Следопыт и лекарь появляются от 5 игроков, заговорщик — от 6, тхамада — от 7.
+          Роли выдаются случайно. Следопыт и лекарь появляются от 5 игроков, заговорщик — от 8, тхамада — от 10. В компаниях 16+ разрешено по 3 лекаря/следопыта, в 20+ — по 2 заговорщика и тхамады.
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-          <NumField label="🌑 Чужаков (мафия)" value={form.mafiaCount} min={1} max={5} onChange={v => set('mafiaCount', v)} />
-          <NumField label="💊 Лекарей" value={form.doctorCount} min={0} max={2} onChange={v => set('doctorCount', v)} />
-          <NumField label="🔍 Следопытов" value={form.commissarCount} min={0} max={2} onChange={v => set('commissarCount', v)} />
-          <NumField label="🎭 Заговорщиков" value={form.mistressCount} min={0} max={1} onChange={v => set('mistressCount', v)} />
-          <NumField label="🎩 Тхамада (двойной голос)" value={form.tamadaCount} min={0} max={1} onChange={v => set('tamadaCount', v)} />
+          <NumField label="🌑 Чужаков (мафия)" value={form.mafiaCount} min={1} max={10} onChange={v => set('mafiaCount', v)} />
+          <NumField label="💊 Лекарей" value={form.doctorCount} min={0} max={3} onChange={v => set('doctorCount', v)} />
+          <NumField label="🔍 Следопытов" value={form.commissarCount} min={0} max={3} onChange={v => set('commissarCount', v)} />
+          <NumField label="🎭 Заговорщиков" value={form.mistressCount} min={0} max={2} onChange={v => set('mistressCount', v)} />
+          <NumField label="🎩 Тхамада (двойной голос)" value={form.tamadaCount} min={0} max={2} onChange={v => set('tamadaCount', v)} />
         </div>
       </div>
 

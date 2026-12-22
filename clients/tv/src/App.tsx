@@ -40,11 +40,11 @@ function previewAulRoles(n: number, rawSettings: any) {
   const misCfg = parseInt(s.mistressCount ?? '1', 10) || 0;
   const tamCfg = parseInt(s.tamadaCount ?? '0', 10) || 0;
 
-  let mafia = Math.max(1, Math.min(mafiaCfg, Math.floor((n - 1) / 2)));
-  let doctor = n >= 5 ? docCfg : 0;
-  let commissar = n >= 5 ? comCfg : 0;
-  let mistress = n >= 6 ? misCfg : 0;
-  let tamada = n >= 7 ? tamCfg : 0;
+  let mafia = Math.max(1, Math.min(mafiaCfg, Math.floor((n - 1) / 2), 10));
+  let doctor = n >= 5 ? Math.min(docCfg, n >= 16 ? 3 : n >= 9 ? 2 : 1) : 0;
+  let commissar = n >= 5 ? Math.min(comCfg, n >= 16 ? 3 : n >= 9 ? 2 : 1) : 0;
+  let mistress = n >= 8 ? Math.min(misCfg, n >= 20 ? 2 : 1) : 0;
+  let tamada = n >= 10 ? Math.min(tamCfg, n >= 20 ? 2 : 1) : 0;
   while (mafia + doctor + commissar + mistress + tamada >= n && (doctor + commissar + mistress + tamada) > 0) {
     if (tamada > 0) tamada--;
     else if (mistress > 0) mistress--;
@@ -67,7 +67,7 @@ function estimateRoundSeconds(rawSettings: any, players: number) {
   const night = num(s.stageSeconds, 20) * Math.max(1, activeRoles) + num(s.morningSeconds, 15);
   const day = num(s.daySeconds, 120) + num(s.votingSeconds, 30) + num(s.voteResultSeconds, 15);
   // раундов обычно 2–4 в зависимости от числа игроков
-  const rounds = players >= 8 ? 4 : players >= 5 ? 3 : 2;
+  const rounds = players >= 25 ? 6 : players >= 12 ? 5 : players >= 8 ? 4 : players >= 5 ? 3 : 2;
   return {
     perDay: day,
     perNight: night,
@@ -205,6 +205,9 @@ function App() {
       }
       if (count === 3 && room.gameModuleId === 'mountain_aul' && voiceOn) {
         setTimeout(() => speakLobby('Горцев уже трое. Можно начинать.'), 1200);
+      }
+      if (count === 50 && voiceOn) {
+        setTimeout(() => speakLobby('Аул полон! Все пятьдесят горцев в сборе.'), 800);
       }
     }
     prevPlayersRef.current = count;
