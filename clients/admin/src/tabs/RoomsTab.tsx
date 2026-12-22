@@ -12,6 +12,7 @@ const AUL_DEFAULTS = {
   doctorCount: 1,
   commissarCount: 1,
   mistressCount: 1,
+  tamadaCount: 0,
   voiceEnabled: true,
 };
 
@@ -34,7 +35,12 @@ const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any
   {
     id: 'hardcore', name: '🔥 Хардкор',
     desc: 'Много чужаков, мало времени',
-    settings: { revealSeconds: 8, nightSeconds: 20, morningSeconds: 8, daySeconds: 45, votingSeconds: 15, voteResultSeconds: 6, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 1, voiceEnabled: true },
+    settings: { revealSeconds: 8, nightSeconds: 20, morningSeconds: 8, daySeconds: 45, votingSeconds: 15, voteResultSeconds: 6, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 0, voiceEnabled: true },
+  },
+  {
+    id: 'big', name: '🎩 Большая компания (10+)',
+    desc: 'Для полного стола: 3 чужака и тхамада с двойным голосом',
+    settings: { revealSeconds: 15, nightSeconds: 45, morningSeconds: 15, daySeconds: 150, votingSeconds: 40, voteResultSeconds: 15, mafiaCount: 3, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 1, voiceEnabled: true },
   },
 ];
 
@@ -225,14 +231,16 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
     let doctor = n >= 5 ? form.doctorCount : 0;
     let commissar = n >= 5 ? form.commissarCount : 0;
     let mistress = n >= 6 ? form.mistressCount : 0;
-    while (mafia + doctor + commissar + mistress >= n && (doctor + commissar + mistress) > 0) {
-      if (mistress > 0) mistress--;
+    let tamada = n >= 7 ? form.tamadaCount : 0;
+    while (mafia + doctor + commissar + mistress + tamada >= n && (doctor + commissar + mistress + tamada) > 0) {
+      if (tamada > 0) tamada--;
+      else if (mistress > 0) mistress--;
       else if (commissar > 0) commissar--;
       else if (doctor > 0) doctor--;
       else break;
     }
-    const civilians = Math.max(0, n - mafia - doctor - commissar - mistress);
-    return { mafia, doctor, commissar, mistress, civilians };
+    const civilians = Math.max(0, n - mafia - doctor - commissar - mistress - tamada);
+    return { mafia, doctor, commissar, mistress, tamada, civilians };
   })();
 
   return (
@@ -263,6 +271,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
         <NumField label="Лекарей" value={form.doctorCount} min={0} max={2} onChange={v => set('doctorCount', v)} />
         <NumField label="Следопытов" value={form.commissarCount} min={0} max={2} onChange={v => set('commissarCount', v)} />
         <NumField label="Заговорщиков" value={form.mistressCount} min={0} max={1} onChange={v => set('mistressCount', v)} />
+        <NumField label="Тхамада (двойной голос)" value={form.tamadaCount} min={0} max={1} onChange={v => set('tamadaCount', v)} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
           <input type="checkbox" checked={!!form.voiceEnabled} onChange={e => set('voiceEnabled', e.target.checked)} />
           Озвучка на ТВ
@@ -271,7 +280,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
 
       <div style={{ padding: 10, background: '#0a0e1f', borderRadius: 8, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
         Предпросмотр при {playersCount} игроках:
-        🌑 Чужаков: <b>{preview.mafia}</b> · 🔍 Следопыт: <b>{preview.commissar}</b> · 💊 Лекарь: <b>{preview.doctor}</b> · 🎭 Заговорщик: <b>{preview.mistress}</b> · 🏔 Горцев: <b>{preview.civilians}</b>
+        🌑 Чужаков: <b>{preview.mafia}</b> · 🔍 Следопыт: <b>{preview.commissar}</b> · 💊 Лекарь: <b>{preview.doctor}</b> · 🎭 Заговорщик: <b>{preview.mistress}</b>{preview.tamada > 0 && <> · 🎩 Тхамада: <b>{preview.tamada}</b></>} · 🏔 Горцев: <b>{preview.civilians}</b>
       </div>
 
       <button onClick={save} disabled={busy} style={btn}>

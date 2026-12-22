@@ -4,6 +4,9 @@ import { ROLES, type RoleId } from './roles.ts';
 
 type Phase = 'reveal' | 'night' | 'morning' | 'day' | 'voting' | 'vote_result' | 'finished';
 
+// Голос тамады считается за два голоса
+export const TAMADA_VOTE_WEIGHT = 2;
+
 export interface AulSettings {
   revealSeconds: number;
   nightSeconds: number;
@@ -15,6 +18,7 @@ export interface AulSettings {
   doctorCount: number;
   commissarCount: number;
   mistressCount: number;
+  tamadaCount: number;
   voiceEnabled: boolean;
 }
 
@@ -29,6 +33,7 @@ export const DEFAULT_SETTINGS: AulSettings = {
   doctorCount: 1,
   commissarCount: 1,
   mistressCount: 1,
+  tamadaCount: 0,
   voiceEnabled: true,
 };
 
@@ -51,6 +56,7 @@ export function mergeSettings(raw: any): AulSettings {
     doctorCount: numOr(r.doctorCount, DEFAULT_SETTINGS.doctorCount, 0, 2),
     commissarCount: numOr(r.commissarCount, DEFAULT_SETTINGS.commissarCount, 0, 2),
     mistressCount: numOr(r.mistressCount, DEFAULT_SETTINGS.mistressCount, 0, 1),
+    tamadaCount: numOr(r.tamadaCount, DEFAULT_SETTINGS.tamadaCount, 0, 1),
     voiceEnabled: r.voiceEnabled !== false,
   };
 }
@@ -61,14 +67,16 @@ export function computeRolesPreview(n: number, settings: Partial<AulSettings> = 
   let doctor = n >= 5 ? s.doctorCount : 0;
   let commissar = n >= 5 ? s.commissarCount : 0;
   let mistress = n >= 6 ? s.mistressCount : 0;
-  while (mafia + doctor + commissar + mistress >= n && (doctor + commissar + mistress) > 0) {
-    if (mistress > 0) mistress--;
+  let tamada = n >= 7 ? s.tamadaCount : 0;
+  while (mafia + doctor + commissar + mistress + tamada >= n && (doctor + commissar + mistress + tamada) > 0) {
+    if (tamada > 0) tamada--;
+    else if (mistress > 0) mistress--;
     else if (commissar > 0) commissar--;
     else if (doctor > 0) doctor--;
     else break;
   }
-  const civilians = Math.max(0, n - mafia - doctor - commissar - mistress);
-  return { mafia, doctor, commissar, mistress, civilians };
+  const civilians = Math.max(0, n - mafia - doctor - commissar - mistress - tamada);
+  return { mafia, doctor, commissar, mistress, tamada, civilians };
 }
 
 interface PlayerSlot { userId: number; nickname: string; }
@@ -95,6 +103,9 @@ interface AulState {
     commissar: Record<number, number | null>;
     mistress: Record<number, number | null>;
   };
+  // Память ночей: кого лечил/блокировал в прошлую ночь (нельзя повторить)
+  lastHeal: Record<number, number | null>;
+  lastBlock: Record<number, number | null>;
   checkResults: Record<number, Array<{ targetId: number; isMafia: boolean; dayNumber: number }>>;
   votes: Record<number, number | null>;
   lastNight: { deaths: Death[]; healed: boolean; blocked: boolean } | null;
@@ -132,6 +143,7 @@ function assignRoles(players: PlayerSlot[], settings: AulSettings): Record<numbe
   for (let i = 0; i < counts.doctor; i++) pool.push('doctor');
   for (let i = 0; i < counts.commissar; i++) pool.push('commissar');
   for (let i = 0; i < counts.mistress; i++) pool.push('mistress');
+  for (let i = 0; i < counts.tamada; i++) pool.push('tamada');
   for (let i = 0; i < counts.civilians; i++) pool.push('civilian');
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -214,6 +226,15 @@ function resolveNight(state: AulState, events: GameEvent[]) {
   }
 
   state.lastNight = { deaths: newDeaths, healed: saved, blocked: blocked.size > 0 };
+
+  // Запоминаем действия этой ночи — завтра повторить их нельзя
+  for (const [docId, t] of Object.entries(state.nightActions.doctor)) {
+    state.lastHeal[Number(docId)] = t;
+  }
+  for (const [mistId, t] of Object.entries(state.nightActions.mistress)) {
+    state.lastBlock[Number(mistId)] = t;
+  }
+
   events.push({
     type: 'night_resolved',
     data: {
@@ -271,8 +292,12 @@ function advanceToVoting(state: AulState, events: GameEvent[]) {
 
 function resolveVoting(state: AulState, events: GameEvent[]) {
   const counts: Record<number, number> = {};
-  for (const [, t] of Object.entries(state.votes)) {
-    if (t !== null) counts[t] = (counts[t] || 0) + 1;
+  for (const [voterId, t] of Object.entries(state.votes)) {
+    if (t !== null) {
+      // Голос тхамады — двойной
+      const weight = state.assignments[Number(voterId)] === 'tamada' ? TAMADA_VOTE_WEIGHT : 1;
+      counts[t] = (counts[t] || 0) + weight;
+    }
   }
   const maxVotes = Math.max(0, ...Object.values(counts));
   const withMax = Object.entries(counts).filter(([, c]) => c === maxVotes);
@@ -353,7 +378,7 @@ function checkAndFinish(state: AulState, events: GameEvent[]): boolean {
 const game: GameModule = {
   id: 'mountain_aul',
   name: 'Тайна горного аула',
-  version: '1.0.0',
+  version: '1.1.0',
   minPlayers: 3,
   maxPlayers: 15,
 
@@ -368,6 +393,7 @@ const game: GameModule = {
     doctorCount: { type: 'number', default: 1, label: 'Лекарей' },
     commissarCount: { type: 'number', default: 1, label: 'Следопытов' },
     mistressCount: { type: 'number', default: 1, label: 'Заговорщиков' },
+    tamadaCount: { type: 'number', default: 0, label: 'Тхамада (двойной голос)' },
     voiceEnabled: { type: 'boolean', default: true, label: 'Озвучка на ТВ' },
   },
 
@@ -383,6 +409,8 @@ const game: GameModule = {
       dayNumber: 0,
       settings,
       deaths: [],
+      lastHeal: {},
+      lastBlock: {},
       nightActions: {
         mafia: emptyActions(slots, 'mafia', assignments),
         doctor: emptyActions(slots, 'doctor', assignments),
@@ -418,9 +446,19 @@ const game: GameModule = {
         if (targetId === playerId && role !== 'doctor') throw new Error('Нельзя выбрать себя');
 
         if (role === 'mafia') state.nightActions.mafia[playerId] = targetId;
-        else if (role === 'doctor') state.nightActions.doctor[playerId] = targetId;
+        else if (role === 'doctor') {
+          if (state.lastHeal[playerId] === targetId) {
+            throw new Error('Нельзя лечить того же игрока две ночи подряд');
+          }
+          state.nightActions.doctor[playerId] = targetId;
+        }
         else if (role === 'commissar') state.nightActions.commissar[playerId] = targetId;
-        else if (role === 'mistress') state.nightActions.mistress[playerId] = targetId;
+        else if (role === 'mistress') {
+          if (state.lastBlock[playerId] === targetId) {
+            throw new Error('Нельзя блокировать того же игрока две ночи подряд');
+          }
+          state.nightActions.mistress[playerId] = targetId;
+        }
 
         events.push({ type: 'night_action_submitted', data: { userId: playerId } });
         return { state, events };
@@ -541,6 +579,21 @@ const game: GameModule = {
       myNightAction = { targetId: t, submitted: t !== null };
     }
 
+    // Команда чужаков видит друг друга
+    const mafiaTeammates = role === 'mafia'
+      ? aliveIds(state)
+          .filter(uid => uid !== playerId && state.assignments[uid] === 'mafia')
+          .map(uid => {
+            const pl = playerById(state, uid)!;
+            return { userId: uid, nickname: pl.nickname };
+          })
+      : [];
+
+    // Ограничения прошлой ночи и вес голоса
+    const lastHealTarget = role === 'doctor' ? (state.lastHeal[playerId] ?? null) : null;
+    const lastBlockTarget = role === 'mistress' ? (state.lastBlock[playerId] ?? null) : null;
+    const voteWeight = role === 'tamada' ? TAMADA_VOTE_WEIGHT : 1;
+
     let myVote: number | null | undefined;
     if (state.phase === 'voting') {
       myVote = state.votes[playerId] === undefined ? null : state.votes[playerId];
@@ -557,6 +610,10 @@ const game: GameModule = {
       myRoleEmoji: roleDef.emoji,
       myTeam: roleDef.team,
       nightAction: myNightAction,
+      mafiaTeammates,
+      lastHealTarget,
+      lastBlockTarget,
+      voteWeight,
       checkResults: state.checkResults[playerId] || [],
       myVote,
       alivePlayers: aliveList,
@@ -586,7 +643,12 @@ const game: GameModule = {
         userId: p.userId,
         place: isWin ? 1 : n,
         score: isWin ? 10 : 0,
-        stats: { role, isMafia: ROLES[role].team === 'mafia' },
+        stats: {
+          role,
+          isMafia: ROLES[role].team === 'mafia',
+          survived: isAlive(state, p.userId),
+          daysPlayed: state.dayNumber,
+        },
       };
     });
   },

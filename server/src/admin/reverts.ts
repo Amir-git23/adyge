@@ -38,7 +38,7 @@ revertsRouter.post('/sales/:id', (req, res, next) => {
         INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, reason, created_at)
         VALUES (?, ?, ?, ?, ?, ?)
       `).run(req.adminUser!.userId, 'revoke_sale', 'sale', id, body.reason, ts);
-    })();
+    });
 
     res.json({ ok: true });
   } catch (e) { next(e); }
@@ -92,7 +92,7 @@ revertsRouter.post('/case-openings/:id', (req, res, next) => {
         INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, reason, created_at)
         VALUES (?, ?, ?, ?, ?, ?)
       `).run(req.adminUser!.userId, 'revoke_case_opening', 'case_opening', id, body.reason, ts);
-    })();
+    });
 
     const io = (globalThis as any).__io;
     if (io) {

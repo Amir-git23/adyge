@@ -47,7 +47,7 @@ nicknameRequestsRouter.post('/:id/approve', (req, res, next) => {
         INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, created_at)
         VALUES (?, 'approve_nickname', 'nickname_request', ?, ?)
       `).run(req.adminUser!.userId, id, ts);
-    })();
+    });
 
     const io = (globalThis as any).__io;
     if (io) {

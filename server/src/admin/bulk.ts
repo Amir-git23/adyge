@@ -121,7 +121,7 @@ bulkRouter.post('/execute', async (req, res, next) => {
         req.adminUser!.userId, 'bulk_' + body.operation, 'users', body.reason,
         JSON.stringify({ count: users.length }), JSON.stringify({ processed, errors: errors.length }), ts,
       );
-    })();
+    });
 
     res.json({ ok: true, processed, errors });
   } catch (e) { next(e); }

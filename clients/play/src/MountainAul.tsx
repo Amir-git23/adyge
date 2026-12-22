@@ -184,6 +184,8 @@ function getTotalPhaseSeconds(phase: string, settings: any): number {
 
 function RevealView({ priv }: { priv: any }) {
   const isMafia = priv.myTeam === 'mafia';
+  const isTamada = priv.myRole === 'tamada';
+  const teammates = priv.mafiaTeammates || [];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
       <div style={{
@@ -211,7 +213,41 @@ function RevealView({ priv }: { priv: any }) {
         <div style={{ fontSize: 13, opacity: 0.85, marginTop: 14, lineHeight: 1.6, maxWidth: 320, margin: '14px auto 0' }}>
           {priv.myRoleDescription}
         </div>
+        {isTamada && (
+          <div style={{
+            marginTop: 14, padding: '10px 14px', borderRadius: 12,
+            background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.45)',
+            fontSize: 12, fontWeight: 700, color: '#facc15',
+          }}>
+            🗳 Твой голос на голосовании считается за два!
+          </div>
+        )}
       </div>
+
+      {isMafia && teammates.length > 0 && (
+        <div style={{
+          padding: 14, borderRadius: 14,
+          background: 'rgba(239,68,68,0.08)',
+          border: '1px solid rgba(239,68,68,0.35)',
+        }}>
+          <div style={{ fontSize: 11, opacity: 0.7, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>
+            Твоя команда чужаков
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {teammates.map((t: any) => (
+              <span key={t.userId} style={{
+                padding: '5px 10px', borderRadius: 8,
+                background: 'rgba(239,68,68,0.18)',
+                border: '1px solid rgba(239,68,68,0.4)',
+                fontSize: 13, fontWeight: 700,
+              }}>🌑 {t.nickname}</span>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, opacity: 0.6, marginTop: 8 }}>
+            Договоритесь заранее ночью: убивайте согласованно.
+          </div>
+        </div>
+      )}
 
       <div style={{
         padding: 14, borderRadius: 14,
@@ -261,12 +297,14 @@ function NightView({
   const roleConfig: Record<string, { title: string; hint: string; color: string; verb: string }> = {
     mafia: {
       title: '🌑 Выбери жертву',
-      hint: 'Этой ночью чужак убьёт выбранного горца. Если лекарь успеет — жертва выживет.',
+      hint: priv.mafiaTeammates?.length
+        ? `Чужаков в команде: ${priv.mafiaTeammates.length + 1} (включая тебя). Согласуй жертву: убьёт тот, чей выбор выбран большинством.`
+        : 'Этой ночью чужак убьёт выбранного горца. Если лекарь успеет — жертва выживет.',
       color: '#ef4444', verb: 'убить',
     },
     doctor: {
       title: '💊 Кого лечить?',
-      hint: 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить можно.',
+      hint: 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить можно, но нельзя лечить одного и того же две ночи подряд.',
       color: '#4ade80', verb: 'лечить',
     },
     commissar: {
@@ -276,7 +314,7 @@ function NightView({
     },
     mistress: {
       title: '🎭 Кого заблокировать?',
-      hint: 'Его ночное действие не сработает. Если это чужак — жертва выживет.',
+      hint: 'Его ночное действие не сработает. Если это чужак — жертва выживет. Нельзя блокировать одного и того же две ночи подряд.',
       color: '#ec4899', verb: 'заблокировать',
     },
   };
@@ -327,6 +365,7 @@ function NightView({
           .map((p: any) => {
             const isSel = selectedTarget === p.userId;
             const isMe = p.userId === myUserId;
+            const isLastNight = p.userId === priv.lastHealTarget || p.userId === priv.lastBlockTarget;
             return (
               <button
                 key={p.userId}
@@ -343,10 +382,19 @@ function NightView({
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   transition: 'all 0.15s',
                   boxShadow: isSel ? `0 0 20px ${cfg.color}44` : 'none',
+                  opacity: isLastNight && !isSel ? 0.55 : 1,
                 }}
               >
                 <span>{p.nickname}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {isLastNight && (
+                    <span style={{
+                      fontSize: 10, padding: '2px 8px', borderRadius: 6,
+                      background: 'rgba(250,204,21,0.15)',
+                      border: '1px solid rgba(250,204,21,0.4)',
+                      color: '#facc15',
+                    }}>был(а) в прошлую ночь</span>
+                  )}
                   {isMe && (
                     <span style={{
                       fontSize: 10, padding: '2px 8px', borderRadius: 6,
@@ -567,7 +615,9 @@ function VotingView({
       }}>
         <div style={{ fontSize: 20, fontWeight: 800 }}>🗳 Кого изгнать из аула?</div>
         <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6 }}>
-          Один голос — один игрок. Большинство решает судьбу.
+          {priv.voteWeight > 1
+            ? `🎩 Твой голос — тхамада — считается за ${priv.voteWeight}. Большинство решает судьбу.`
+            : 'Один голос — один игрок. Большинство решает судьбу.'}
         </div>
       </div>
 

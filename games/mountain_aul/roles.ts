@@ -1,4 +1,4 @@
-export type RoleId = 'civilian' | 'mafia' | 'commissar' | 'doctor' | 'mistress';
+export type RoleId = 'civilian' | 'mafia' | 'commissar' | 'doctor' | 'mistress' | 'tamada';
 
 export interface RoleDef {
   id: RoleId;
@@ -44,7 +44,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     shortName: 'Лекарь',
     emoji: '💊',
     team: 'town',
-    description: 'Ты — лекарь. Каждую ночь выбираешь игрока и лечишь его. Если чужаки попытаются его убить — он выживет.',
+    description: 'Ты — лекарь. Каждую ночь выбираешь игрока и лечишь его. Если чужаки попытаются его убить — он выживет. Себя лечить можно, но нельзя лечить одного и того же две ночи подряд.',
     nightAction: true,
   },
   mistress: {
@@ -53,7 +53,16 @@ export const ROLES: Record<RoleId, RoleDef> = {
     shortName: 'Заговорщик',
     emoji: '🎭',
     team: 'town',
-    description: 'Ты — заговорщик. Каждую ночь блокируешь одного игрока — его ночное действие не сработает.',
+    description: 'Ты — заговорщик. Каждую ночь блокируешь одного игрока — его ночное действие не сработает. Нельзя блокировать одного и того же две ночи подряд.',
     nightAction: true,
+  },
+  tamada: {
+    id: 'tamada',
+    name: 'Тхамада аула',
+    shortName: 'Тхамада',
+    emoji: '🎩',
+    team: 'town',
+    description: 'Ты — тхамада, уважаемый старшина аула. Ночью ты спишь как все, но днём твоё слово весит вдвое: твой голос на голосовании считается за два голоса. Пользуйся авторитетом мудро.',
+    nightAction: false,
   },
 };
