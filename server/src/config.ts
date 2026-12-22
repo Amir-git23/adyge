@@ -11,6 +11,8 @@ export const config = {
   isProd: env.nodeEnv === 'production',
   sessionCookie: env.sessionCookie,
   adminCookie: env.adminCookie,
+  allowLan: env.allowLan,
+  cookieSecure: env.cookieSecure,
 
   defaults: {
     'auth.mode': env.authDefaultMode,

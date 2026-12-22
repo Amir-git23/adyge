@@ -13,11 +13,14 @@ function isLanHost(host: string): boolean {
 export function isAllowedOrigin(origin: string | undefined): boolean {
   if (!origin) return true;
   if (corsOrigins.includes(origin)) return true;
-  if (config.isProd) return false;
   try {
     const u = new URL(origin);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    return isLanHost(u.hostname);
+    // Платформа рассчитана на игру в локальной сети — LAN-источники разрешены
+    // всегда, включая production-сборки (иначе телефоны не смогут подключиться).
+    // Публичные (не LAN) источники — только из списка CORS_ORIGINS.
+    if (config.allowLan && isLanHost(u.hostname)) return true;
+    return false;
   } catch {
     return false;
   }

@@ -58,7 +58,7 @@ function setAdminCookie(res: any, token: string) {
   res.cookie(config.adminCookie, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.isProd,
+    secure: config.cookieSecure,
     path: '/',
     maxAge: 1000 * 60 * 60 * 24,
   });

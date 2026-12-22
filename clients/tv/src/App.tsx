@@ -3,7 +3,11 @@ import { io, type Socket } from 'socket.io-client';
 import { QRCodeCanvas } from 'qrcode.react';
 import { SERVER_URL, WS_URL, resolveAssetUrl } from './api';
 import { MountainAulGameScreen } from './MountainAul';
-import { speak, initSpeech } from './speech';
+import {
+  speak, initSpeech, stopSpeaking, getEffectiveVoiceConfig, saveLocalVoiceConfig,
+  resetLocalVoiceConfig, hasLocalOverride, applyRoomVoiceSettings, listVoices,
+  isSpeechSupported, hasRuVoices, type VoiceConfig,
+} from './speech';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
@@ -34,19 +38,41 @@ function previewAulRoles(n: number, rawSettings: any) {
   const docCfg = parseInt(s.doctorCount ?? '1', 10) || 0;
   const comCfg = parseInt(s.commissarCount ?? '1', 10) || 0;
   const misCfg = parseInt(s.mistressCount ?? '1', 10) || 0;
+  const tamCfg = parseInt(s.tamadaCount ?? '0', 10) || 0;
 
   let mafia = Math.max(1, Math.min(mafiaCfg, Math.floor((n - 1) / 2)));
   let doctor = n >= 5 ? docCfg : 0;
   let commissar = n >= 5 ? comCfg : 0;
   let mistress = n >= 6 ? misCfg : 0;
-  while (mafia + doctor + commissar + mistress >= n && (doctor + commissar + mistress) > 0) {
-    if (mistress > 0) mistress--;
+  let tamada = n >= 7 ? tamCfg : 0;
+  while (mafia + doctor + commissar + mistress + tamada >= n && (doctor + commissar + mistress + tamada) > 0) {
+    if (tamada > 0) tamada--;
+    else if (mistress > 0) mistress--;
     else if (commissar > 0) commissar--;
     else if (doctor > 0) doctor--;
     else break;
   }
-  const civilians = Math.max(0, n - mafia - doctor - commissar - mistress);
-  return { mafia, doctor, commissar, mistress, civilians };
+  const civilians = Math.max(0, n - mafia - doctor - commissar - mistress - tamada);
+  return { mafia, doctor, commissar, mistress, tamada, civilians };
+}
+
+/** Приблизительная длительность одного раунда «аула» в секундах */
+function estimateRoundSeconds(rawSettings: any, players: number) {
+  const s = rawSettings || {};
+  const num = (v: any, d: number) => parseInt(v ?? d, 10) || d;
+  const activeRoles = (s.mafiaCount > 0 || s.mafiaCount === undefined ? 1 : 0)
+    + (num(s.doctorCount, 1) > 0 ? 1 : 0)
+    + (num(s.commissarCount, 1) > 0 ? 1 : 0)
+    + (num(s.mistressCount, 1) > 0 ? 1 : 0);
+  const night = num(s.stageSeconds, 20) * Math.max(1, activeRoles) + num(s.morningSeconds, 15);
+  const day = num(s.daySeconds, 120) + num(s.votingSeconds, 30) + num(s.voteResultSeconds, 15);
+  // раундов обычно 2–4 в зависимости от числа игроков
+  const rounds = players >= 8 ? 4 : players >= 5 ? 3 : 2;
+  return {
+    perDay: day,
+    perNight: night,
+    total: (night + day) * rounds + num(s.revealSeconds, 30),
+  };
 }
 
 function App() {
@@ -57,6 +83,7 @@ function App() {
   const [lanIps, setLanIps] = useState<string[]>([]);
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
+  const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const socketRef = useRef<Socket | null>(null);
   const prevPlayersRef = useRef<number>(0);
   const prevSettingsRef = useRef<string>('');
@@ -70,7 +97,7 @@ function App() {
 
   function speakLobby(text: string) {
     if (!text) return;
-    speak(text, { rate: 0.88, pitch: 0.78, interrupt: false });
+    speak(text, { interrupt: false });
   }
 
   async function loadActive(s?: Socket) {
@@ -194,6 +221,18 @@ function App() {
     ? buildPlayUrls(lanIps, room.joinCode)[0]
     : buildPlayUrls(lanIps)[0];
 
+  // Голос: настройки комнаты — базовые (локальные настройки ТВ их перекрывают)
+  const rs = room?.settings || {};
+  const roomVoice = {
+    rate: rs.voiceRate,
+    pitch: rs.voicePitch,
+    volume: rs.voiceVolume,
+    name: rs.voiceName ?? gamePublic?.settings?.voice?.name ?? '',
+  };
+  useEffect(() => {
+    applyRoomVoiceSettings(roomVoice);
+  }, [JSON.stringify(roomVoice)]);
+
   return (
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: '#070912', color: '#e8ecf5' }}>
       <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
@@ -243,6 +282,18 @@ function App() {
         background: 'linear-gradient(180deg, #0a0e1f 0%, #070912 100%)',
         display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto',
       }}>
+        <button
+          onClick={() => { stopSpeaking(); setVoicePanelOpen(true); }}
+          title="Настройки озвучки"
+          style={{
+            position: 'absolute', top: 16, right: 336, zIndex: 10000,
+            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            background: 'rgba(13,17,36,0.9)', color: '#e8ecf5',
+            border: '1px solid #22d3ee55', borderRadius: 10, cursor: 'pointer',
+          }}
+        >
+          ⚙ Голос
+        </button>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2 }}>ЖИВОЕ ТАБЛО</div>
           <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: 3, color: '#22d3ee' }}>АДЫГЭ</div>
@@ -324,6 +375,13 @@ function App() {
           </div>
         )}
       </aside>
+
+      {voicePanelOpen && (
+        <VoiceSettingsPanel
+          roomVoice={roomVoice}
+          onClose={() => setVoicePanelOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -386,6 +444,7 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
   const links = buildPlayUrls(lanIps, room.joinCode);
   const isAul = room.gameModuleId === 'mountain_aul';
   const rolesPreview = isAul ? previewAulRoles(room.players.length, room.settings) : null;
+  const timeEst = isAul ? estimateRoundSeconds(room.settings, room.players.length) : null;
   const s = room.settings || {};
 
   return (
@@ -476,14 +535,23 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
                   </div>
                   <div style={{ gridColumn: 'span 2', padding: 8, borderRadius: 8, background: 'rgba(148,163,184,0.12)', border: '1px solid #94a3b855' }}>
                     🏔 Простых горцев: <b>{rolesPreview.civilians}</b>
+                    {rolesPreview.tamada > 0 && <> · 🎩 Тхамада: <b>{rolesPreview.tamada}</b></>}
                   </div>
                 </div>
               )}
 
               <div style={{ marginTop: 12, fontSize: 12, opacity: 0.75, lineHeight: 1.6 }}>
-                <div>🌙 Ночь: {s.nightSeconds ?? 45}с · ☀️ Утро: {s.morningSeconds ?? 15}с</div>
+                <div>🌙 Ход роли ночью: {s.stageSeconds ?? 20}с · ☀️ Утро: {s.morningSeconds ?? 15}с</div>
                 <div>💬 День: {s.daySeconds ?? 120}с · 🗳 Голосование: {s.votingSeconds ?? 30}с</div>
-                <div>🎭 Показ ролей: {s.revealSeconds ?? 15}с · 🔊 Озвучка: {s.voiceEnabled !== false ? 'вкл' : 'выкл'}</div>
+                <div>
+                  🎭 Раздача ролей: {s.revealSeconds ?? 30}с · 🔊 Озвучка: {s.voiceEnabled !== false ? 'вкл' : 'выкл'}
+                </div>
+                {timeEst && (
+                  <div style={{ marginTop: 6, color: '#facc15' }}>
+                    ⏱ Раунд на {room.players.length} горцев ≈ {Math.max(1, Math.round(timeEst.total / 60))} мин
+                    (ночь ≈ {Math.round(timeEst.perNight)}с, день ≈ {Math.round(timeEst.perDay / 60)} мин)
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -543,3 +611,173 @@ function GameScreen({ room, game }: any) {
 }
 
 export default App;
+
+/* ==================== Панель настроек озвучки (ТВ) ==================== */
+
+function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: () => void }) {
+  const [cfg, setCfg] = useState<VoiceConfig>(() => getEffectiveVoiceConfig());
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => listVoices());
+  const [hasOverride, setHasOverride] = useState(() => hasLocalOverride());
+  const [tested, setTested] = useState(false);
+
+  // голоса могли ещё не догрузиться
+  useEffect(() => {
+    const t1 = setTimeout(() => setVoices(listVoices()), 600);
+    const t2 = setTimeout(() => setVoices(listVoices()), 2000);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, []);
+
+  function upd(patch: Partial<VoiceConfig>) {
+    const next = { ...cfg, ...patch };
+    setCfg(next);
+    saveLocalVoiceConfig(patch);
+    setHasOverride(true);
+  }
+
+  function preview(text: string) {
+    saveLocalVoiceConfig({});
+    setTested(true);
+    speak(text, { interrupt: true });
+  }
+
+  const ruCount = voices.filter(v => /^ru(-|_)?/i.test(v.lang)).length;
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 20000,
+      background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+    }} onClick={onClose}>
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{
+          width: 640, maxHeight: '86vh', overflow: 'auto',
+          background: 'linear-gradient(160deg, #12172e, #0a0e1f)',
+          border: '1px solid #22d3ee55', borderRadius: 20, padding: 28,
+          boxShadow: '0 20px 80px rgba(0,0,0,0.7)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
+          <div style={{ fontSize: 24, fontWeight: 900, color: '#22d3ee' }}>🔊 Настройки озвучки</div>
+          <button onClick={onClose} style={{
+            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            background: '#1c2030', color: '#e8ecf5',
+            border: '1px solid #2a3042', borderRadius: 10, cursor: 'pointer',
+          }}>Закрыть</button>
+        </div>
+
+        {!isSpeechSupported() && (
+          <div style={{ padding: 12, borderRadius: 10, background: 'rgba(248,113,113,0.15)', border: '1px solid #f87171', fontSize: 14, marginBottom: 14 }}>
+            В этом браузере синтез речи не поддерживается. Откройте ТВ в Chrome/Edge/Safari.
+          </div>
+        )}
+        {isSpeechSupported() && voices.length > 0 && ruCount === 0 && (
+          <div style={{ padding: 12, borderRadius: 10, background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.5)', fontSize: 13, marginBottom: 14, color: '#facc15' }}>
+            Русские голоса не найдены в системе. Установите русский голосовой пакет (Windows: Параметры → Время и язык → Речь) — иначе озвучка будет на другом языке.
+          </div>
+        )}
+
+        {/* Вкл/выкл */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+          <button
+            onClick={() => upd({ muted: !cfg.muted })}
+            style={{
+              padding: '10px 22px', fontSize: 15, fontWeight: 800, borderRadius: 12,
+              border: 'none', cursor: 'pointer',
+              background: cfg.muted ? '#7f1d1d' : '#14532d',
+              color: '#fff',
+            }}
+          >
+            {cfg.muted ? '🔇 Озвучка выключена — включить' : '🔊 Озвучка включена — выключить'}
+          </button>
+          <span style={{ fontSize: 12, opacity: 0.6 }}>Горячий переключатель ведущего</span>
+        </div>
+
+        {/* Выбор голоса */}
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#8ab4ff', marginBottom: 6 }}>Голос ведущего</div>
+          <select
+            value={cfg.voiceName}
+            onChange={e => upd({ voiceName: e.target.value })}
+            style={{ width: '100%', padding: 12, fontSize: 15, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 10 }}
+          >
+            <option value="">Авто (лучший русский голос системы)</option>
+            {voices.map(v => (
+              <option key={v.name} value={v.name}>
+                {v.name} — {v.lang}{/^ru(-|_)?/i.test(v.lang) ? ' 🇷🇺' : ''}
+              </option>
+            ))}
+          </select>
+          <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>
+            Найдено голосов: {voices.length}, русских: {ruCount}
+          </div>
+        </div>
+
+        {/* Слайдеры */}
+        <Slider label="Скорость речи" min={0.5} max={1.5} step={0.05}
+          value={cfg.rate} onChange={v => upd({ rate: v })} format={v => v.toFixed(2) + 'x'} />
+        <Slider label="Тон голоса" min={0.5} max={1.5} step={0.05}
+          value={cfg.pitch} onChange={v => upd({ pitch: v })} format={v => v.toFixed(2)} />
+        <Slider label="Громкость" min={0} max={1} step={0.05}
+          value={cfg.volume} onChange={v => upd({ volume: v })} format={v => Math.round(v * 100) + '%'} />
+
+        {/* Тест и сброс */}
+        <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+          <button
+            onClick={() => preview('Горцы! Ночь опускается на аул. Чужаки, сделайте свой выбор — осталось десять секунд.')}
+            style={{
+              padding: '12px 22px', fontSize: 15, fontWeight: 800, borderRadius: 12,
+              background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff',
+              border: 'none', cursor: 'pointer',
+            }}
+          >
+            ▶ Проверить голос
+          </button>
+          {hasOverride && (
+            <button
+              onClick={() => { resetLocalVoiceConfig(); setCfg(getEffectiveVoiceConfig()); setHasOverride(false); setTested(false); }}
+              style={{
+                padding: '12px 22px', fontSize: 15, fontWeight: 700, borderRadius: 12,
+                background: '#2a2a2a', color: '#e8ecf5', border: '1px solid #666', cursor: 'pointer',
+              }}
+            >
+              ↺ Сбросить настройки ТВ (вернуть из комнаты)
+            </button>
+          )}
+        </div>
+
+        {tested && (
+          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 10 }}>
+            Если тишина: проверьте громкость ТВ/монитора, включена ли озвучка выше, и что браузер
+            разрешает автоплей звука (нажмите что-нибудь на странице, если требуется).
+          </div>
+        )}
+
+        <div style={{ fontSize: 11, opacity: 0.5, marginTop: 16, lineHeight: 1.6 }}>
+          Базовые настройки задаёт ведущий в админке (скорость/тон/громкость/голос комнаты).
+          Здесь вы настраиваете голос именно этого ТВ — локальные настройки имеют приоритет.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Slider({
+  label, min, max, step, value, onChange, format,
+}: {
+  label: string; min: number; max: number; step: number;
+  value: number; onChange: (v: number) => void; format: (v: number) => string;
+}) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
+        <span style={{ fontWeight: 700, color: '#8ab4ff' }}>{label}</span>
+        <span style={{ opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>{format(value)}</span>
+      </div>
+      <input
+        type="range" min={min} max={max} step={step} value={value}
+        onChange={e => onChange(parseFloat(e.target.value))}
+        style={{ width: '100%', accentColor: '#22d3ee' }}
+      />
+    </div>
+  );
+}

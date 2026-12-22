@@ -20,6 +20,14 @@ export interface AulSettings {
   mistressCount: number;
   tamadaCount: number;
   voiceEnabled: boolean;
+  allowAbstain: boolean;
+  doctorSelfHeal: boolean;
+  showDeadRole: boolean;
+  // Голос ведущего (ТВ): скорость, тон, громкость, предпочитаемый голос
+  voiceRate: number;
+  voicePitch: number;
+  voiceVolume: number;
+  voiceName: string;
 }
 
 export const DEFAULT_SETTINGS: AulSettings = {
@@ -35,6 +43,13 @@ export const DEFAULT_SETTINGS: AulSettings = {
   mistressCount: 1,
   tamadaCount: 0,
   voiceEnabled: true,
+  allowAbstain: true,
+  doctorSelfHeal: true,
+  showDeadRole: true,
+  voiceRate: 0.9,
+  voicePitch: 0.8,
+  voiceVolume: 1,
+  voiceName: '',
 };
 
 function numOr(v: any, def: number, min: number, max: number): number {
@@ -58,6 +73,13 @@ export function mergeSettings(raw: any): AulSettings {
     mistressCount: numOr(r.mistressCount, DEFAULT_SETTINGS.mistressCount, 0, 1),
     tamadaCount: numOr(r.tamadaCount, DEFAULT_SETTINGS.tamadaCount, 0, 1),
     voiceEnabled: r.voiceEnabled !== false,
+    allowAbstain: r.allowAbstain !== false,
+    doctorSelfHeal: r.doctorSelfHeal !== false,
+    showDeadRole: r.showDeadRole !== false,
+    voiceRate: numOr(r.voiceRate, DEFAULT_SETTINGS.voiceRate, 0.5, 1.5),
+    voicePitch: numOr(r.voicePitch, DEFAULT_SETTINGS.voicePitch, 0.5, 1.5),
+    voiceVolume: numOr(r.voiceVolume, DEFAULT_SETTINGS.voiceVolume, 0, 1),
+    voiceName: typeof r.voiceName === 'string' ? r.voiceName.slice(0, 100) : '',
   };
 }
 
@@ -320,7 +342,8 @@ function advanceToMorning(state: AulState, events: GameEvent[]) {
   if (!n || n.deaths.length === 0) {
     phrase = n?.healed ? setPhrase(state, 'night_healed_only') : setPhrase(state, 'night_peaceful');
   } else {
-    phrase = setPhrase(state, 'night_death', { name: n.deaths[0].nickname });
+    // Если ночью погибло несколько — называем всех
+    phrase = setPhrase(state, 'night_death', { name: n.deaths.map(d => d.nickname).join(' и ') });
   }
   state.lastAction = { type: 'morning', text: phrase };
   events.push({ type: 'phase_change', data: { phase: 'morning', phrase } });
@@ -374,7 +397,8 @@ function resolveVoting(state: AulState, events: GameEvent[]) {
         data: {
           userId: eliminated, nickname: victim.nickname,
           role, roleName: ROLES[role].name,
-          isMafia: ROLES[role].team === 'mafia',
+          // роль раскрываем только если включён показ ролей выбывших
+          isMafia: state.settings.showDeadRole ? ROLES[role].team === 'mafia' : null,
         },
       });
     }
@@ -392,10 +416,16 @@ function advanceToVoteResult(state: AulState, events: GameEvent[]) {
   let phrase: string;
   if (!v || v.eliminated === null) {
     phrase = setPhrase(state, 'vote_tie');
-  } else {
+  } else if (state.settings.showDeadRole) {
     const victim = playerById(state, v.eliminated);
     const isMafia = ROLES[state.assignments[v.eliminated]].team === 'mafia';
     phrase = setPhrase(state, isMafia ? 'vote_eliminated_mafia' : 'vote_eliminated_town', {
+      name: victim?.nickname || '?',
+    });
+  } else {
+    // Роли выбывших скрыты — нейтральная фраза без раскрытия команды
+    const victim = playerById(state, v.eliminated);
+    phrase = setPhrase(state, 'vote_eliminated_neutral', {
       name: victim?.nickname || '?',
     });
   }
@@ -431,7 +461,7 @@ function checkAndFinish(state: AulState, events: GameEvent[]): boolean {
 const game: GameModule = {
   id: 'mountain_aul',
   name: 'Тайна горного аула',
-  version: '1.2.0',
+  version: '1.3.0',
   minPlayers: 3,
   maxPlayers: 15,
 
@@ -448,6 +478,13 @@ const game: GameModule = {
     mistressCount: { type: 'number', default: 1, label: 'Заговорщиков' },
     tamadaCount: { type: 'number', default: 0, label: 'Тхамада (двойной голос)' },
     voiceEnabled: { type: 'boolean', default: true, label: 'Озвучка на ТВ' },
+    allowAbstain: { type: 'boolean', default: true, label: 'Разрешить воздерживаться в голосовании' },
+    doctorSelfHeal: { type: 'boolean', default: true, label: 'Лекарь может лечить себя' },
+    showDeadRole: { type: 'boolean', default: true, label: 'Показывать роль изгнанного голосованием' },
+    voiceRate: { type: 'number', default: 0.9, label: 'Голос: скорость (0.5–1.5)' },
+    voicePitch: { type: 'number', default: 0.8, label: 'Голос: тон (0.5–1.5)' },
+    voiceVolume: { type: 'number', default: 1, label: 'Голос: громкость (0–1)' },
+    voiceName: { type: 'string', default: '', label: 'Голос: имя голоса (пусто — авто)' },
   },
 
   createState(players: PlayerInfo[], options: Record<string, any>): AulState {
@@ -520,6 +557,9 @@ const game: GameModule = {
 
         if (role === 'mafia') state.nightActions.mafia[playerId] = targetId;
         else if (role === 'doctor') {
+          if (targetId === playerId && !state.settings.doctorSelfHeal) {
+            throw new Error('В этой игре лекарь не может лечить себя');
+          }
           if (state.lastHeal[playerId] === targetId) {
             throw new Error('Нельзя лечить того же игрока две ночи подряд');
           }
@@ -548,6 +588,9 @@ const game: GameModule = {
       if (action === 'vote') {
         const targetId = data?.targetId;
         if (targetId === null || targetId === undefined || targetId === 0 || targetId === '') {
+          if (!state.settings.allowAbstain) {
+            throw new Error('В этой игре воздержаться нельзя — голосуй за игрока');
+          }
           state.votes[playerId] = null;
         } else {
           const tid = Number(targetId);
@@ -672,6 +715,15 @@ const game: GameModule = {
       settings: {
         voiceEnabled: state.settings.voiceEnabled,
         rolesPreview: computeRolesPreview(state.players.length, state.settings),
+        allowAbstain: state.settings.allowAbstain,
+        showDeadRole: state.settings.showDeadRole,
+        // Голос ведущего — ТВ берёт эти значения как базу (локальные настройки ТВ их перекрывают)
+        voice: {
+          rate: state.settings.voiceRate,
+          pitch: state.settings.voicePitch,
+          volume: state.settings.voiceVolume,
+          name: state.settings.voiceName,
+        },
         timers: {
           revealSeconds: state.settings.revealSeconds,
           stageSeconds: state.settings.stageSeconds,
@@ -758,6 +810,9 @@ const game: GameModule = {
       lastHealTarget,
       lastBlockTarget,
       voteWeight,
+      allowAbstain: state.settings.allowAbstain,
+      doctorSelfHeal: state.settings.doctorSelfHeal,
+      showDeadRole: state.settings.showDeadRole,
       checkResults: state.checkResults[playerId] || [],
       myVote,
       alivePlayers: aliveList,
@@ -779,19 +834,47 @@ const game: GameModule = {
   getResults(state: AulState): MatchResult[] {
     const winner = state.winner;
     const n = state.players.length;
-    return state.players.map(p => {
+
+    // Место: победители — 1-е; остальные: выжившие выше погибших,
+    // погибшие — в порядке убывания даты смерти (дольше продержался — выше место)
+    const sorted = [...state.players].sort((a, b) => {
+      const winA = (winner === 'town' && ROLES[state.assignments[a.userId]].team === 'town')
+        || (winner === 'mafia' && ROLES[state.assignments[a.userId]].team === 'mafia');
+      const winB = (winner === 'town' && ROLES[state.assignments[b.userId]].team === 'town')
+        || (winner === 'mafia' && ROLES[state.assignments[b.userId]].team === 'mafia');
+      if (winA !== winB) return winA ? -1 : 1;
+      if (winA) return 0; // победители равны
+      const aliveA = isAlive(state, a.userId);
+      const aliveB = isAlive(state, b.userId);
+      if (aliveA !== aliveB) return aliveA ? -1 : 1;
+      if (!aliveA) {
+        const deathA = state.deaths.find(d => d.userId === a.userId)?.dayNumber ?? 0;
+        const deathB = state.deaths.find(d => d.userId === b.userId)?.dayNumber ?? 0;
+        if (deathA !== deathB) return deathB - deathA; // позже умер — выше
+      }
+      return 0;
+    });
+
+    return sorted.map((p, idx) => {
       const role = state.assignments[p.userId];
       const isWin = (winner === 'town' && ROLES[role].team === 'town')
         || (winner === 'mafia' && ROLES[role].team === 'mafia');
+      const survived = isAlive(state, p.userId);
+      const death = state.deaths.find(d => d.userId === p.userId);
+      // Очки: победа 10, выживание +2
+      const score = (isWin ? 10 : 0) + (survived ? 2 : 0);
       return {
         userId: p.userId,
-        place: isWin ? 1 : n,
-        score: isWin ? 10 : 0,
+        place: isWin ? 1 : (winner === null ? n : idx + 1),
+        score,
         stats: {
           role,
           isMafia: ROLES[role].team === 'mafia',
-          survived: isAlive(state, p.userId),
+          survived,
           daysPlayed: state.dayNumber,
+          causeOfDeath: death?.cause || null,
+          deathDay: death?.dayNumber || null,
+          won: isWin,
         },
       };
     });

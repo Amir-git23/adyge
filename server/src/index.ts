@@ -117,11 +117,28 @@ async function main() {
   (globalThis as any).__io = io;
 
   server.listen(config.port, config.host, () => {
-    console.log(`\n▶ Adyge server: http://localhost:${config.port}`);
+    const ips = getLanIps();
+    const base = `http://localhost:${config.port}`;
+    console.log(`\n▶ Adyge server: ${base}`);
     console.log(`  DB: ${config.dbPath}`);
     console.log(`  Games dir: ${config.gamesDir}`);
     console.log(`  Uploads dir: ${config.uploadsDir}`);
-    console.log(`  LAN IPs: ${getLanIps().join(', ') || '—'}\n`);
+    if (ips.length > 0) {
+      console.log('  ---- Подключение с телефонов (та же Wi-Fi сеть) ----');
+      for (const ip of ips) {
+        console.log(`  Игроки:  ${base.replace('localhost', ip)}/play`);
+        console.log(`  ТВ:      ${base.replace('localhost', ip)}/tv`);
+        console.log(`  Админка: ${base.replace('localhost', ip)}/admin`);
+      }
+      console.log('  -----------------------------------------------------');
+      console.log('  Если телефон не открывает адрес:');
+      console.log('   1) телефон и ноутбук должны быть в ОДНОЙ Wi-Fi сети (не гостевой);');
+      console.log('   2) проверь, что Wi-Fi роутер не включает «изоляцию клиентов» (AP isolation);');
+      console.log('   3) разреши Node.js во входящих подключениях брандмауэра (Windows Firewall).');
+    } else {
+      console.log('  LAN IPs: не найдено — проверь сетевые подключения');
+    }
+    console.log('');
   });
     setInterval(() => {
     try { tickActiveMatches(); } catch (e) { console.error('[tick]', e); }

@@ -25,7 +25,7 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
     if (!game?.phrase) return;
     if (spokenRef.current === game.phrase) return;
     spokenRef.current = game.phrase;
-    speak(game.phrase, { rate: 0.86, pitch: 0.75, interrupt: true });
+    speak(game.phrase, { interrupt: true });
   }, [game?.phrase, game?.settings?.voiceEnabled]);
 
   // 2. Отсчёт в последние 10 секунд: «Мафия, сделайте свой выбор — 10…1»
@@ -43,10 +43,10 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
     if (game.phase === 'night') {
       const st = game.nightStage;
       const who = st.pending.length === 1 ? st.pending[0].nickname : st.roleName;
-      speak(`${who}, сделайте свой выбор — осталось ${secondsLeft}`, { rate: 0.95, pitch: 0.75, interrupt: true });
+      speak(`${who}, сделайте свой выбор — осталось ${secondsLeft}`, { interrupt: true });
     } else if (game.phase === 'voting') {
       const names = game.pendingVoters.join(', ');
-      speak(`${names}, сделайте свой выбор — осталось ${secondsLeft}`, { rate: 0.95, pitch: 0.75, interrupt: true });
+      speak(`${names}, сделайте свой выбор — осталось ${secondsLeft}`, { interrupt: true });
     }
   }, [countdownKey, game?.settings?.voiceEnabled]);
 

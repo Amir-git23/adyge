@@ -36,7 +36,7 @@ function setSessionCookie(res: any, token: string) {
   res.cookie(config.sessionCookie, token, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: config.isProd,
+    secure: config.cookieSecure,
     maxAge: 1000 * 60 * 60 * 24 * 365,
     path: '/',
   });

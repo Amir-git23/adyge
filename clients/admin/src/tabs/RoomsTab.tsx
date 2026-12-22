@@ -14,6 +14,13 @@ const AUL_DEFAULTS = {
   mistressCount: 1,
   tamadaCount: 0,
   voiceEnabled: true,
+  allowAbstain: true,
+  doctorSelfHeal: true,
+  showDeadRole: true,
+  voiceRate: 0.9,
+  voicePitch: 0.8,
+  voiceVolume: 1,
+  voiceName: '',
 };
 
 const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any }> = [
@@ -243,6 +250,34 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
     return { mafia, doctor, commissar, mistress, tamada, civilians };
   })();
 
+  // Предупреждения по составу ролей при текущем числе игроков
+  const warnings: string[] = [];
+  if (playersCount > 0) {
+    if (playersCount < 5 && (form.doctorCount > 0 || form.commissarCount > 0)) {
+      warnings.push(`При ${playersCount} игроках лекарь и следопыт не появятся — они активируются от 5 игроков.`);
+    }
+    if (playersCount < 6 && form.mistressCount > 0) {
+      warnings.push(`При ${playersCount} игроках заговорщик не появится — он активируется от 6 игроков.`);
+    }
+    if (playersCount < 7 && form.tamadaCount > 0) {
+      warnings.push(`При ${playersCount} игроках тхамада не появится — он активируется от 7 игроков.`);
+    }
+    const specialTotal = preview.mafia + preview.doctor + preview.commissar + preview.mistress + preview.tamada;
+    if (specialTotal >= playersCount) {
+      warnings.push('Специальных ролей столько же, сколько игроков, — мирных горцев не останется. Уменьшите роли.');
+    }
+  }
+
+  // Оценка длительности раунда
+  const est = (() => {
+    const activeRoles = (form.mafiaCount > 0 ? 1 : 0) + (form.doctorCount > 0 ? 1 : 0)
+      + (form.commissarCount > 0 ? 1 : 0) + (form.mistressCount > 0 ? 1 : 0);
+    const night = form.stageSeconds * Math.max(1, activeRoles) + form.morningSeconds;
+    const day = form.daySeconds + form.votingSeconds + form.voteResultSeconds;
+    const rounds = playersCount >= 8 ? 4 : playersCount >= 5 ? 3 : 2;
+    return { night, day, total: (night + day) * rounds + form.revealSeconds, rounds };
+  })();
+
   return (
     <div>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>
@@ -320,19 +355,51 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
         </div>
       </div>
 
-      {/* ===== Секция: эффекты ===== */}
+      {/* ===== Секция: правила ===== */}
       <div style={{ ...sectionStyle }}>
-        <div style={sectionTitleStyle}>🔊 Озвучка на ТВ</div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-          <input type="checkbox" checked={!!form.voiceEnabled} onChange={e => set('voiceEnabled', e.target.checked)} />
-          Ведущий озвучивает фразы, ходы ролей и обратный отсчёт «10…1» голосом
-        </label>
+        <div style={sectionTitleStyle}>📜 Правила голосования и ночи</div>
+        <div style={sectionHintStyle}>
+          Тонкие настройки для разных компаний. По умолчанию всё включено — классический баланс.
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <BoolField
+            label="Разрешить воздерживаться в голосовании"
+            hint="Если выключено — каждый живой игрок обязан выбрать кого-то. Хорошо для быстрых игр."
+            checked={!!form.allowAbstain} onChange={v => set('allowAbstain', v)}
+          />
+          <BoolField
+            label="Лекарь может лечить себя"
+            hint="Классически можно. Выключите — лекарь станет рискованнее в игре."
+            checked={!!form.doctorSelfHeal} onChange={v => set('doctorSelfHeal', v)}
+          />
+          <BoolField
+            label="Показывать роль изгнанного голосованием"
+            hint="Если выключено — после голосования не объявляют, чужак это был или свой (интенсивнее для опытных игроков)."
+            checked={!!form.showDeadRole} onChange={v => set('showDeadRole', v)}
+          />
+        </div>
       </div>
+
+      {/* ===== Секция: озвучка ===== */}
+      <VoiceSettingsSection form={form} set={set} />
 
       <div style={{ padding: 10, background: '#0a0e1f', borderRadius: 8, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
         Предпросмотр при {playersCount} игроках:
         🌑 Чужаков: <b>{preview.mafia}</b> · 🔍 Следопыт: <b>{preview.commissar}</b> · 💊 Лекарь: <b>{preview.doctor}</b> · 🎭 Заговорщик: <b>{preview.mistress}</b>{preview.tamada > 0 && <> · 🎩 Тхамада: <b>{preview.tamada}</b></>} · 🏔 Горцев: <b>{preview.civilians}</b>
+        <div style={{ marginTop: 6, color: '#facc15' }}>
+          ⏱ Примерная длительность раунда ≈ {Math.max(1, Math.round(est.total / 60))} мин
+          ({est.rounds} раунда: ночь ≈ {est.night}с + день ≈ {Math.round(est.day / 60)} мин, раздача ролей {form.revealSeconds}с)
+        </div>
       </div>
+
+      {warnings.length > 0 && (
+        <div style={{ padding: 10, background: 'rgba(250,204,21,0.08)', border: '1px solid rgba(250,204,21,0.45)', borderRadius: 8, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#facc15', marginBottom: 6 }}>⚠ Проверьте настройки</div>
+          {warnings.map((w, i) => (
+            <div key={i} style={{ fontSize: 12, opacity: 0.85, lineHeight: 1.5, marginBottom: 4 }}>• {w}</div>
+          ))}
+        </div>
+      )}
 
       <button onClick={save} disabled={busy} style={btn}>
         {busy ? '…' : 'Сохранить настройки'}
@@ -377,6 +444,154 @@ function NumField({ label, value, min, max, onChange }: any) {
           onChange(Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : min);
         }}
         style={{ width: '100%', padding: 8, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
+      />
+    </div>
+  );
+}
+
+function BoolField({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={e => onChange(e.target.checked)}
+        style={{ marginTop: 3, width: 16, height: 16, cursor: 'pointer' }}
+      />
+      <div>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>{label}</div>
+        {hint && <div style={{ fontSize: 11, opacity: 0.55, marginTop: 2, lineHeight: 1.4 }}>{hint}</div>}
+      </div>
+    </div>
+  );
+}
+
+/* ===== Секция озвучки в админке: вкл/выкл, голос, скорость, тон, громкость, тест ===== */
+
+function VoiceSettingsSection({ form, set }: { form: any; set: (k: string, v: any) => void }) {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => tryListVoices());
+  const [tested, setTested] = useState(false);
+
+  useEffect(() => {
+    const t1 = setTimeout(() => setVoices(tryListVoices()), 600);
+    const t2 = setTimeout(() => setVoices(tryListVoices()), 2000);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, []);
+
+  const speechSupported = typeof window !== 'undefined' && !!(window as any).speechSynthesis;
+
+  function testVoice() {
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth) return;
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(
+        'Горцы! Ночь опускается на аул. Чужаки, сделайте свой выбор — осталось десять секунд.'
+      );
+      u.lang = 'ru-RU';
+      u.rate = form.voiceRate;
+      u.pitch = form.voicePitch;
+      u.volume = form.voiceVolume;
+      if (form.voiceName) {
+        const v = voices.find(x => x.name === form.voiceName);
+        if (v) u.voice = v;
+      }
+      synth.speak(u);
+      setTested(true);
+    } catch {}
+  }
+
+  return (
+    <div style={{ ...sectionStyle }}>
+      <div style={sectionTitleStyle}>🔊 Озвучка на ТВ (голос ведущего)</div>
+      <div style={sectionHintStyle}>
+        Ведущий на ТВ озвучивает фразы, ходы ролей и обратный отсчёт «10…1».
+        Настройки комнаты — базовые; на каждом ТВ их можно дополнительно подстроить кнопкой ⚙ Голос.
+      </div>
+
+      <div style={{ marginBottom: 12 }}>
+        <BoolField
+          label="Озвучка включена"
+          hint="Выключите, если играете без звука или ТВ без колонок."
+          checked={!!form.voiceEnabled} onChange={v => set('voiceEnabled', v)}
+        />
+      </div>
+
+      {form.voiceEnabled && (
+        <>
+          <div style={{ marginBottom: 12 }}>
+            <label style={{ display: 'block', fontSize: 11, opacity: 0.6, marginBottom: 4 }}>
+              Голос (пусто — авто, лучший русский голос системы на ТВ)
+            </label>
+            <select
+              value={form.voiceName || ''}
+              onChange={e => set('voiceName', e.target.value)}
+              style={{ width: '100%', padding: 10, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
+            >
+              <option value="">Авто</option>
+              {voices.map(v => (
+                <option key={v.name} value={v.name}>
+                  {v.name} — {v.lang}{/^ru(-|_)?/i.test(v.lang) ? ' (русский)' : ''}
+                </option>
+              ))}
+            </select>
+            <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>
+              {!speechSupported
+                ? 'В этом браузере нет синтеза речи — список голосов недоступен. Настройки всё равно сохранятся и подействуют на ТВ.'
+                : `Список из этого браузера: найдено голосов ${voices.length}. На ТВ список может отличаться.`}
+            </div>
+          </div>
+
+          <SliderField label="Скорость речи" min={0.5} max={1.5} step={0.05}
+            value={form.voiceRate} onChange={v => set('voiceRate', v)} format={(v: number) => v.toFixed(2) + 'x'} />
+          <SliderField label="Тон голоса" min={0.5} max={1.5} step={0.05}
+            value={form.voicePitch} onChange={v => set('voicePitch', v)} format={(v: number) => v.toFixed(2)} />
+          <SliderField label="Громкость" min={0} max={1} step={0.05}
+            value={form.voiceVolume} onChange={v => set('voiceVolume', v)} format={(v: number) => Math.round(v * 100) + '%'} />
+
+          {speechSupported && (
+            <button onClick={testVoice} style={{ ...smallBtn, background: '#22d3ee', color: '#070912', marginTop: 4 }}>
+              ▶ Проверить голос в этом браузере
+            </button>
+          )}
+          {tested && (
+            <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
+              Финальный звук зависит от голосов, установленных на компьютере, к которому подключён ТВ.
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function tryListVoices(): SpeechSynthesisVoice[] {
+  try {
+    const all = window.speechSynthesis?.getVoices() || [];
+    const ru = all.filter(v => /^ru(-|_)?/i.test(v.lang));
+    const rest = all.filter(v => !/^ru(-|_)?/i.test(v.lang));
+    return [...ru, ...rest];
+  } catch {
+    return [];
+  }
+}
+
+function SliderField({
+  label, min, max, step, value, onChange, format,
+}: {
+  label: string; min: number; max: number; step: number;
+  value: number; onChange: (v: number) => void; format: (v: number) => string;
+}) {
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+        <span style={{ fontWeight: 700, color: '#8ab4ff' }}>{label}</span>
+        <span style={{ opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>{format(value)}</span>
+      </div>
+      <input
+        type="range" min={min} max={max} step={step} value={value}
+        onChange={e => onChange(parseFloat(e.target.value))}
+        style={{ width: '100%', accentColor: '#22d3ee' }}
       />
     </div>
   );

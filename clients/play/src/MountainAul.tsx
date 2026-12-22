@@ -436,7 +436,9 @@ function NightView({
     },
     doctor: {
       title: '💊 Кого лечить?',
-      hint: 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить можно, но нельзя лечить одного и того же две ночи подряд.',
+      hint: priv.doctorSelfHeal === false
+        ? 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить в этой игре нельзя, как и одного и того же две ночи подряд.'
+        : 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить можно, но нельзя лечить одного и того же две ночи подряд.',
       color: '#4ade80', verb: 'лечить',
     },
     commissar: {
@@ -493,7 +495,13 @@ function NightView({
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {priv.alivePlayers
-          .filter((p: any) => p.userId !== myUserId || priv.myRole === 'doctor')
+          .filter((p: any) => {
+            if (p.userId === myUserId) {
+              // Себя можно выбрать только лекарю, и только если это разрешено настройками
+              return priv.myRole === 'doctor' && priv.doctorSelfHeal !== false;
+            }
+            return true;
+          })
           .map((p: any) => {
             const isSel = selectedTarget === p.userId;
             const isMe = p.userId === myUserId;
@@ -805,18 +813,20 @@ function VotingView({
         >
           {voteTarget ? 'Изгнать' : 'Сначала выбери игрока'}
         </button>
-        <button
-          onClick={() => { onAction('vote', { targetId: null }); }}
-          style={{
-            width: '100%', padding: 14, fontSize: 14, fontWeight: 700,
-            background: 'rgba(255,255,255,0.06)',
-            color: '#f1f5f9',
-            border: '1px solid rgba(255,255,255,0.15)',
-            borderRadius: 12, cursor: 'pointer',
-          }}
-        >
-          Воздержаться
-        </button>
+        {priv.allowAbstain !== false && (
+          <button
+            onClick={() => { onAction('vote', { targetId: null }); }}
+            style={{
+              width: '100%', padding: 14, fontSize: 14, fontWeight: 700,
+              background: 'rgba(255,255,255,0.06)',
+              color: '#f1f5f9',
+              border: '1px solid rgba(255,255,255,0.15)',
+              borderRadius: 12, cursor: 'pointer',
+            }}
+          >
+            Воздержаться
+          </button>
+        )}
       </div>
     </div>
   );

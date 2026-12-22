@@ -62,6 +62,7 @@ export default function App() {
   const [gamePrivate, setGamePrivate] = useState<any>(null);
   const [results, setResults] = useState<any>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [connLost, setConnLost] = useState(false);
   const socketRef = useRef<Socket | null>(null);
 
   const ed = user?.equippedDetails || {};
@@ -107,6 +108,12 @@ export default function App() {
       else if (st?.status === 'lobby') setScreen('lobby');
       else if (st?.status === 'finished') setScreen('finished');
     });
+    // Индикатор связи: помогает понять, что телефон отвалился от Wi-Fi/сервера
+    s.on('connect', () => setConnLost(false));
+    s.on('disconnect', (reason: string) => {
+      if (reason !== 'io client disconnect') setConnLost(true);
+    });
+    s.on('connect_error', () => setConnLost(true));
     s.on('game:private', (gp: any) => setGamePrivate(gp));
     s.on('game:finished', ({ results }: any) => { setResults(results); setScreen('finished'); });
     s.on('room:closed', () => { setRoom(null); setGamePrivate(null); setResults(null); setScreen('main'); setTab('home'); });
@@ -177,6 +184,15 @@ export default function App() {
 
   const ToastLayer = (
     <div style={{ position: 'fixed', top: 16, left: 0, right: 0, zIndex: 9999, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>
+      {connLost && (
+        <div style={{
+          padding: '10px 18px', borderRadius: 12, fontSize: 13, fontWeight: 700,
+          background: '#7f1d1d', color: '#fff', border: '1px solid #f87171',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.45)', pointerEvents: 'auto',
+        }}>
+          ⚠ Нет связи с сервером ({WS_URL}). Проверь Wi-Fi и перезагрузи страницу.
+        </div>
+      )}
       {toasts.map(t => (
         <div key={t.id} style={{
           padding: '12px 20px', borderRadius: 12, fontSize: t.kind === 'emote' ? 20 : 14, fontWeight: 600,

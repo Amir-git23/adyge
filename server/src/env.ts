@@ -48,4 +48,13 @@ export const env = {
   maxAccountsPerDevice: optInt('MAX_ACCOUNTS_PER_DEVICE', 3),
   maxFailedLogin: optInt('MAX_FAILED_LOGIN', 5),
   lockMinutes: optInt('LOCK_MINUTES', 5),
+
+  // Разрешать CORS-запросы из локальной сети (192.168.x.x / 10.x.x.x / 172.16-31.x.x).
+  // Выключай только если платформа открыта в интернет.
+  allowLan: optBool('ALLOW_LAN', true),
+
+  // Secure-флаг cookies. В локальной сети (http без TLS) браузер отбрасывает
+  // Secure-cookie — из-за этого телефоны «логинятся, но вход не сохраняется».
+  // Включай true только когда сервер за HTTPS.
+  cookieSecure: optBool('COOKIE_SECURE', false),
 };
