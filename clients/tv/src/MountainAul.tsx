@@ -3,6 +3,7 @@ import { speak } from './speech';
 
 export function MountainAulGameScreen({ room, game }: { room: any; game: any }) {
   const [now, setNow] = useState(Date.now());
+  const [tick, setTick] = useState(0); // для ротации имён отставших
   const spokenRef = useRef<string>('');
 
   useEffect(() => {
@@ -11,6 +12,15 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
   }, []);
 
   useEffect(() => {
+    const t = setInterval(() => setTick(v => v + 1), 2000);
+    return () => clearInterval(t);
+  }, []);
+
+  const secondsLeft = game ? Math.max(0, Math.ceil((game.phaseEndsAt - now) / 1000)) : 0;
+
+  // ===== Озвучка =====
+  // 1. Фразы ведущего (фазы, стадии ночи) — по смене фразы
+  useEffect(() => {
     if (!game?.settings?.voiceEnabled) return;
     if (!game?.phrase) return;
     if (spokenRef.current === game.phrase) return;
@@ -18,15 +28,47 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
     speak(game.phrase, { rate: 0.86, pitch: 0.75, interrupt: true });
   }, [game?.phrase, game?.settings?.voiceEnabled]);
 
+  // 2. Отсчёт в последние 10 секунд: «Мафия, сделайте свой выбор — 10…1»
+  const countdownKey =
+    game?.phase === 'night' && game?.nightStage && game.nightStage.pending.length > 0 && secondsLeft <= 10 && secondsLeft > 0
+      ? `night|${game.dayNumber}|${game.nightStage.role}|${game.nightStage.stageNumber}|${secondsLeft}`
+      : game?.phase === 'voting' && game?.pendingVoters?.length > 0 && secondsLeft <= 10 && secondsLeft > 0
+        ? `vote|${game.dayNumber}|${secondsLeft}`
+        : null;
+  useEffect(() => {
+    if (!countdownKey) return;
+    if (!game?.settings?.voiceEnabled) return;
+    if (spokenRef.current === countdownKey) return;
+    spokenRef.current = countdownKey;
+    if (game.phase === 'night') {
+      const st = game.nightStage;
+      const who = st.pending.length === 1 ? st.pending[0].nickname : st.roleName;
+      speak(`${who}, сделайте свой выбор — осталось ${secondsLeft}`, { rate: 0.95, pitch: 0.75, interrupt: true });
+    } else if (game.phase === 'voting') {
+      const names = game.pendingVoters.join(', ');
+      speak(`${names}, сделайте свой выбор — осталось ${secondsLeft}`, { rate: 0.95, pitch: 0.75, interrupt: true });
+    }
+  }, [countdownKey, game?.settings?.voiceEnabled]);
+
+  // Отставшие (для мигания и ротации имён)
+  const laggers: string[] =
+    game?.phase === 'night' && game?.nightStage
+      ? game.nightStage.pending.map((p: any) => p.nickname)
+      : game?.phase === 'voting'
+        ? game?.pendingVoters || []
+        : [];
+  const warning = secondsLeft <= 10 && secondsLeft > 0 && laggers.length > 0;
+  const waitingNames: string[] = game?.phase === 'reveal' ? (game?.ack?.waiting.map((p: any) => p.nickname) || []) : laggers;
+  const rotateName = waitingNames.length ? waitingNames[tick % waitingNames.length] : null;
+
   if (!game) return <div style={{ padding: 40 }}>Загрузка…</div>;
 
-  const secondsLeft = Math.max(0, Math.ceil((game.phaseEndsAt - now) / 1000));
   const min = Math.floor(secondsLeft / 60);
   const sec = secondsLeft % 60;
   const timeStr = min > 0 ? `${min}:${String(sec).padStart(2, '0')}` : `${sec}с`;
 
   const phaseMeta: Record<string, { name: string; emoji: string; color: string; bg: string }> = {
-    reveal: { name: 'РАЗДАЧА РОЛЕЙ', emoji: '🎭', color: '#a855f7', bg: 'radial-gradient(circle at 50% 30%, #2e1065, #070912)' },
+    reveal: { name: 'ОЗНАКОМЛЕНИЕ С РОЛЯМИ', emoji: '🎭', color: '#a855f7', bg: 'radial-gradient(circle at 50% 30%, #2e1065, #070912)' },
     night: { name: `НОЧЬ ${game.dayNumber}`, emoji: '🌙', color: '#818cf8', bg: 'radial-gradient(circle at 50% 30%, #1e1b4b, #030712)' },
     morning: { name: `УТРО ${game.dayNumber}`, emoji: '☀️', color: '#fbbf24', bg: 'radial-gradient(circle at 50% 30%, #78350f, #070912)' },
     day: { name: `ДЕНЬ ${game.dayNumber}`, emoji: '💬', color: '#22d3ee', bg: 'radial-gradient(circle at 50% 30%, #0c4a6e, #070912)' },
@@ -43,6 +85,11 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
       padding: 40, display: 'flex', flexDirection: 'column', gap: 24,
       fontFamily: 'system-ui, -apple-system, sans-serif',
     }}>
+      <style>{`
+        @keyframes aul-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+        @keyframes aul-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(248,113,113,0.55); } 50% { box-shadow: 0 0 60px 12px rgba(248,113,113,0.55); } }
+      `}</style>
+
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
           <div style={{ fontSize: 96, filter: `drop-shadow(0 0 30px ${pm.color})` }}>{pm.emoji}</div>
@@ -68,6 +115,33 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
         )}
       </div>
 
+      {/* Стадия ночи: кто ходит */}
+      {game.phase === 'night' && game.nightStage && (
+        <div style={{
+          padding: '22px 40px', borderRadius: 24,
+          background: 'rgba(0,0,0,0.55)', border: '2px solid #818cf8aa',
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+            <span style={{ fontSize: 60 }}>{game.nightStage.emoji}</span>
+            <div>
+              <div style={{ fontSize: 40, fontWeight: 900, color: '#a5b4fc' }}>
+                Ходит: {game.nightStage.roleName}
+              </div>
+              <div style={{ fontSize: 18, opacity: 0.7, marginTop: 4 }}>
+                Стадия {game.nightStage.stageNumber} из {game.nightStage.totalStages}
+                {game.nightStage.pending.length > 0 && ` · ещё не выбрали: ${game.nightStage.pending.length}`}
+              </div>
+            </div>
+          </div>
+          {game.nightStage.pending.length > 0 && (
+            <div style={{ fontSize: 22, fontWeight: 700, color: '#fbbf24', textAlign: 'right' }}>
+              {game.nightStage.pending.map((p: any) => p.nickname).join(', ')} — выбирайте
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Фраза ведущего */}
       <div key={game.phrase} style={{
         padding: '28px 40px', borderRadius: 24,
@@ -75,15 +149,80 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
         fontSize: 34, fontWeight: 700, textAlign: 'center', lineHeight: 1.3,
         color: '#fff', minHeight: 130,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
+        animation: warning ? 'aul-blink 0.8s infinite' : undefined,
       }}>
         {game.phrase}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, flex: 1 }}>
+      {/* Экран ознакомления: кто готов, кто нет */}
+      {game.phase === 'reveal' && game.ack && (
+        <div style={{
+          padding: 24, borderRadius: 20,
+          background: 'rgba(0,0,0,0.5)',
+          border: `2px solid ${game.ack.waiting.length > 0 ? 'rgba(250,204,21,0.5)' : 'rgba(74,222,128,0.5)'}`,
+          ...(game.ack.waiting.length > 0 && secondsLeft <= 10 ? {
+            borderColor: '#f87171',
+            animation: 'aul-pulse 1s infinite',
+          } : {}),
+        }}>
+          <div style={{ fontSize: 26, fontWeight: 800, marginBottom: 14, color: game.ack.waiting.length > 0 ? '#fbbf24' : '#4ade80' }}>
+            {game.ack.waiting.length > 0
+              ? `⚠ Ознакомились: ${game.ack.readyCount} / ${game.ack.totalCount}`
+              : '✓ Все ознакомились — начинаем!'}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+            <div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: '#4ade80', marginBottom: 8 }}>Ознакомились</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {game.ack.ready.length === 0 && <span style={{ fontSize: 16, opacity: 0.5 }}>Пока никто…</span>}
+                {game.ack.ready.map((p: any) => (
+                  <span key={p.userId} style={{
+                    padding: '6px 14px', borderRadius: 10,
+                    background: 'rgba(74,222,128,0.15)', border: '1px solid rgba(74,222,128,0.4)',
+                    fontSize: 18, fontWeight: 700,
+                  }}>✓ {p.nickname}</span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: '#f87171', marginBottom: 8 }}>Ещё не ознакомились</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {game.ack.waiting.length === 0 && <span style={{ fontSize: 16, opacity: 0.5 }}>—</span>}
+                {game.ack.waiting.map((p: any) => (
+                  <span key={p.userId} style={{
+                    padding: '6px 14px', borderRadius: 10,
+                    background: 'rgba(248,113,113,0.15)', border: '1px solid rgba(248,113,113,0.4)',
+                    fontSize: 18, fontWeight: 700,
+                  }}>⏳ {p.nickname}</span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Мигающее предупреждение с именами отставших (последние 10 секунд) */}
+      {game.phase !== 'reveal' && warning && rotateName && (
+        <div key={rotateName} style={{
+          padding: '20px 36px', borderRadius: 20, textAlign: 'center',
+          background: 'rgba(127,29,29,0.6)', border: '3px solid #f87171',
+          animation: 'aul-blink 0.8s infinite',
+        }}>
+          <div style={{ fontSize: 38, fontWeight: 900, color: '#fca5a5' }}>
+            🙏 {rotateName}, пожалуйста, сделайте свой выбор!
+          </div>
+          <div style={{ fontSize: 20, opacity: 0.85, marginTop: 6 }}>
+            Все отставшие: {waitingNames.join(', ')} · осталось {secondsLeft}с
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, flex: 1, minHeight: 0 }}>
         {/* Живые */}
         <div style={{
           padding: 24, borderRadius: 20,
           background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(74,222,128,0.4)',
+          overflow: 'auto',
         }}>
           <div style={{ fontSize: 26, fontWeight: 800, color: '#4ade80', marginBottom: 16 }}>
             🟢 Живые ({game.alive.length})
@@ -120,6 +259,7 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
         <div style={{
           padding: 24, borderRadius: 20,
           background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(248,113,113,0.4)',
+          overflow: 'auto',
         }}>
           <div style={{ fontSize: 26, fontWeight: 800, color: '#f87171', marginBottom: 16 }}>
             ⚫ Выбыли ({game.dead.length})

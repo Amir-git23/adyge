@@ -139,7 +139,7 @@ export function MountainAulPhone({
       </div>
 
       {/* Контент по фазе */}
-      {phase === 'reveal' && <RevealView priv={priv} />}
+      {phase === 'reveal' && <RevealView priv={priv} onAction={onAction} />}
       {phase === 'night' && (
         <NightView
           priv={priv}
@@ -170,8 +170,8 @@ export function MountainAulPhone({
 function getTotalPhaseSeconds(phase: string, settings: any): number {
   const s = settings || {};
   switch (phase) {
-    case 'reveal': return parseInt(s.revealSeconds ?? '15', 10) || 15;
-    case 'night': return parseInt(s.nightSeconds ?? '45', 10) || 45;
+    case 'reveal': return parseInt(s.revealSeconds ?? '30', 10) || 30;
+    case 'night': return parseInt(s.stageSeconds ?? '20', 10) || 20;
     case 'morning': return parseInt(s.morningSeconds ?? '15', 10) || 15;
     case 'day': return parseInt(s.daySeconds ?? '120', 10) || 120;
     case 'voting': return parseInt(s.votingSeconds ?? '30', 10) || 30;
@@ -182,49 +182,134 @@ function getTotalPhaseSeconds(phase: string, settings: any): number {
 
 /* ==================== REVEAL ==================== */
 
-function RevealView({ priv }: { priv: any }) {
+function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: any) => void }) {
   const isMafia = priv.myTeam === 'mafia';
   const isTamada = priv.myRole === 'tamada';
   const teammates = priv.mafiaTeammates || [];
+  const [flipped, setFlipped] = useState(false);
+
+  // Карта закрыта, но игрок уже нажал «Ознакомился» в прошлый раз (возврат в лобби) — откроем снова
+  useEffect(() => { setFlipped(false); }, [priv?.dayNumber]);
+
+  const acked = !!priv.ackSelf;
+  const ackCount = priv.ackCount ?? 0;
+  const ackTotal = priv.ackTotal ?? 0;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-      <div style={{
-        padding: 28, borderRadius: 24, textAlign: 'center',
-        background: isMafia
-          ? 'linear-gradient(145deg, #450a0a, #1f2937)'
-          : 'linear-gradient(145deg, #1e3a8a, #0f172a)',
-        border: `2px solid ${isMafia ? '#ef4444' : '#60a5fa'}`,
-        boxShadow: `0 0 40px ${isMafia ? 'rgba(239,68,68,0.35)' : 'rgba(96,165,250,0.35)'}`,
-      }}>
-        <div style={{ fontSize: 96, lineHeight: 1 }}>{priv.myRoleEmoji}</div>
-        <div style={{ fontSize: 28, fontWeight: 900, marginTop: 8, letterSpacing: 1 }}>
-          {priv.myRoleName}
-        </div>
-        <div style={{
-          display: 'inline-block', marginTop: 8,
-          padding: '4px 12px', borderRadius: 10,
-          background: isMafia ? 'rgba(239,68,68,0.2)' : 'rgba(96,165,250,0.2)',
-          fontSize: 11, fontWeight: 700, letterSpacing: 1,
-          color: isMafia ? '#fca5a5' : '#93c5fd',
-          border: `1px solid ${isMafia ? '#ef444488' : '#60a5fa88'}`,
-        }}>
-          {isMafia ? '🌑 КОМАНДА ЧУЖАКОВ' : '🏔 КОМАНДА АУЛА'}
-        </div>
-        <div style={{ fontSize: 13, opacity: 0.85, marginTop: 14, lineHeight: 1.6, maxWidth: 320, margin: '14px auto 0' }}>
-          {priv.myRoleDescription}
-        </div>
-        {isTamada && (
-          <div style={{
-            marginTop: 14, padding: '10px 14px', borderRadius: 12,
-            background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.45)',
-            fontSize: 12, fontWeight: 700, color: '#facc15',
+      <style>{`
+        .aul-card-scene { perspective: 1200px; }
+        .aul-card-inner { transition: transform 0.7s cubic-bezier(0.4, 0.2, 0.2, 1); transform-style: preserve-3d; position: relative; }
+        .aul-card-inner.flipped { transform: rotateY(180deg); }
+        .aul-card-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+        .aul-card-back { transform: rotateY(180deg); }
+      `}</style>
+
+      {/* Переворачивающаяся карта роли */}
+      <div className="aul-card-scene" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div
+          className={`aul-card-inner ${flipped ? 'flipped' : ''}`}
+          onClick={() => { if (!flipped) setFlipped(true); }}
+          style={{
+            flex: 1, minHeight: 340, cursor: flipped ? 'default' : 'pointer',
+          }}
+        >
+          {/* Лицо карты — рубашка */}
+          <div className="aul-card-face" style={{
+            position: 'absolute', inset: 0,
+            borderRadius: 24, textAlign: 'center',
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12,
+            background: 'linear-gradient(145deg, #1e1b4b, #0f172a)',
+            border: '2px solid #6366f1',
+            boxShadow: '0 0 40px rgba(99,102,241,0.35)',
           }}>
-            🗳 Твой голос на голосовании считается за два!
+            <div style={{ fontSize: 96, lineHeight: 1 }}>🎴</div>
+            <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 1 }}>Твоя роль — тайна</div>
+            <div style={{ fontSize: 13, opacity: 0.75, lineHeight: 1.6, maxWidth: 300 }}>
+              Нажми на карту, чтобы посмотреть.<br />Никому не показывай экран!
+            </div>
+            <div style={{
+              marginTop: 6, padding: '8px 20px', borderRadius: 12,
+              background: 'rgba(99,102,241,0.2)', border: '1px solid #6366f1aa',
+              fontSize: 13, fontWeight: 700, color: '#c7d2fe',
+            }}>
+              👆 Нажми, чтобы перевернуть
+            </div>
           </div>
-        )}
+
+          {/* Оборот — роль */}
+          <div className="aul-card-face aul-card-back" style={{
+            position: 'absolute', inset: 0,
+            borderRadius: 24, textAlign: 'center',
+            padding: 20,
+            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6,
+            background: isMafia
+              ? 'linear-gradient(145deg, #450a0a, #1f2937)'
+              : 'linear-gradient(145deg, #1e3a8a, #0f172a)',
+            border: `2px solid ${isMafia ? '#ef4444' : '#60a5fa'}`,
+            boxShadow: `0 0 40px ${isMafia ? 'rgba(239,68,68,0.35)' : 'rgba(96,165,250,0.35)'}`,
+          }}>
+            <div style={{ fontSize: 72, lineHeight: 1 }}>{priv.myRoleEmoji}</div>
+            <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 1 }}>
+              {priv.myRoleName}
+            </div>
+            <div style={{
+              display: 'inline-block', marginTop: 4,
+              padding: '4px 12px', borderRadius: 10,
+              background: isMafia ? 'rgba(239,68,68,0.2)' : 'rgba(96,165,250,0.2)',
+              fontSize: 10, fontWeight: 700, letterSpacing: 1,
+              color: isMafia ? '#fca5a5' : '#93c5fd',
+              border: `1px solid ${isMafia ? '#ef444488' : '#60a5fa88'}`,
+            }}>
+              {isMafia ? '🌑 КОМАНДА ЧУЖАКОВ' : '🏔 КОМАНДА АУЛА'}
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.85, lineHeight: 1.5, maxWidth: 320, marginTop: 6 }}>
+              {priv.myRoleDescription}
+            </div>
+            {isTamada && (
+              <div style={{
+                marginTop: 6, padding: '8px 12px', borderRadius: 10,
+                background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.45)',
+                fontSize: 11, fontWeight: 700, color: '#facc15',
+              }}>
+                🗳 Твой голос считается за два!
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
-      {isMafia && teammates.length > 0 && (
+      {/* Кнопка ознакомления */}
+      {flipped && !acked && (
+        <button
+          onClick={() => onAction('acknowledge')}
+          style={{
+            width: '100%', padding: 18, fontSize: 17, fontWeight: 800,
+            background: 'linear-gradient(90deg, #4ade80, #16a34a)',
+            color: '#052e16', border: 'none', borderRadius: 16,
+            cursor: 'pointer',
+            boxShadow: '0 6px 24px rgba(74,222,128,0.45)',
+          }}
+        >
+          ✓ Ознакомился
+        </button>
+      )}
+
+      {acked && (
+        <div style={{
+          padding: 16, borderRadius: 16, textAlign: 'center',
+          background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.45)',
+        }}>
+          <div style={{ fontSize: 16, fontWeight: 800, color: '#4ade80' }}>
+            ✓ Ты ознакомился — жди остальных ({ackCount} / {ackTotal})
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>
+            Игра начнётся, когда все посмотрят свои роли.
+          </div>
+        </div>
+      )}
+
+      {isMafia && teammates.length > 0 && flipped && (
         <div style={{
           padding: 14, borderRadius: 14,
           background: 'rgba(239,68,68,0.08)',
@@ -256,7 +341,7 @@ function RevealView({ priv }: { priv: any }) {
         fontSize: 12, opacity: 0.85, lineHeight: 1.6,
       }}>
         <b style={{ color: '#facc15' }}>⚠ Важно:</b> этот экран — только для тебя.
-        Не показывай его другим игрокам. На ТВ роли не показываются.
+        На ТВ роли не показываются — там только список, кто ознакомился.
       </div>
     </div>
   );
@@ -269,9 +354,9 @@ function NightView({
 }: any) {
   if (!priv.isAlive) return <DeadView priv={priv} phase="night" />;
 
-  const canAct = ['mafia', 'doctor', 'commissar', 'mistress'].includes(priv.myRole);
+  const hasActionRole = ['mafia', 'doctor', 'commissar', 'mistress'].includes(priv.myRole);
 
-  if (!canAct) {
+  if (!hasActionRole) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
         <div style={{
@@ -290,6 +375,53 @@ function NightView({
     );
   }
 
+  // Сейчас ход другой роли — ждём своей очереди
+  if (priv.stageRole !== priv.myRole) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+        <div style={{
+          padding: 36, borderRadius: 20, textAlign: 'center',
+          background: 'rgba(0,0,0,0.45)',
+          border: '1px solid rgba(129,140,248,0.35)',
+        }}>
+          <div style={{ fontSize: 72 }}>🌙</div>
+          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#a5b4fc' }}>
+            Сейчас ходит: {priv.stageRoleName || '…'}
+          </div>
+          <div style={{ fontSize: 13, opacity: 0.75, marginTop: 8, lineHeight: 1.5 }}>
+            {priv.stageTotal > 0 && `Стадия ${priv.stageNumber} из ${priv.stageTotal}. `}
+            {priv.nightAction?.submitted
+              ? 'Свой выбор ты уже сделал.'
+              : 'Жди своей очереди — на ТВ объявят, когда ходить тебе.'}
+          </div>
+        </div>
+        {priv.myRole === 'commissar' && priv.checkResults?.length > 0 && (
+          <div style={{ padding: 14, background: 'rgba(0,0,0,0.4)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 6, letterSpacing: 1, textTransform: 'uppercase' }}>
+              Твои проверки
+            </div>
+            {priv.checkResults.map((c: any, i: number) => {
+              const target = priv.alivePlayers.find((p: any) => p.userId === c.targetId)
+                || priv.deadPlayers.find((p: any) => p.userId === c.targetId);
+              return (
+                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 13 }}>
+                  <span>{target?.nickname || `#${c.targetId}`}</span>
+                  <span style={{ color: c.isMafia ? '#f87171' : '#4ade80', fontWeight: 700 }}>
+                    {c.isMafia ? '🌑 Чужак' : '🏔 Свой'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center', marginTop: 'auto' }}>
+          Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+        </div>
+      </div>
+    );
+  }
+
+  // Наш ход
   const submitted = priv.nightAction?.submitted;
   const myTargetId = priv.nightAction?.targetId;
   const targetPlayer = priv.alivePlayers.find((p: any) => p.userId === myTargetId);

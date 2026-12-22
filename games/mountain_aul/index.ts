@@ -9,7 +9,7 @@ export const TAMADA_VOTE_WEIGHT = 2;
 
 export interface AulSettings {
   revealSeconds: number;
-  nightSeconds: number;
+  stageSeconds: number;
   morningSeconds: number;
   daySeconds: number;
   votingSeconds: number;
@@ -23,8 +23,8 @@ export interface AulSettings {
 }
 
 export const DEFAULT_SETTINGS: AulSettings = {
-  revealSeconds: 15,
-  nightSeconds: 45,
+  revealSeconds: 30,
+  stageSeconds: 20,
   morningSeconds: 15,
   daySeconds: 120,
   votingSeconds: 30,
@@ -46,8 +46,8 @@ function numOr(v: any, def: number, min: number, max: number): number {
 export function mergeSettings(raw: any): AulSettings {
   const r = raw || {};
   return {
-    revealSeconds: numOr(r.revealSeconds, DEFAULT_SETTINGS.revealSeconds, 5, 120),
-    nightSeconds: numOr(r.nightSeconds, DEFAULT_SETTINGS.nightSeconds, 10, 300),
+    revealSeconds: numOr(r.revealSeconds, DEFAULT_SETTINGS.revealSeconds, 10, 120),
+    stageSeconds: numOr(r.stageSeconds, DEFAULT_SETTINGS.stageSeconds, 10, 60),
     morningSeconds: numOr(r.morningSeconds, DEFAULT_SETTINGS.morningSeconds, 5, 60),
     daySeconds: numOr(r.daySeconds, DEFAULT_SETTINGS.daySeconds, 30, 600),
     votingSeconds: numOr(r.votingSeconds, DEFAULT_SETTINGS.votingSeconds, 10, 180),
@@ -106,6 +106,11 @@ interface AulState {
   // Память ночей: кого лечил/блокировал в прошлую ночь (нельзя повторить)
   lastHeal: Record<number, number | null>;
   lastBlock: Record<number, number | null>;
+  // Ознакомление с ролью (фаза reveal)
+  acknowledged: number[];
+  // Ночь идёт по стадиям: каждая активная роль ходит отдельно
+  nightStageOrder: RoleId[];
+  nightStageIndex: number;
   checkResults: Record<number, Array<{ targetId: number; isMafia: boolean; dayNumber: number }>>;
   votes: Record<number, number | null>;
   lastNight: { deaths: Death[]; healed: boolean; blocked: boolean } | null;
@@ -244,19 +249,67 @@ function resolveNight(state: AulState, events: GameEvent[]) {
   });
 }
 
+const NIGHT_STAGE_ROLES: RoleId[] = ['mafia', 'doctor', 'commissar', 'mistress'];
+
+function stageMembers(state: AulState, role: RoleId): number[] {
+  return aliveIds(state).filter(uid => state.assignments[uid] === role);
+}
+
 function advanceToNight(state: AulState, events: GameEvent[]) {
   state.phase = 'night';
   state.dayNumber += 1;
-  state.phaseEndsAt = Date.now() + state.settings.nightSeconds * 1000;
   state.nightActions = {
     mafia: emptyActions(state.players, 'mafia', state.assignments),
     doctor: emptyActions(state.players, 'doctor', state.assignments),
     commissar: emptyActions(state.players, 'commissar', state.assignments),
     mistress: emptyActions(state.players, 'mistress', state.assignments),
   };
+  state.nightStageOrder = NIGHT_STAGE_ROLES.filter(r => {
+    const enabled =
+      r === 'mafia' ? state.settings.mafiaCount > 0
+      : r === 'doctor' ? state.settings.doctorCount > 0
+      : r === 'commissar' ? state.settings.commissarCount > 0
+      : state.settings.mistressCount > 0;
+    return enabled && stageMembers(state, r).length > 0;
+  });
+  state.nightStageIndex = -1;
   const phrase = setPhrase(state, 'night_fall');
   state.lastAction = { type: 'night_start', text: phrase };
   events.push({ type: 'phase_change', data: { phase: 'night', phrase, dayNumber: state.dayNumber } });
+  startNextStage(state, events);
+}
+
+function startNextStage(state: AulState, events: GameEvent[]) {
+  // ищем следующую роль с живыми участниками
+  let next = -1;
+  for (let j = state.nightStageIndex + 1; j < state.nightStageOrder.length; j++) {
+    if (stageMembers(state, state.nightStageOrder[j]).length > 0) { next = j; break; }
+  }
+  if (next === -1) {
+    // все стадии прошли — считаем ночь
+    resolveNight(state, events);
+    advanceToMorning(state, events);
+    return;
+  }
+  state.nightStageIndex = next;
+  const role = state.nightStageOrder[next];
+  state.phaseEndsAt = Date.now() + state.settings.stageSeconds * 1000;
+  const phrase = setPhrase(state, 'stage_' + role);
+  state.lastAction = { type: 'night_stage', text: phrase };
+  const pending = stageMembers(state, role)
+    .filter(uid => !state.nightActions[role as keyof typeof state.nightActions][uid])
+    .map(uid => {
+      const p = playerById(state, uid)!;
+      return { userId: uid, nickname: p.nickname };
+    });
+  events.push({
+    type: 'night_stage',
+    data: {
+      role, roleName: ROLES[role].name, emoji: ROLES[role].emoji,
+      stageNumber: next + 1, totalStages: state.nightStageOrder.length,
+      pending, phrase, dayNumber: state.dayNumber,
+    },
+  });
 }
 
 function advanceToMorning(state: AulState, events: GameEvent[]) {
@@ -378,13 +431,13 @@ function checkAndFinish(state: AulState, events: GameEvent[]): boolean {
 const game: GameModule = {
   id: 'mountain_aul',
   name: 'Тайна горного аула',
-  version: '1.1.0',
+  version: '1.2.0',
   minPlayers: 3,
   maxPlayers: 15,
 
   settingsSchema: {
-    revealSeconds: { type: 'number', default: 15, label: 'Показ ролей (сек)' },
-    nightSeconds: { type: 'number', default: 45, label: 'Ночь (сек)' },
+    revealSeconds: { type: 'number', default: 30, label: 'Ознакомление с ролями (сек)' },
+    stageSeconds: { type: 'number', default: 20, label: 'Ход одной роли ночью (сек)' },
     morningSeconds: { type: 'number', default: 15, label: 'Утро (сек)' },
     daySeconds: { type: 'number', default: 120, label: 'День (сек)' },
     votingSeconds: { type: 'number', default: 30, label: 'Голосование (сек)' },
@@ -409,6 +462,9 @@ const game: GameModule = {
       dayNumber: 0,
       settings,
       deaths: [],
+      acknowledged: [],
+      nightStageOrder: [],
+      nightStageIndex: -1,
       lastHeal: {},
       lastBlock: {},
       nightActions: {
@@ -437,10 +493,27 @@ const game: GameModule = {
     if (state.finished) throw new Error('Игра уже завершена');
     if (!isAlive(state, playerId)) throw new Error('Вы мертвы и не можете действовать');
 
+    if (state.phase === 'reveal') {
+      if (action === 'acknowledge') {
+        if (!state.acknowledged.includes(playerId)) state.acknowledged.push(playerId);
+        events.push({
+          type: 'ack_update',
+          data: { count: state.acknowledged.length, total: state.players.length },
+        });
+        if (state.acknowledged.length >= state.players.length) {
+          advanceToNight(state, events);
+        }
+        return { state, events };
+      }
+      throw new Error('Недопустимое действие при раздаче ролей');
+    }
+
     if (state.phase === 'night') {
       if (action === 'night_action') {
+        const stageRole = state.nightStageOrder[state.nightStageIndex];
         const role = state.assignments[playerId];
         if (!ROLES[role].nightAction) throw new Error('У вас нет ночного действия');
+        if (!stageRole || role !== stageRole) throw new Error('Сейчас не твой ход — жди своей очереди');
         const targetId = Number(data?.targetId);
         if (!targetId || !isAlive(state, targetId)) throw new Error('Некорректная цель');
         if (targetId === playerId && role !== 'doctor') throw new Error('Нельзя выбрать себя');
@@ -461,6 +534,11 @@ const game: GameModule = {
         }
 
         events.push({ type: 'night_action_submitted', data: { userId: playerId } });
+
+        // Все живые участники стадии выбрали — сразу переходим к следующей стадии
+        const acts = state.nightActions[stageRole as keyof typeof state.nightActions];
+        const allDone = stageMembers(state, stageRole).every(uid => acts[uid] !== null && acts[uid] !== undefined);
+        if (allDone) startNextStage(state, events);
         return { state, events };
       }
       throw new Error('Недопустимое действие ночью');
@@ -498,11 +576,12 @@ const game: GameModule = {
     const events: GameEvent[] = [];
     switch (state.phase) {
       case 'reveal':
+        // таймер вышел — стартуем даже без полного ознакомления
         advanceToNight(state, events);
         break;
       case 'night':
-        resolveNight(state, events);
-        advanceToMorning(state, events);
+        // время стадии вышло — идём дальше, не дожидаясь отставших
+        startNextStage(state, events);
         break;
       case 'morning':
         if (checkAndFinish(state, events)) break;
@@ -532,6 +611,47 @@ const game: GameModule = {
       return { userId: uid, nickname: p.nickname, votes };
     });
     const votedCount = state.phase === 'voting' ? Object.keys(state.votes).length : 0;
+
+    // Раздача ролей: кто ознакомился / кто ещё нет
+    const ack = state.phase === 'reveal' ? {
+      ready: state.players
+        .filter(p => state.acknowledged.includes(p.userId))
+        .map(p => ({ userId: p.userId, nickname: p.nickname })),
+      waiting: state.players
+        .filter(p => !state.acknowledged.includes(p.userId))
+        .map(p => ({ userId: p.userId, nickname: p.nickname })),
+      readyCount: state.acknowledged.length,
+      totalCount: state.players.length,
+    } : null;
+
+    // Ночь: текущая стадия (кто ходит) и кто ещё не выбрал
+    const stageRole = state.phase === 'night' && state.nightStageIndex >= 0
+      ? state.nightStageOrder[state.nightStageIndex]
+      : null;
+    const nightStage = stageRole ? {
+      role: stageRole,
+      roleName: ROLES[stageRole].name,
+      emoji: ROLES[stageRole].emoji,
+      stageNumber: state.nightStageIndex + 1,
+      totalStages: state.nightStageOrder.length,
+      pending: stageMembers(state, stageRole)
+        .filter(uid => {
+          const t = state.nightActions[stageRole as keyof typeof state.nightActions][uid];
+          return t === null || t === undefined;
+        })
+        .map(uid => {
+          const p = playerById(state, uid)!;
+          return { userId: uid, nickname: p.nickname };
+        }),
+    } : null;
+
+    // Голосование: кто ещё не проголосовал (имена для озвучки)
+    const pendingVoters = state.phase === 'voting'
+      ? aliveIds(state)
+          .filter(uid => !(uid in state.votes))
+          .map(uid => playerById(state, uid)!.nickname)
+      : [];
+
     return {
       phase: state.phase,
       phaseEndsAt: state.phaseEndsAt,
@@ -539,6 +659,9 @@ const game: GameModule = {
       alive,
       aliveCount: alive.length,
       votedCount,
+      ack,
+      nightStage,
+      pendingVoters,
       dead: state.deaths.map(d => ({
         userId: d.userId, nickname: d.nickname, cause: d.cause, dayNumber: d.dayNumber,
       })),
@@ -551,7 +674,7 @@ const game: GameModule = {
         rolesPreview: computeRolesPreview(state.players.length, state.settings),
         timers: {
           revealSeconds: state.settings.revealSeconds,
-          nightSeconds: state.settings.nightSeconds,
+          stageSeconds: state.settings.stageSeconds,
           morningSeconds: state.settings.morningSeconds,
           daySeconds: state.settings.daySeconds,
           votingSeconds: state.settings.votingSeconds,
@@ -599,6 +722,19 @@ const game: GameModule = {
       myVote = state.votes[playerId] === undefined ? null : state.votes[playerId];
     }
 
+    // Текущая стадия ночи и — ход ли сейчас этого игрока
+    const stageRole = state.phase === 'night' && state.nightStageIndex >= 0
+      ? state.nightStageOrder[state.nightStageIndex]
+      : null;
+    const myTurn = state.phase === 'night'
+      && stageRole === role
+      && (state.nightActions[role as keyof typeof state.nightActions]?.[playerId] ?? null) === null;
+    const stageRoleName = stageRole ? ROLES[stageRole].name : null;
+    const stageNumber = state.phase === 'night' ? state.nightStageIndex + 1 : 0;
+    const stageTotal = state.nightStageOrder.length;
+    const ackSelf = state.acknowledged.includes(playerId);
+    const ackCount = state.acknowledged.length;
+
     return {
       phase: state.phase,
       phaseEndsAt: state.phaseEndsAt,
@@ -609,6 +745,14 @@ const game: GameModule = {
       myRoleDescription: roleDef.description,
       myRoleEmoji: roleDef.emoji,
       myTeam: roleDef.team,
+      ackSelf,
+      ackCount,
+      ackTotal: state.players.length,
+      stageRole,
+      stageRoleName,
+      stageNumber,
+      stageTotal,
+      myTurn,
       nightAction: myNightAction,
       mafiaTeammates,
       lastHealTarget,

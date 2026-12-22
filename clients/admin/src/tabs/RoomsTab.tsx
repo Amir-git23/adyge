@@ -2,8 +2,8 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 
 const AUL_DEFAULTS = {
-  revealSeconds: 15,
-  nightSeconds: 45,
+  revealSeconds: 30,
+  stageSeconds: 20,
   morningSeconds: 15,
   daySeconds: 120,
   votingSeconds: 30,
@@ -19,28 +19,28 @@ const AUL_DEFAULTS = {
 const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any }> = [
   {
     id: 'fast', name: '⚡ Быстрая (вечерняя)',
-    desc: 'Короткие фазы, 2 чужака, 6+ игроков',
-    settings: { revealSeconds: 10, nightSeconds: 25, morningSeconds: 10, daySeconds: 60, votingSeconds: 20, voteResultSeconds: 8, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 0, voiceEnabled: true },
+    desc: 'Короткие фазы, 2 чужака, ходы по 15с',
+    settings: { revealSeconds: 20, stageSeconds: 15, morningSeconds: 10, daySeconds: 60, votingSeconds: 20, voteResultSeconds: 8, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 0, tamadaCount: 0, voiceEnabled: true },
   },
   {
     id: 'standard', name: '🏔 Стандарт',
-    desc: 'Классический баланс: 1 чужаков, все роли',
-    settings: { revealSeconds: 15, nightSeconds: 45, morningSeconds: 15, daySeconds: 120, votingSeconds: 30, voteResultSeconds: 15, mafiaCount: 1, doctorCount: 1, commissarCount: 1, mistressCount: 1, voiceEnabled: true },
+    desc: 'Классический баланс: 1 чужак, все роли',
+    settings: { revealSeconds: 30, stageSeconds: 20, morningSeconds: 15, daySeconds: 120, votingSeconds: 30, voteResultSeconds: 15, mafiaCount: 1, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 0, voiceEnabled: true },
   },
   {
     id: 'classic', name: '🎭 Классика',
     desc: 'Медленный темп, долгие обсуждения',
-    settings: { revealSeconds: 20, nightSeconds: 60, morningSeconds: 20, daySeconds: 180, votingSeconds: 45, voteResultSeconds: 15, mafiaCount: 1, doctorCount: 1, commissarCount: 1, mistressCount: 1, voiceEnabled: true },
+    settings: { revealSeconds: 40, stageSeconds: 25, morningSeconds: 20, daySeconds: 180, votingSeconds: 45, voteResultSeconds: 15, mafiaCount: 1, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 0, voiceEnabled: true },
   },
   {
     id: 'hardcore', name: '🔥 Хардкор',
-    desc: 'Много чужаков, мало времени',
-    settings: { revealSeconds: 8, nightSeconds: 20, morningSeconds: 8, daySeconds: 45, votingSeconds: 15, voteResultSeconds: 6, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 0, voiceEnabled: true },
+    desc: 'Много чужаков, ходы по 12с',
+    settings: { revealSeconds: 20, stageSeconds: 12, morningSeconds: 8, daySeconds: 45, votingSeconds: 15, voteResultSeconds: 6, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 0, voiceEnabled: true },
   },
   {
     id: 'big', name: '🎩 Большая компания (10+)',
     desc: 'Для полного стола: 3 чужака и тхамада с двойным голосом',
-    settings: { revealSeconds: 15, nightSeconds: 45, morningSeconds: 15, daySeconds: 150, votingSeconds: 40, voteResultSeconds: 15, mafiaCount: 3, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 1, voiceEnabled: true },
+    settings: { revealSeconds: 35, stageSeconds: 20, morningSeconds: 15, daySeconds: 150, votingSeconds: 40, voteResultSeconds: 15, mafiaCount: 3, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 1, voiceEnabled: true },
   },
 ];
 
@@ -258,23 +258,74 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
             {p.name}
           </button>
         ))}
+        <button
+          onClick={() => setForm({ ...AUL_DEFAULTS })}
+          title='Вернуть значения по умолчанию'
+          style={{ ...smallBtn, background: '#2a2a2a', color: '#e8ecf5', border: '1px solid #666' }}>
+          ↺ Сброс
+        </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, marginBottom: 14 }}>
-        <NumField label="Показ ролей (сек)" value={form.revealSeconds} min={5} max={120} onChange={v => set('revealSeconds', v)} />
-        <NumField label="Ночь (сек)" value={form.nightSeconds} min={10} max={300} onChange={v => set('nightSeconds', v)} />
-        <NumField label="Утро (сек)" value={form.morningSeconds} min={5} max={60} onChange={v => set('morningSeconds', v)} />
-        <NumField label="День (сек)" value={form.daySeconds} min={30} max={600} onChange={v => set('daySeconds', v)} />
-        <NumField label="Голосование (сек)" value={form.votingSeconds} min={10} max={180} onChange={v => set('votingSeconds', v)} />
-        <NumField label="Итог голосования (сек)" value={form.voteResultSeconds} min={5} max={60} onChange={v => set('voteResultSeconds', v)} />
-        <NumField label="Чужаков (мафия)" value={form.mafiaCount} min={1} max={5} onChange={v => set('mafiaCount', v)} />
-        <NumField label="Лекарей" value={form.doctorCount} min={0} max={2} onChange={v => set('doctorCount', v)} />
-        <NumField label="Следопытов" value={form.commissarCount} min={0} max={2} onChange={v => set('commissarCount', v)} />
-        <NumField label="Заговорщиков" value={form.mistressCount} min={0} max={1} onChange={v => set('mistressCount', v)} />
-        <NumField label="Тхамада (двойной голос)" value={form.tamadaCount} min={0} max={1} onChange={v => set('tamadaCount', v)} />
+      {/* ===== Секция: раздача ролей ===== */}
+      <div style={{ ...sectionStyle }}>
+        <div style={sectionTitleStyle}>🎭 Раздача ролей</div>
+        <div style={sectionHintStyle}>
+          Игроки видят закрытую карту на телефоне. Карта переворачивается по нажатию, после чего
+          игрок жмёт «Ознакомился». Игра начнётся, когда ознакомятся все. Если время истечёт — стартуем без отставших.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          <NumField label="Ознакомление с ролями (сек)" value={form.revealSeconds} min={10} max={120} onChange={v => set('revealSeconds', v)} />
+        </div>
+      </div>
+
+      {/* ===== Секция: ночь по ролям ===== */}
+      <div style={{ ...sectionStyle }}>
+        <div style={sectionTitleStyle}>🌙 Ночь — ходы по очереди</div>
+        <div style={sectionHintStyle}>
+          Ночь идёт по стадиям: чужаки → лекарь → следопыт → заговорщик. Роль делает выбор —
+          и игра сразу переходит к следующей стадии, без ожидания таймера. Если время стадии истечёт,
+          идём дальше без отставшего. Ночь ≈ количество активных ролей × {form.stageSeconds}с.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          <NumField label="Ход одной роли (сек)" value={form.stageSeconds} min={10} max={60} onChange={v => set('stageSeconds', v)} />
+          <NumField label="Утро — новости (сек)" value={form.morningSeconds} min={5} max={60} onChange={v => set('morningSeconds', v)} />
+        </div>
+      </div>
+
+      {/* ===== Секция: день и голосование ===== */}
+      <div style={{ ...sectionStyle }}>
+        <div style={sectionTitleStyle}>💬 День и голосование</div>
+        <div style={sectionHintStyle}>
+          В последние 10 секунд голосования ТВ называет имена тех, кто ещё не проголосовал.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          <NumField label="День — обсуждение (сек)" value={form.daySeconds} min={30} max={600} onChange={v => set('daySeconds', v)} />
+          <NumField label="Голосование (сек)" value={form.votingSeconds} min={10} max={180} onChange={v => set('votingSeconds', v)} />
+          <NumField label="Итог голосования (сек)" value={form.voteResultSeconds} min={5} max={60} onChange={v => set('voteResultSeconds', v)} />
+        </div>
+      </div>
+
+      {/* ===== Секция: состав ролей ===== */}
+      <div style={{ ...sectionStyle }}>
+        <div style={sectionTitleStyle}>👥 Состав ролей</div>
+        <div style={sectionHintStyle}>
+          Роли выдаются случайно. Следопыт и лекарь появляются от 5 игроков, заговорщик — от 6, тхамада — от 7.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          <NumField label="🌑 Чужаков (мафия)" value={form.mafiaCount} min={1} max={5} onChange={v => set('mafiaCount', v)} />
+          <NumField label="💊 Лекарей" value={form.doctorCount} min={0} max={2} onChange={v => set('doctorCount', v)} />
+          <NumField label="🔍 Следопытов" value={form.commissarCount} min={0} max={2} onChange={v => set('commissarCount', v)} />
+          <NumField label="🎭 Заговорщиков" value={form.mistressCount} min={0} max={1} onChange={v => set('mistressCount', v)} />
+          <NumField label="🎩 Тхамада (двойной голос)" value={form.tamadaCount} min={0} max={1} onChange={v => set('tamadaCount', v)} />
+        </div>
+      </div>
+
+      {/* ===== Секция: эффекты ===== */}
+      <div style={{ ...sectionStyle }}>
+        <div style={sectionTitleStyle}>🔊 Озвучка на ТВ</div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
           <input type="checkbox" checked={!!form.voiceEnabled} onChange={e => set('voiceEnabled', e.target.checked)} />
-          Озвучка на ТВ
+          Ведущий озвучивает фразы, ходы ролей и обратный отсчёт «10…1» голосом
         </label>
       </div>
 
@@ -289,6 +340,28 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
     </div>
   );
 }
+
+const sectionStyle: CSSProperties = {
+  border: '1px solid #242b52',
+  borderRadius: 10,
+  padding: 12,
+  marginBottom: 12,
+  background: '#0c1128',
+};
+
+const sectionTitleStyle: CSSProperties = {
+  fontSize: 14,
+  fontWeight: 700,
+  marginBottom: 6,
+  color: '#8ab4ff',
+};
+
+const sectionHintStyle: CSSProperties = {
+  fontSize: 11,
+  opacity: 0.65,
+  marginBottom: 10,
+  lineHeight: 1.5,
+};
 
 function NumField({ label, value, min, max, onChange }: any) {
   return (
