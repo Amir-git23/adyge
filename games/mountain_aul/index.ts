@@ -1,0 +1,595 @@
+import type { GameModule, PlayerInfo, MatchResult, GameEvent } from '../../shared/src/index.ts';
+import { pickPhrase } from './phrases.ts';
+import { ROLES, type RoleId } from './roles.ts';
+
+type Phase = 'reveal' | 'night' | 'morning' | 'day' | 'voting' | 'vote_result' | 'finished';
+
+export interface AulSettings {
+  revealSeconds: number;
+  nightSeconds: number;
+  morningSeconds: number;
+  daySeconds: number;
+  votingSeconds: number;
+  voteResultSeconds: number;
+  mafiaCount: number;
+  doctorCount: number;
+  commissarCount: number;
+  mistressCount: number;
+  voiceEnabled: boolean;
+}
+
+export const DEFAULT_SETTINGS: AulSettings = {
+  revealSeconds: 15,
+  nightSeconds: 45,
+  morningSeconds: 15,
+  daySeconds: 120,
+  votingSeconds: 30,
+  voteResultSeconds: 15,
+  mafiaCount: 1,
+  doctorCount: 1,
+  commissarCount: 1,
+  mistressCount: 1,
+  voiceEnabled: true,
+};
+
+function numOr(v: any, def: number, min: number, max: number): number {
+  const n = typeof v === 'number' ? v : parseInt(String(v), 10);
+  if (!Number.isFinite(n)) return def;
+  return Math.max(min, Math.min(max, n));
+}
+
+export function mergeSettings(raw: any): AulSettings {
+  const r = raw || {};
+  return {
+    revealSeconds: numOr(r.revealSeconds, DEFAULT_SETTINGS.revealSeconds, 5, 120),
+    nightSeconds: numOr(r.nightSeconds, DEFAULT_SETTINGS.nightSeconds, 10, 300),
+    morningSeconds: numOr(r.morningSeconds, DEFAULT_SETTINGS.morningSeconds, 5, 60),
+    daySeconds: numOr(r.daySeconds, DEFAULT_SETTINGS.daySeconds, 30, 600),
+    votingSeconds: numOr(r.votingSeconds, DEFAULT_SETTINGS.votingSeconds, 10, 180),
+    voteResultSeconds: numOr(r.voteResultSeconds, DEFAULT_SETTINGS.voteResultSeconds, 5, 60),
+    mafiaCount: numOr(r.mafiaCount, DEFAULT_SETTINGS.mafiaCount, 1, 5),
+    doctorCount: numOr(r.doctorCount, DEFAULT_SETTINGS.doctorCount, 0, 2),
+    commissarCount: numOr(r.commissarCount, DEFAULT_SETTINGS.commissarCount, 0, 2),
+    mistressCount: numOr(r.mistressCount, DEFAULT_SETTINGS.mistressCount, 0, 1),
+    voiceEnabled: r.voiceEnabled !== false,
+  };
+}
+
+export function computeRolesPreview(n: number, settings: Partial<AulSettings> = {}) {
+  const s = mergeSettings(settings);
+  let mafia = Math.max(1, Math.min(s.mafiaCount, Math.floor((n - 1) / 2)));
+  let doctor = n >= 5 ? s.doctorCount : 0;
+  let commissar = n >= 5 ? s.commissarCount : 0;
+  let mistress = n >= 6 ? s.mistressCount : 0;
+  while (mafia + doctor + commissar + mistress >= n && (doctor + commissar + mistress) > 0) {
+    if (mistress > 0) mistress--;
+    else if (commissar > 0) commissar--;
+    else if (doctor > 0) doctor--;
+    else break;
+  }
+  const civilians = Math.max(0, n - mafia - doctor - commissar - mistress);
+  return { mafia, doctor, commissar, mistress, civilians };
+}
+
+interface PlayerSlot { userId: number; nickname: string; }
+
+interface Death {
+  userId: number;
+  nickname: string;
+  cause: 'mafia' | 'vote';
+  dayNumber: number;
+  role: RoleId;
+}
+
+interface AulState {
+  players: PlayerSlot[];
+  assignments: Record<number, RoleId>;
+  phase: Phase;
+  phaseEndsAt: number;
+  dayNumber: number;
+  settings: AulSettings;
+  deaths: Death[];
+  nightActions: {
+    mafia: Record<number, number | null>;
+    doctor: Record<number, number | null>;
+    commissar: Record<number, number | null>;
+    mistress: Record<number, number | null>;
+  };
+  checkResults: Record<number, Array<{ targetId: number; isMafia: boolean; dayNumber: number }>>;
+  votes: Record<number, number | null>;
+  lastNight: { deaths: Death[]; healed: boolean; blocked: boolean } | null;
+  lastVote: { eliminated: number | null; votesByTarget: Record<number, number>; tie: boolean } | null;
+  winner: 'town' | 'mafia' | null;
+  finished: boolean;
+  usedPhrases: Record<string, string[]>;
+  currentPhrase: string;
+  lastAction: { type: string; text: string } | null;
+}
+
+function aliveIds(state: AulState): number[] {
+  const dead = new Set(state.deaths.map(d => d.userId));
+  return state.players.filter(p => !dead.has(p.userId)).map(p => p.userId);
+}
+
+function isAlive(state: AulState, userId: number): boolean {
+  return !state.deaths.some(d => d.userId === userId);
+}
+
+function playerById(state: AulState, userId: number): PlayerSlot | undefined {
+  return state.players.find(p => p.userId === userId);
+}
+
+function setPhrase(state: AulState, category: string, vars: Record<string, any> = {}): string {
+  const phrase = pickPhrase(category, state.usedPhrases, vars);
+  state.currentPhrase = phrase;
+  return phrase;
+}
+
+function assignRoles(players: PlayerSlot[], settings: AulSettings): Record<number, RoleId> {
+  const counts = computeRolesPreview(players.length, settings);
+  const pool: RoleId[] = [];
+  for (let i = 0; i < counts.mafia; i++) pool.push('mafia');
+  for (let i = 0; i < counts.doctor; i++) pool.push('doctor');
+  for (let i = 0; i < counts.commissar; i++) pool.push('commissar');
+  for (let i = 0; i < counts.mistress; i++) pool.push('mistress');
+  for (let i = 0; i < counts.civilians; i++) pool.push('civilian');
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  const out: Record<number, RoleId> = {};
+  players.forEach((p, i) => { out[p.userId] = pool[i] || 'civilian'; });
+  return out;
+}
+
+function emptyActions(players: PlayerSlot[], role: RoleId, assignments: Record<number, RoleId>): Record<number, number | null> {
+  const out: Record<number, number | null> = {};
+  for (const p of players) if (assignments[p.userId] === role) out[p.userId] = null;
+  return out;
+}
+
+function checkWinCondition(state: AulState): 'town' | 'mafia' | null {
+  let mafiaAlive = 0;
+  let townAlive = 0;
+  for (const uid of aliveIds(state)) {
+    if (ROLES[state.assignments[uid]].team === 'mafia') mafiaAlive++;
+    else townAlive++;
+  }
+  if (mafiaAlive === 0) return 'town';
+  if (mafiaAlive >= townAlive) return 'mafia';
+  return null;
+}
+
+function resolveNight(state: AulState, events: GameEvent[]) {
+  const blocked = new Set<number>();
+  for (const [mistId, t] of Object.entries(state.nightActions.mistress)) {
+    if (t !== null && !isNaN(Number(mistId))) blocked.add(t as number);
+  }
+
+  let healed: number | null = null;
+  for (const [docId, t] of Object.entries(state.nightActions.doctor)) {
+    if (t !== null && !blocked.has(Number(docId))) { healed = t; break; }
+  }
+
+  const mafiaVotes: Record<number, number> = {};
+  for (const [mafId, t] of Object.entries(state.nightActions.mafia)) {
+    if (t !== null && !blocked.has(Number(mafId))) {
+      mafiaVotes[t] = (mafiaVotes[t] || 0) + 1;
+    }
+  }
+  let killed: number | null = null;
+  let maxV = 0;
+  for (const [tid, cnt] of Object.entries(mafiaVotes)) {
+    if (cnt > maxV) { maxV = cnt; killed = Number(tid); }
+  }
+
+  let saved = false;
+  if (killed !== null && healed === killed) {
+    saved = true;
+    killed = null;
+  }
+
+  for (const [comId, t] of Object.entries(state.nightActions.commissar)) {
+    if (t !== null && !blocked.has(Number(comId))) {
+      const targetRole = state.assignments[t];
+      const isMafia = ROLES[targetRole].team === 'mafia';
+      const cid = Number(comId);
+      if (!state.checkResults[cid]) state.checkResults[cid] = [];
+      state.checkResults[cid].push({ targetId: t, isMafia, dayNumber: state.dayNumber });
+    }
+  }
+
+  const newDeaths: Death[] = [];
+  if (killed !== null) {
+    const victim = playerById(state, killed);
+    if (victim) {
+      const d: Death = {
+        userId: killed, nickname: victim.nickname,
+        cause: 'mafia', dayNumber: state.dayNumber,
+        role: state.assignments[killed],
+      };
+      newDeaths.push(d);
+      state.deaths.push(d);
+    }
+  }
+
+  state.lastNight = { deaths: newDeaths, healed: saved, blocked: blocked.size > 0 };
+  events.push({
+    type: 'night_resolved',
+    data: {
+      deaths: newDeaths.map(d => ({ userId: d.userId, nickname: d.nickname })),
+      saved,
+    },
+  });
+}
+
+function advanceToNight(state: AulState, events: GameEvent[]) {
+  state.phase = 'night';
+  state.dayNumber += 1;
+  state.phaseEndsAt = Date.now() + state.settings.nightSeconds * 1000;
+  state.nightActions = {
+    mafia: emptyActions(state.players, 'mafia', state.assignments),
+    doctor: emptyActions(state.players, 'doctor', state.assignments),
+    commissar: emptyActions(state.players, 'commissar', state.assignments),
+    mistress: emptyActions(state.players, 'mistress', state.assignments),
+  };
+  const phrase = setPhrase(state, 'night_fall');
+  state.lastAction = { type: 'night_start', text: phrase };
+  events.push({ type: 'phase_change', data: { phase: 'night', phrase, dayNumber: state.dayNumber } });
+}
+
+function advanceToMorning(state: AulState, events: GameEvent[]) {
+  state.phase = 'morning';
+  state.phaseEndsAt = Date.now() + state.settings.morningSeconds * 1000;
+  const n = state.lastNight;
+  let phrase: string;
+  if (!n || n.deaths.length === 0) {
+    phrase = n?.healed ? setPhrase(state, 'night_healed_only') : setPhrase(state, 'night_peaceful');
+  } else {
+    phrase = setPhrase(state, 'night_death', { name: n.deaths[0].nickname });
+  }
+  state.lastAction = { type: 'morning', text: phrase };
+  events.push({ type: 'phase_change', data: { phase: 'morning', phrase } });
+}
+
+function advanceToDay(state: AulState, events: GameEvent[]) {
+  state.phase = 'day';
+  state.phaseEndsAt = Date.now() + state.settings.daySeconds * 1000;
+  const phrase = setPhrase(state, 'day_start');
+  state.lastAction = { type: 'day', text: phrase };
+  events.push({ type: 'phase_change', data: { phase: 'day', phrase } });
+}
+
+function advanceToVoting(state: AulState, events: GameEvent[]) {
+  state.phase = 'voting';
+  state.phaseEndsAt = Date.now() + state.settings.votingSeconds * 1000;
+  state.votes = {};
+  const phrase = setPhrase(state, 'voting_start');
+  state.lastAction = { type: 'voting', text: phrase };
+  events.push({ type: 'phase_change', data: { phase: 'voting', phrase } });
+}
+
+function resolveVoting(state: AulState, events: GameEvent[]) {
+  const counts: Record<number, number> = {};
+  for (const [, t] of Object.entries(state.votes)) {
+    if (t !== null) counts[t] = (counts[t] || 0) + 1;
+  }
+  const maxVotes = Math.max(0, ...Object.values(counts));
+  const withMax = Object.entries(counts).filter(([, c]) => c === maxVotes);
+
+  let eliminated: number | null = null;
+  let tie = false;
+
+  if (withMax.length === 1 && maxVotes > 0) {
+    eliminated = Number(withMax[0][0]);
+    const victim = playerById(state, eliminated);
+    if (victim) {
+      const role = state.assignments[eliminated];
+      const d: Death = {
+        userId: eliminated, nickname: victim.nickname,
+        cause: 'vote', dayNumber: state.dayNumber,
+        role,
+      };
+      state.deaths.push(d);
+      events.push({
+        type: 'vote_eliminated',
+        data: {
+          userId: eliminated, nickname: victim.nickname,
+          role, roleName: ROLES[role].name,
+          isMafia: ROLES[role].team === 'mafia',
+        },
+      });
+    }
+  } else {
+    tie = true;
+    events.push({ type: 'vote_tie', data: { counts } });
+  }
+  state.lastVote = { eliminated, votesByTarget: counts, tie };
+}
+
+function advanceToVoteResult(state: AulState, events: GameEvent[]) {
+  state.phase = 'vote_result';
+  state.phaseEndsAt = Date.now() + state.settings.voteResultSeconds * 1000;
+  const v = state.lastVote;
+  let phrase: string;
+  if (!v || v.eliminated === null) {
+    phrase = setPhrase(state, 'vote_tie');
+  } else {
+    const victim = playerById(state, v.eliminated);
+    const isMafia = ROLES[state.assignments[v.eliminated]].team === 'mafia';
+    phrase = setPhrase(state, isMafia ? 'vote_eliminated_mafia' : 'vote_eliminated_town', {
+      name: victim?.nickname || '?',
+    });
+  }
+  state.lastAction = { type: 'vote_result', text: phrase };
+  events.push({ type: 'phase_change', data: { phase: 'vote_result', phrase } });
+}
+
+function checkAndFinish(state: AulState, events: GameEvent[]): boolean {
+  const winner = checkWinCondition(state);
+  if (winner) {
+    state.winner = winner;
+    state.finished = true;
+    state.phase = 'finished';
+    state.phaseEndsAt = Date.now();
+    const phrase = setPhrase(state, winner === 'town' ? 'game_over_town' : 'game_over_mafia');
+    state.lastAction = { type: 'game_over', text: phrase };
+    events.push({
+      type: 'game_over',
+      data: {
+        winner, phrase,
+        roles: Object.entries(state.assignments).map(([uid, role]) => ({
+          userId: Number(uid), role,
+          roleName: ROLES[role].name,
+          isMafia: ROLES[role].team === 'mafia',
+        })),
+      },
+    });
+    return true;
+  }
+  return false;
+}
+
+const game: GameModule = {
+  id: 'mountain_aul',
+  name: 'Тайна горного аула',
+  version: '1.0.0',
+  minPlayers: 3,
+  maxPlayers: 15,
+
+  settingsSchema: {
+    revealSeconds: { type: 'number', default: 15, label: 'Показ ролей (сек)' },
+    nightSeconds: { type: 'number', default: 45, label: 'Ночь (сек)' },
+    morningSeconds: { type: 'number', default: 15, label: 'Утро (сек)' },
+    daySeconds: { type: 'number', default: 120, label: 'День (сек)' },
+    votingSeconds: { type: 'number', default: 30, label: 'Голосование (сек)' },
+    voteResultSeconds: { type: 'number', default: 15, label: 'Итог голосования (сек)' },
+    mafiaCount: { type: 'number', default: 1, label: 'Чужаков' },
+    doctorCount: { type: 'number', default: 1, label: 'Лекарей' },
+    commissarCount: { type: 'number', default: 1, label: 'Следопытов' },
+    mistressCount: { type: 'number', default: 1, label: 'Заговорщиков' },
+    voiceEnabled: { type: 'boolean', default: true, label: 'Озвучка на ТВ' },
+  },
+
+  createState(players: PlayerInfo[], options: Record<string, any>): AulState {
+    const settings = mergeSettings(options);
+    const slots: PlayerSlot[] = players.map(p => ({ userId: p.userId, nickname: p.nickname }));
+    const assignments = assignRoles(slots, settings);
+    const state: AulState = {
+      players: slots,
+      assignments,
+      phase: 'reveal',
+      phaseEndsAt: Date.now() + settings.revealSeconds * 1000,
+      dayNumber: 0,
+      settings,
+      deaths: [],
+      nightActions: {
+        mafia: emptyActions(slots, 'mafia', assignments),
+        doctor: emptyActions(slots, 'doctor', assignments),
+        commissar: emptyActions(slots, 'commissar', assignments),
+        mistress: emptyActions(slots, 'mistress', assignments),
+      },
+      checkResults: {},
+      votes: {},
+      lastNight: null,
+      lastVote: null,
+      winner: null,
+      finished: false,
+      usedPhrases: {},
+      currentPhrase: '',
+      lastAction: null,
+    };
+    const phrase = setPhrase(state, 'reveal_start');
+    state.lastAction = { type: 'reveal', text: phrase };
+    return state;
+  },
+
+  onAction(state: AulState, playerId: number, action: string, data: any): { state: AulState; events: GameEvent[] } {
+    const events: GameEvent[] = [];
+    if (state.finished) throw new Error('Игра уже завершена');
+    if (!isAlive(state, playerId)) throw new Error('Вы мертвы и не можете действовать');
+
+    if (state.phase === 'night') {
+      if (action === 'night_action') {
+        const role = state.assignments[playerId];
+        if (!ROLES[role].nightAction) throw new Error('У вас нет ночного действия');
+        const targetId = Number(data?.targetId);
+        if (!targetId || !isAlive(state, targetId)) throw new Error('Некорректная цель');
+        if (targetId === playerId && role !== 'doctor') throw new Error('Нельзя выбрать себя');
+
+        if (role === 'mafia') state.nightActions.mafia[playerId] = targetId;
+        else if (role === 'doctor') state.nightActions.doctor[playerId] = targetId;
+        else if (role === 'commissar') state.nightActions.commissar[playerId] = targetId;
+        else if (role === 'mistress') state.nightActions.mistress[playerId] = targetId;
+
+        events.push({ type: 'night_action_submitted', data: { userId: playerId } });
+        return { state, events };
+      }
+      throw new Error('Недопустимое действие ночью');
+    }
+
+    if (state.phase === 'voting') {
+      if (action === 'vote') {
+        const targetId = data?.targetId;
+        if (targetId === null || targetId === undefined || targetId === 0 || targetId === '') {
+          state.votes[playerId] = null;
+        } else {
+          const tid = Number(targetId);
+          if (!tid || !isAlive(state, tid)) throw new Error('Некорректная цель');
+          if (tid === playerId) throw new Error('Нельзя голосовать за себя');
+          state.votes[playerId] = tid;
+        }
+        const alive = aliveIds(state);
+        const allVoted = alive.every(uid => uid in state.votes);
+        if (allVoted) {
+          resolveVoting(state, events);
+          advanceToVoteResult(state, events);
+        }
+        return { state, events };
+      }
+      throw new Error('Недопустимое действие во время голосования');
+    }
+
+    throw new Error('Сейчас нельзя действовать');
+  },
+
+  onTick(state: AulState, now: number): { state: AulState; events: GameEvent[] } {
+    if (state.finished) return { state, events: [] };
+    if (now < state.phaseEndsAt) return { state, events: [] };
+
+    const events: GameEvent[] = [];
+    switch (state.phase) {
+      case 'reveal':
+        advanceToNight(state, events);
+        break;
+      case 'night':
+        resolveNight(state, events);
+        advanceToMorning(state, events);
+        break;
+      case 'morning':
+        if (checkAndFinish(state, events)) break;
+        advanceToDay(state, events);
+        break;
+      case 'day':
+        advanceToVoting(state, events);
+        break;
+      case 'voting':
+        resolveVoting(state, events);
+        advanceToVoteResult(state, events);
+        break;
+      case 'vote_result':
+        if (checkAndFinish(state, events)) break;
+        advanceToNight(state, events);
+        break;
+    }
+    return { state, events };
+  },
+
+  getPublicView(state: AulState) {
+    const alive = aliveIds(state).map(uid => {
+      const p = playerById(state, uid)!;
+      const votes = state.phase === 'vote_result'
+        ? (state.lastVote?.votesByTarget[uid] || 0)
+        : 0;
+      return { userId: uid, nickname: p.nickname, votes };
+    });
+    const votedCount = state.phase === 'voting' ? Object.keys(state.votes).length : 0;
+    return {
+      phase: state.phase,
+      phaseEndsAt: state.phaseEndsAt,
+      dayNumber: state.dayNumber,
+      alive,
+      aliveCount: alive.length,
+      votedCount,
+      dead: state.deaths.map(d => ({
+        userId: d.userId, nickname: d.nickname, cause: d.cause, dayNumber: d.dayNumber,
+      })),
+      winner: state.winner,
+      phrase: state.currentPhrase,
+      lastAction: state.lastAction,
+      lastVote: state.phase === 'vote_result' ? state.lastVote : null,
+      settings: {
+        voiceEnabled: state.settings.voiceEnabled,
+        rolesPreview: computeRolesPreview(state.players.length, state.settings),
+        timers: {
+          revealSeconds: state.settings.revealSeconds,
+          nightSeconds: state.settings.nightSeconds,
+          morningSeconds: state.settings.morningSeconds,
+          daySeconds: state.settings.daySeconds,
+          votingSeconds: state.settings.votingSeconds,
+          voteResultSeconds: state.settings.voteResultSeconds,
+        },
+      },
+    };
+  },
+
+  getPrivateView(state: AulState, playerId: number) {
+    const p = playerById(state, playerId);
+    if (!p) return null;
+    const role = state.assignments[playerId];
+    const roleDef = ROLES[role];
+    const alive = isAlive(state, playerId);
+    const aliveList = aliveIds(state).map(uid => {
+      const pl = playerById(state, uid)!;
+      return { userId: uid, nickname: pl.nickname };
+    });
+
+    let myNightAction: { targetId: number | null; submitted: boolean } | null = null;
+    if (state.phase === 'night' && roleDef.nightAction) {
+      const acts = state.nightActions[role as keyof typeof state.nightActions];
+      const t = acts?.[playerId] ?? null;
+      myNightAction = { targetId: t, submitted: t !== null };
+    }
+
+    let myVote: number | null | undefined;
+    if (state.phase === 'voting') {
+      myVote = state.votes[playerId] === undefined ? null : state.votes[playerId];
+    }
+
+    return {
+      phase: state.phase,
+      phaseEndsAt: state.phaseEndsAt,
+      dayNumber: state.dayNumber,
+      isAlive: alive,
+      myRole: role,
+      myRoleName: roleDef.name,
+      myRoleDescription: roleDef.description,
+      myRoleEmoji: roleDef.emoji,
+      myTeam: roleDef.team,
+      nightAction: myNightAction,
+      checkResults: state.checkResults[playerId] || [],
+      myVote,
+      alivePlayers: aliveList,
+      deadPlayers: state.deaths.map(d => ({
+        userId: d.userId, nickname: d.nickname, cause: d.cause,
+      })),
+      winner: state.winner,
+      allRoles: state.finished ? Object.entries(state.assignments).map(([uid, r]) => ({
+        userId: Number(uid), role: r,
+        roleName: ROLES[r].name,
+        isMafia: ROLES[r].team === 'mafia',
+      })) : undefined,
+      allPlayers: state.players.map(pp => ({ userId: pp.userId, nickname: pp.nickname })),
+    };
+  },
+
+  isFinished(state: AulState) { return state.finished; },
+
+  getResults(state: AulState): MatchResult[] {
+    const winner = state.winner;
+    const n = state.players.length;
+    return state.players.map(p => {
+      const role = state.assignments[p.userId];
+      const isWin = (winner === 'town' && ROLES[role].team === 'town')
+        || (winner === 'mafia' && ROLES[role].team === 'mafia');
+      return {
+        userId: p.userId,
+        place: isWin ? 1 : n,
+        score: isWin ? 10 : 0,
+        stats: { role, isMafia: ROLES[role].team === 'mafia' },
+      };
+    });
+  },
+};
+
+export default game;

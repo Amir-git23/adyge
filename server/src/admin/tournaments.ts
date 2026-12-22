@@ -1,0 +1,85 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { requireAdmin } from '../auth/middleware.ts';
+import {
+  createTournament, updateTournament, addParticipant, removeParticipant,
+  startTournament, advanceTournament, cancelTournament, getTournamentDetails, listTournaments,
+} from '../tournaments/manager.ts';
+import { broadcastTournamentUpdate } from '../tournaments/manager.ts';
+import { db, now } from '../db/db.ts';
+import { AppError } from '../utils/errors.ts';
+
+export const adminTournamentsRouter = Router();
+adminTournamentsRouter.use(requireAdmin);
+
+adminTournamentsRouter.get('/', (_req, res) => {
+  res.json({ tournaments: listTournaments() });
+});
+
+adminTournamentsRouter.post('/', (req, res, next) => {
+  try {
+    const b = z.object({
+      name: z.string().min(1).max(120),
+      gameModuleId: z.string(),
+      roundsPlanned: z.number().int().min(1).max(20).default(3),
+      settings: z.any().optional(),
+    }).parse(req.body);
+    const r = createTournament({ ...b, createdBy: req.adminUser!.userId });
+    res.json({ ok: true, id: r.id });
+  } catch (e) { next(e); }
+});
+
+adminTournamentsRouter.get('/:id', (req, res, next) => {
+  try {
+    const d = getTournamentDetails(Number(req.params.id));
+    if (!d) throw new AppError('NOT_FOUND', 'Турнир не найден', 404);
+    res.json({ tournament: d });
+  } catch (e) { next(e); }
+});
+
+adminTournamentsRouter.patch('/:id', (req, res, next) => {
+  try {
+    const b = z.object({
+      name: z.string().optional(), roundsPlanned: z.number().int().optional(), settings: z.any().optional(),
+    }).parse(req.body);
+    updateTournament(Number(req.params.id), b);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+adminTournamentsRouter.post('/:id/participants', (req, res, next) => {
+  try {
+    const b = z.object({ userId: z.number().int() }).parse(req.body);
+    addParticipant(Number(req.params.id), b.userId);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+adminTournamentsRouter.delete('/:id/participants/:userId', (req, res, next) => {
+  try {
+    removeParticipant(Number(req.params.id), Number(req.params.userId));
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+adminTournamentsRouter.post('/:id/start', (req, res, next) => {
+  try {
+    startTournament(Number(req.params.id));
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+adminTournamentsRouter.post('/:id/advance', (req, res, next) => {
+  try {
+    advanceTournament(Number(req.params.id));
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
+adminTournamentsRouter.post('/:id/cancel', (req, res, next) => {
+  try {
+    const b = z.object({ reason: z.string().min(1).default('cancelled') }).parse(req.body);
+    cancelTournament(Number(req.params.id), b.reason);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});

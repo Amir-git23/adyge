@@ -1,0 +1,136 @@
+import express from 'express';
+import http from 'node:http';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import path from 'node:path';
+import fs from 'node:fs';
+import { config } from './config.ts';
+import { db, ensureDefaultSettings, ensureRolesAndAdmin } from './db/db.ts';
+import { authRouter } from './auth/routes.ts';
+import { roomsRouter } from './rooms/routes.ts';
+import { adminRouter } from './admin/routes.ts';
+import { meRouter } from './me/routes.ts';
+import { leaderboardRouter } from './leaderboard/routes.ts';
+import { inventoryRouter } from './inventory/routes.ts';
+import { shopRouter } from './shop/routes.ts';
+import { casesRouter } from './cases/routes.ts';
+import { promoRouter } from './promo/routes.ts';
+import { bazaarRouter } from './bazaar/routes.ts';
+import { tournamentsRouter } from './tournaments/routes.ts';
+import { collectiveCasesRouter } from './collective-cases/routes.ts';
+import { setupWS } from './ws/index.ts';
+import { loadGameModules } from './games/loader.ts';
+import { ensureDefaultRules } from './economy/rules.ts';
+import { AppError } from './utils/errors.ts';
+import { isAllowedOrigin, getLanIps } from './net.ts';
+import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActiveMatches, } from './rooms/manager.ts';
+import { buildLiveBoard } from './tv/live-board.ts';
+
+async function main() {
+  ensureDefaultSettings();
+  ensureDefaultRules();
+  await ensureRolesAndAdmin();
+  await loadGameModules();
+
+  // Убедиться, что папка uploads существует
+  fs.mkdirSync(config.uploadsDir, { recursive: true });
+
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+  app.use(cors({
+    origin: (origin, cb) => cb(null, isAllowedOrigin(origin)),
+    credentials: true,
+  }));
+
+  app.get('/api/health', (_req, res) => res.json({ ok: true, ts: Date.now() }));
+  app.get('/api/network', (_req, res) => res.json({ ips: getLanIps(), port: config.port }));
+
+  // Локальные загруженные файлы (картинки для тем/аватаров)
+  app.use('/assets/uploads', express.static(config.uploadsDir, {
+    maxAge: '7d',
+    fallthrough: true,
+  }));
+
+  app.use('/api/auth', authRouter);
+  app.use('/api/rooms', roomsRouter);
+  app.use('/api/admin', adminRouter);
+  app.use('/api/me', meRouter);
+  app.use('/api/leaderboard', leaderboardRouter);
+  app.use('/api/inventory', inventoryRouter);
+  app.use('/api/shop', shopRouter);
+  app.use('/api/cases', casesRouter);
+  app.use('/api/promo', promoRouter);
+  app.use('/api/bazaar', bazaarRouter);
+  app.use('/api/tournaments', tournamentsRouter);
+  app.use('/api/collective-cases', collectiveCasesRouter);
+
+  app.get('/api/tv/active', (_req, res) => {
+    const room = getActiveRoom();
+    if (!room) return res.json({ room: null, gamePublic: null });
+    const roomState = getRoomPublicState(room.id);
+    const match = activeMatches.get(room.id);
+    let gamePublic: any = null;
+    if (match) {
+      const mod = gameModules.get(match.moduleId);
+      if (mod) gamePublic = mod.getPublicView(match.state);
+    }
+    res.json({ room: roomState, gamePublic });
+  });
+
+  app.get('/api/tv/live-board', (_req, res) => res.json(buildLiveBoard()));
+
+  const clientsDir = path.resolve(process.cwd(), '../clients');
+  for (const [prefix, dir] of [
+    ['/tv', path.join(clientsDir, 'tv', 'dist')],
+    ['/play', path.join(clientsDir, 'play', 'dist')],
+    ['/admin', path.join(clientsDir, 'admin', 'dist')],
+  ] as const) {
+    if (fs.existsSync(dir)) {
+      app.use(prefix, express.static(dir));
+      app.get(`${prefix}/*`, (_req, res) => res.sendFile(path.join(dir, 'index.html')));
+    }
+  }
+
+  app.use((err: any, _req: any, res: any, _next: any) => {
+    if (err instanceof AppError) {
+      return res.status(err.status).json({
+        error: { code: err.code, message: err.message, details: err.details || {} },
+      });
+    }
+    if (err?.name === 'ZodError') {
+      return res.status(422).json({
+        error: { code: 'VALIDATION', message: 'Некорректные данные', details: err.issues },
+      });
+    }
+    if (err?.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({
+        error: { code: 'VALIDATION', message: 'Файл больше 5 МБ' },
+      });
+    }
+    console.error('[error]', err);
+    res.status(500).json({ error: { code: 'INTERNAL', message: 'Внутренняя ошибка сервера' } });
+  });
+
+  const server = http.createServer(app);
+  const io = setupWS(server);
+  (globalThis as any).__io = io;
+
+  server.listen(config.port, config.host, () => {
+    console.log(`\n▶ Adyge server: http://localhost:${config.port}`);
+    console.log(`  DB: ${config.dbPath}`);
+    console.log(`  Games dir: ${config.gamesDir}`);
+    console.log(`  Uploads dir: ${config.uploadsDir}`);
+    console.log(`  LAN IPs: ${getLanIps().join(', ') || '—'}\n`);
+  });
+    setInterval(() => {
+    try { tickActiveMatches(); } catch (e) { console.error('[tick]', e); }
+  }, 1000);
+
+  process.on('SIGINT', () => {
+    console.log('\n[server] Остановка...');
+    server.close(() => { db.close(); process.exit(0); });
+  });
+}
+
+main().catch(e => { console.error(e); process.exit(1); });

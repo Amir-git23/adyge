@@ -1,0 +1,216 @@
+import { useId, type CSSProperties } from 'react';
+
+export function Sparkline({ data, color = '#22d3ee', width = 120, height = 40, fill = true }: {
+  data: number[]; color?: string; width?: number; height?: number; fill?: boolean;
+}) {
+  const id = useId();
+  const arr = data.length ? data : [0, 0];
+  const min = Math.min(...arr);
+  const max = Math.max(...arr);
+  const span = max - min || 1;
+  const step = width / Math.max(1, arr.length - 1);
+  const pts = arr.map((v, i) => {
+    const x = i * step;
+    const y = height - 4 - ((v - min) / span) * (height - 8);
+    return `${x},${y}`;
+  }).join(' ');
+  const area = `0,${height} ${pts} ${width},${height}`;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height }}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.45" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {fill && <polygon points={area} fill={`url(#${id})`} />}
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function CircularGauge({ value, max = 100, size = 110, stroke = 10, color = '#22d3ee', track = '#1f2544', label, sublabel, gradientTo }: {
+  value: number; max?: number; size?: number; stroke?: number; color?: string; track?: string;
+  label?: string; sublabel?: string; gradientTo?: string;
+}) {
+  const id = useId();
+  const pct = Math.max(0, Math.min(1, max > 0 ? value / max : 0));
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const dash = c * pct;
+  return (
+    <div style={{ position: 'relative', width: size, height: size, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+        <defs>
+          <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={color} />
+            <stop offset="100%" stopColor={gradientTo || color} />
+          </linearGradient>
+        </defs>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none"
+          stroke={`url(#${id})`} strokeWidth={stroke} strokeLinecap="round"
+          strokeDasharray={`${dash} ${c - dash}`}
+          style={{ filter: `drop-shadow(0 0 6px ${color})` }}
+        />
+      </svg>
+      <div style={{ position: 'absolute', textAlign: 'center' }}>
+        {label && <div style={{ fontSize: size > 90 ? 20 : 16, fontWeight: 800, color: '#fff' }}>{label}</div>}
+        {sublabel && <div style={{ fontSize: 10, opacity: 0.65, marginTop: 2 }}>{sublabel}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function MultiRing({ rings, size = 110 }: {
+  rings: Array<{ value: number; max: number; color: string; track?: string }>;
+  size?: number;
+}) {
+  const stroke = 8;
+  const gap = 4;
+  return (
+    <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+      {rings.map((rg, i) => {
+        const r = (size - stroke) / 2 - i * (stroke + gap);
+        const c = 2 * Math.PI * r;
+        const pct = Math.max(0, Math.min(1, rg.max > 0 ? rg.value / rg.max : 0));
+        const dash = c * pct;
+        return (
+          <g key={i}>
+            <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={rg.track || '#1f2544'} strokeWidth={stroke} />
+            <circle cx={size / 2} cy={size / 2} r={r} fill="none"
+              stroke={rg.color} strokeWidth={stroke} strokeLinecap="round"
+              strokeDasharray={`${dash} ${c - dash}`}
+              style={{ filter: `drop-shadow(0 0 4px ${rg.color})` }}
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+export function MiniBarChart({ data, labels, color = '#22d3ee', height = 130, highlightIndex }: {
+  data: number[]; labels?: string[]; color?: string; height?: number; highlightIndex?: number;
+}) {
+  const id = useId();
+  const arr = data.length ? data : [0, 0, 0, 0, 0, 0, 0];
+  const max = Math.max(1, ...arr);
+  const maxIdx = highlightIndex ?? arr.indexOf(Math.max(...arr));
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, height, padding: '0 4px' }}>
+        {arr.map((v, i) => {
+          const pct = Math.max(6, (v / max) * 100);
+          const isMax = i === maxIdx;
+          return (
+            <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
+              {isMax && v > 0 && (
+                <div style={{ fontSize: 10, fontWeight: 700, color, marginBottom: 4, padding: '2px 6px', borderRadius: 6, background: 'rgba(34,211,238,0.15)' }}>
+                  {v}
+                </div>
+              )}
+              <svg viewBox="0 0 12 100" preserveAspectRatio="none" style={{ width: '100%', height: `${pct}%` }}>
+                <defs>
+                  <linearGradient id={`${id}-${i}`} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={isMax ? color : '#3b82f6'} />
+                    <stop offset="100%" stopColor={isMax ? '#8b5cf6' : '#1e3a8a'} stopOpacity="0.35" />
+                  </linearGradient>
+                </defs>
+                <rect x="2" y="0" width="8" height="100" rx="4" fill={`url(#${id}-${i})`}
+                  style={isMax ? { filter: `drop-shadow(0 0 8px ${color})` } : undefined} />
+              </svg>
+            </div>
+          );
+        })}
+      </div>
+      {labels && (
+        <div style={{ display: 'flex', gap: 10, marginTop: 8, padding: '0 4px' }}>
+          {labels.map((l, i) => (
+            <div key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, opacity: i === maxIdx ? 0.95 : 0.45, color: i === maxIdx ? color : undefined }}>
+              {l}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AreaChart({ data, color = '#ec4899', height = 150 }: { data: number[]; color?: string; height?: number }) {
+  const id = useId();
+  const arr = data.length >= 2 ? data : [0, 0];
+  const w = 300;
+  const h = 100;
+  const min = Math.min(...arr);
+  const max = Math.max(...arr);
+  const span = max - min || 1;
+  const step = w / (arr.length - 1);
+  const pts = arr.map((v, i) => `${i * step},${h - 8 - ((v - min) / span) * (h - 16)}`).join(' ');
+  const area = `0,${h} ${pts} ${w},${h}`;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height }}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.5" />
+          <stop offset="100%" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      {[0.25, 0.5, 0.75].map(k => (
+        <line key={k} x1="0" y1={h * k} x2={w} y2={h * k} stroke="#1f2544" strokeWidth="1" strokeDasharray="4 4" />
+      ))}
+      <polygon points={area} fill={`url(#${id})`} />
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function DotMeter({ percent, color = '#22d3ee', count = 10 }: { percent: number; color?: string; count?: number }) {
+  const filled = Math.round((Math.max(0, Math.min(100, percent)) / 100) * count);
+  return (
+    <div style={{ display: 'flex', gap: 5 }}>
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} style={{
+          width: 12, height: 12, borderRadius: '50%',
+          background: i < filled ? color : 'transparent',
+          border: `2px solid ${i < filled ? color : '#2a3358'}`,
+          boxShadow: i < filled ? `0 0 8px ${color}` : 'none',
+        }} />
+      ))}
+    </div>
+  );
+}
+
+export function WaveChart({ data, color = '#22d3ee', height = 70 }: { data: number[]; color?: string; height?: number }) {
+  const id = useId();
+  const arr = data.length >= 2 ? data : [1, 2, 1, 3, 2];
+  const w = 300, h = 60;
+  const max = Math.max(...arr), min = Math.min(...arr);
+  const span = max - min || 1;
+  const pts = arr.map((v, i) => {
+    const x = (i / (arr.length - 1)) * w;
+    const y = h - 10 - ((v - min) / span) * (h - 20);
+    return `${x},${y}`;
+  }).join(' ');
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height }}>
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity="0.6" />
+          <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`0,${h} ${pts} ${w},${h}`} fill={`url(#${id})`} />
+      <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+        style={{ filter: `drop-shadow(0 0 6px ${color})` }} />
+    </svg>
+  );
+}
+
+export const cardStyle: CSSProperties = {
+  background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
+  border: '1px solid #1f2544',
+  borderRadius: 18,
+  padding: 20,
+  boxShadow: '0 12px 32px rgba(0,0,0,0.35)',
+};

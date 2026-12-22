@@ -1,0 +1,764 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+
+interface PhaseMeta {
+  emoji: string;
+  name: string;
+  color: string;
+  bg: string;
+  instruction: string;
+}
+
+const PHASE_META: Record<string, PhaseMeta> = {
+  reveal: {
+    emoji: '🎭', name: 'Раздача ролей', color: '#a855f7',
+    bg: 'linear-gradient(160deg, #2e1065 0%, #0f0a1f 100%)',
+    instruction: 'Запомни свою роль. Никому не показывай экран.',
+  },
+  night: {
+    emoji: '🌙', name: 'Ночь', color: '#818cf8',
+    bg: 'linear-gradient(160deg, #1e1b4b 0%, #05060c 100%)',
+    instruction: 'Аул спит. Только избранные не спят этой ночью.',
+  },
+  morning: {
+    emoji: '☀️', name: 'Утро', color: '#fbbf24',
+    bg: 'linear-gradient(160deg, #78350f 0%, #0f0a1f 100%)',
+    instruction: 'Новости на ТВ. Кто-то не пережил эту ночь…',
+  },
+  day: {
+    emoji: '💬', name: 'День', color: '#22d3ee',
+    bg: 'linear-gradient(160deg, #0c4a6e 0%, #0f0a1f 100%)',
+    instruction: 'Обсуждайте. Слушайте. Наблюдайте. Кто-то из вас — чужак.',
+  },
+  voting: {
+    emoji: '🗳', name: 'Голосование', color: '#ec4899',
+    bg: 'linear-gradient(160deg, #831843 0%, #0f0a1f 100%)',
+    instruction: 'Один из вас должен покинуть аул. Выбирай.',
+  },
+  vote_result: {
+    emoji: '📊', name: 'Итог голосования', color: '#f87171',
+    bg: 'linear-gradient(160deg, #7f1d1d 0%, #0f0a1f 100%)',
+    instruction: 'Аул сделал свой выбор. Смотри на ТВ.',
+  },
+  finished: {
+    emoji: '🏆', name: 'Игра завершена', color: '#4ade80',
+    bg: 'linear-gradient(160deg, #14532d 0%, #0f0a1f 100%)',
+    instruction: 'Тайна аула раскрыта.',
+  },
+};
+
+export function MountainAulPhone({
+  room, priv, myUserId, onAction,
+}: { room: any; priv: any; myUserId: number; onAction: (a: string, d: any) => void }) {
+  const [now, setNow] = useState(Date.now());
+  const [selectedTarget, setSelectedTarget] = useState<number | null>(null);
+  const [voteTarget, setVoteTarget] = useState<number | null>(null);
+  const [showConfirmVote, setShowConfirmVote] = useState<number | null>(null);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    setSelectedTarget(null);
+    setVoteTarget(null);
+    setShowConfirmVote(null);
+  }, [priv?.phase, priv?.dayNumber]);
+
+  if (!priv) {
+    return (
+      <div style={{ padding: 40, textAlign: 'center', opacity: 0.7 }}>
+        Загрузка состояния игры…
+      </div>
+    );
+  }
+
+  const phase = priv.phase;
+  const meta = PHASE_META[phase] || PHASE_META.reveal;
+  const secondsLeft = Math.max(0, Math.ceil((priv.phaseEndsAt - now) / 1000));
+  const totalPhaseSeconds = getTotalPhaseSeconds(phase, room.settings);
+  const progressPct = totalPhaseSeconds > 0
+    ? Math.max(0, Math.min(100, (secondsLeft / totalPhaseSeconds) * 100))
+    : 0;
+  const min = Math.floor(secondsLeft / 60);
+  const sec = secondsLeft % 60;
+  const timeStr = min > 0 ? `${min}:${String(sec).padStart(2, '0')}` : `${sec}с`;
+
+  if (phase === 'finished') {
+    return <FinishedView priv={priv} />;
+  }
+
+  return (
+    <div style={{
+      minHeight: '100vh',
+      background: meta.bg,
+      color: '#f1f5f9',
+      padding: '16px 16px 24px',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 14,
+    }}>
+      {/* Шапка фазы */}
+      <div style={{
+        padding: '14px 18px',
+        borderRadius: 18,
+        background: 'rgba(0,0,0,0.45)',
+        border: `1px solid ${meta.color}66`,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 14,
+        boxShadow: `0 0 24px ${meta.color}22`,
+      }}>
+        <div style={{ fontSize: 44, filter: `drop-shadow(0 0 12px ${meta.color})` }}>{meta.emoji}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: 1, color: meta.color }}>
+            {meta.name}
+            {priv.dayNumber > 0 && phase !== 'reveal' && ` · ${priv.dayNumber}`}
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>{meta.instruction}</div>
+        </div>
+        <div style={{
+          padding: '8px 14px',
+          borderRadius: 14,
+          background: 'rgba(0,0,0,0.6)',
+          border: `1px solid ${secondsLeft <= 10 ? '#f87171' : meta.color}66`,
+          fontSize: 22, fontWeight: 900, fontVariantNumeric: 'tabular-nums',
+          color: secondsLeft <= 10 ? '#f87171' : meta.color,
+          minWidth: 76, textAlign: 'center',
+        }}>{timeStr}</div>
+      </div>
+
+      {/* Прогресс-бар фазы */}
+      <div style={{ height: 4, background: 'rgba(0,0,0,0.45)', borderRadius: 4, overflow: 'hidden' }}>
+        <div style={{
+          height: '100%',
+          width: `${progressPct}%`,
+          background: `linear-gradient(90deg, ${meta.color}, ${meta.color}88)`,
+          transition: 'width 0.5s linear',
+        }} />
+      </div>
+
+      {/* Контент по фазе */}
+      {phase === 'reveal' && <RevealView priv={priv} />}
+      {phase === 'night' && (
+        <NightView
+          priv={priv}
+          myUserId={myUserId}
+          selectedTarget={selectedTarget}
+          setSelectedTarget={setSelectedTarget}
+          onAction={onAction}
+        />
+      )}
+      {phase === 'morning' && <MorningView priv={priv} />}
+      {phase === 'day' && <DayView priv={priv} />}
+      {phase === 'voting' && (
+        <VotingView
+          priv={priv}
+          myUserId={myUserId}
+          voteTarget={voteTarget}
+          setVoteTarget={setVoteTarget}
+          showConfirmVote={showConfirmVote}
+          setShowConfirmVote={setShowConfirmVote}
+          onAction={onAction}
+        />
+      )}
+      {phase === 'vote_result' && <VoteResultView priv={priv} />}
+    </div>
+  );
+}
+
+function getTotalPhaseSeconds(phase: string, settings: any): number {
+  const s = settings || {};
+  switch (phase) {
+    case 'reveal': return parseInt(s.revealSeconds ?? '15', 10) || 15;
+    case 'night': return parseInt(s.nightSeconds ?? '45', 10) || 45;
+    case 'morning': return parseInt(s.morningSeconds ?? '15', 10) || 15;
+    case 'day': return parseInt(s.daySeconds ?? '120', 10) || 120;
+    case 'voting': return parseInt(s.votingSeconds ?? '30', 10) || 30;
+    case 'vote_result': return parseInt(s.voteResultSeconds ?? '15', 10) || 15;
+    default: return 0;
+  }
+}
+
+/* ==================== REVEAL ==================== */
+
+function RevealView({ priv }: { priv: any }) {
+  const isMafia = priv.myTeam === 'mafia';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+      <div style={{
+        padding: 28, borderRadius: 24, textAlign: 'center',
+        background: isMafia
+          ? 'linear-gradient(145deg, #450a0a, #1f2937)'
+          : 'linear-gradient(145deg, #1e3a8a, #0f172a)',
+        border: `2px solid ${isMafia ? '#ef4444' : '#60a5fa'}`,
+        boxShadow: `0 0 40px ${isMafia ? 'rgba(239,68,68,0.35)' : 'rgba(96,165,250,0.35)'}`,
+      }}>
+        <div style={{ fontSize: 96, lineHeight: 1 }}>{priv.myRoleEmoji}</div>
+        <div style={{ fontSize: 28, fontWeight: 900, marginTop: 8, letterSpacing: 1 }}>
+          {priv.myRoleName}
+        </div>
+        <div style={{
+          display: 'inline-block', marginTop: 8,
+          padding: '4px 12px', borderRadius: 10,
+          background: isMafia ? 'rgba(239,68,68,0.2)' : 'rgba(96,165,250,0.2)',
+          fontSize: 11, fontWeight: 700, letterSpacing: 1,
+          color: isMafia ? '#fca5a5' : '#93c5fd',
+          border: `1px solid ${isMafia ? '#ef444488' : '#60a5fa88'}`,
+        }}>
+          {isMafia ? '🌑 КОМАНДА ЧУЖАКОВ' : '🏔 КОМАНДА АУЛА'}
+        </div>
+        <div style={{ fontSize: 13, opacity: 0.85, marginTop: 14, lineHeight: 1.6, maxWidth: 320, margin: '14px auto 0' }}>
+          {priv.myRoleDescription}
+        </div>
+      </div>
+
+      <div style={{
+        padding: 14, borderRadius: 14,
+        background: 'rgba(0,0,0,0.45)',
+        border: '1px solid rgba(255,255,255,0.1)',
+        fontSize: 12, opacity: 0.85, lineHeight: 1.6,
+      }}>
+        <b style={{ color: '#facc15' }}>⚠ Важно:</b> этот экран — только для тебя.
+        Не показывай его другим игрокам. На ТВ роли не показываются.
+      </div>
+    </div>
+  );
+}
+
+/* ==================== NIGHT ==================== */
+
+function NightView({
+  priv, myUserId, selectedTarget, setSelectedTarget, onAction,
+}: any) {
+  if (!priv.isAlive) return <DeadView priv={priv} phase="night" />;
+
+  const canAct = ['mafia', 'doctor', 'commissar', 'mistress'].includes(priv.myRole);
+
+  if (!canAct) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+        <div style={{
+          padding: 36, borderRadius: 20, textAlign: 'center',
+          background: 'rgba(0,0,0,0.45)',
+          border: '1px solid rgba(255,255,255,0.1)',
+        }}>
+          <div style={{ fontSize: 72 }}>😴</div>
+          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Ты спишь</div>
+          <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
+            Ты — {priv.myRoleName}. Ночью ты не действуешь.<br />
+            Жди утра — на ТВ объявят новости.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const submitted = priv.nightAction?.submitted;
+  const myTargetId = priv.nightAction?.targetId;
+  const targetPlayer = priv.alivePlayers.find((p: any) => p.userId === myTargetId);
+
+  const roleConfig: Record<string, { title: string; hint: string; color: string; verb: string }> = {
+    mafia: {
+      title: '🌑 Выбери жертву',
+      hint: 'Этой ночью чужак убьёт выбранного горца. Если лекарь успеет — жертва выживет.',
+      color: '#ef4444', verb: 'убить',
+    },
+    doctor: {
+      title: '💊 Кого лечить?',
+      hint: 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить можно.',
+      color: '#4ade80', verb: 'лечить',
+    },
+    commissar: {
+      title: '🔍 Кого проверить?',
+      hint: 'Ты узнаешь, чужак ли этот игрок. Результат придёт ночью.',
+      color: '#60a5fa', verb: 'проверить',
+    },
+    mistress: {
+      title: '🎭 Кого заблокировать?',
+      hint: 'Его ночное действие не сработает. Если это чужак — жертва выживет.',
+      color: '#ec4899', verb: 'заблокировать',
+    },
+  };
+  const cfg = roleConfig[priv.myRole] || roleConfig.mafia;
+
+  if (submitted && targetPlayer) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+        <div style={{
+          padding: 28, borderRadius: 20, textAlign: 'center',
+          background: `linear-gradient(145deg, ${cfg.color}22, rgba(0,0,0,0.5))`,
+          border: `2px solid ${cfg.color}88`,
+          boxShadow: `0 0 32px ${cfg.color}33`,
+        }}>
+          <div style={{ fontSize: 56 }}>✓</div>
+          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: cfg.color }}>
+            Выбор сделан
+          </div>
+          <div style={{ fontSize: 15, opacity: 0.85, marginTop: 8 }}>
+            Ты выбрал: <b>{targetPlayer.nickname}</b>
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.65, marginTop: 12 }}>
+            Жди утра…
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+      <div style={{
+        padding: 16, borderRadius: 14, textAlign: 'center',
+        background: `linear-gradient(145deg, ${cfg.color}22, rgba(0,0,0,0.5))`,
+        border: `1px solid ${cfg.color}88`,
+      }}>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>{cfg.title}</div>
+        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6, lineHeight: 1.5 }}>{cfg.hint}</div>
+      </div>
+
+      <div style={{ fontSize: 12, opacity: 0.65, letterSpacing: 1, textTransform: 'uppercase', marginTop: 4 }}>
+        Выбери игрока
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {priv.alivePlayers
+          .filter((p: any) => p.userId !== myUserId || priv.myRole === 'doctor')
+          .map((p: any) => {
+            const isSel = selectedTarget === p.userId;
+            const isMe = p.userId === myUserId;
+            return (
+              <button
+                key={p.userId}
+                onClick={() => setSelectedTarget(p.userId)}
+                style={{
+                  padding: '14px 18px',
+                  borderRadius: 14,
+                  textAlign: 'left',
+                  background: isSel ? `${cfg.color}33` : 'rgba(0,0,0,0.4)',
+                  border: isSel ? `2px solid ${cfg.color}` : '1px solid rgba(255,255,255,0.1)',
+                  color: '#f1f5f9',
+                  fontSize: 15, fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  transition: 'all 0.15s',
+                  boxShadow: isSel ? `0 0 20px ${cfg.color}44` : 'none',
+                }}
+              >
+                <span>{p.nickname}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {isMe && (
+                    <span style={{
+                      fontSize: 10, padding: '2px 8px', borderRadius: 6,
+                      background: 'rgba(255,255,255,0.1)',
+                    }}>ты</span>
+                  )}
+                  {isSel && <span style={{ fontSize: 20, color: cfg.color }}>●</span>}
+                </div>
+              </button>
+            );
+          })}
+      </div>
+
+      <div style={{ position: 'sticky', bottom: 14, marginTop: 'auto', paddingTop: 8 }}>
+        <button
+          disabled={!selectedTarget}
+          onClick={() => { if (selectedTarget) onAction('night_action', { targetId: selectedTarget }); }}
+          style={{
+            width: '100%',
+            padding: 18, fontSize: 17, fontWeight: 800,
+            background: selectedTarget
+              ? `linear-gradient(90deg, ${cfg.color}, ${cfg.color}cc)`
+              : 'rgba(255,255,255,0.1)',
+            color: '#fff',
+            border: 'none', borderRadius: 16,
+            cursor: selectedTarget ? 'pointer' : 'not-allowed',
+            boxShadow: selectedTarget ? `0 6px 24px ${cfg.color}66` : 'none',
+            opacity: selectedTarget ? 1 : 0.4,
+          }}
+        >
+          {selectedTarget
+            ? `Подтвердить: ${cfg.verb}`
+            : 'Сначала выбери игрока'}
+        </button>
+      </div>
+
+      {priv.myRole === 'commissar' && priv.checkResults?.length > 0 && (
+        <div style={{ padding: 14, background: 'rgba(0,0,0,0.4)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)' }}>
+          <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 6, letterSpacing: 1, textTransform: 'uppercase' }}>
+            Твои проверки
+          </div>
+          {priv.checkResults.map((c: any, i: number) => {
+            const target = priv.alivePlayers.find((p: any) => p.userId === c.targetId)
+              || priv.deadPlayers.find((p: any) => p.userId === c.targetId);
+            return (
+              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 13 }}>
+                <span>{target?.nickname || `#${c.targetId}`}</span>
+                <span style={{ color: c.isMafia ? '#f87171' : '#4ade80', fontWeight: 700 }}>
+                  {c.isMafia ? '🌑 Чужак' : '🏔 Свой'}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ==================== MORNING ==================== */
+
+function MorningView({ priv }: { priv: any }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+      <div style={{
+        padding: 36, borderRadius: 20, textAlign: 'center',
+        background: 'rgba(0,0,0,0.45)',
+        border: '1px solid rgba(255,255,255,0.1)',
+      }}>
+        <div style={{ fontSize: 72 }}>☀️</div>
+        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Наступило утро</div>
+        <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
+          Посмотри на ТВ — там объявят, кто не пережил ночь.
+        </div>
+      </div>
+      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
+        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== DAY ==================== */
+
+function DayView({ priv }: { priv: any }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+      <div style={{
+        padding: 36, borderRadius: 20, textAlign: 'center',
+        background: 'rgba(0,0,0,0.45)',
+        border: '1px solid rgba(255,255,255,0.1)',
+      }}>
+        <div style={{ fontSize: 72 }}>💬</div>
+        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>День · обсуждение</div>
+        <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
+          Слушай аргументы, задавай вопросы, ищи чужаков.
+        </div>
+      </div>
+
+      <div style={{
+        padding: 14, borderRadius: 14,
+        background: 'rgba(0,0,0,0.4)',
+        border: '1px solid rgba(255,255,255,0.1)',
+      }}>
+        <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>
+          В ауле сейчас
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {priv.alivePlayers.map((p: any) => (
+            <span key={p.userId} style={{
+              padding: '4px 10px', borderRadius: 8,
+              background: 'rgba(74,222,128,0.15)',
+              border: '1px solid rgba(74,222,128,0.3)',
+              fontSize: 12, fontWeight: 600,
+            }}>{p.nickname}</span>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
+        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+        {!priv.isAlive && ' · ты мёртв'}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== VOTING ==================== */
+
+function VotingView({
+  priv, myUserId, voteTarget, setVoteTarget, showConfirmVote, setShowConfirmVote, onAction,
+}: any) {
+  if (!priv.isAlive) return <DeadView priv={priv} phase="voting" />;
+
+  const hasVoted = priv.myVote !== null && priv.myVote !== undefined;
+
+  if (hasVoted) {
+    const votedFor = priv.myVote
+      ? priv.alivePlayers.find((p: any) => p.userId === priv.myVote)
+      : null;
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+        <div style={{
+          padding: 28, borderRadius: 20, textAlign: 'center',
+          background: 'linear-gradient(145deg, #be185d22, rgba(0,0,0,0.5))',
+          border: '2px solid #ec489988',
+          boxShadow: '0 0 32px rgba(236,72,153,0.3)',
+        }}>
+          <div style={{ fontSize: 56 }}>✓</div>
+          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#ec4899' }}>
+            Голос учтён
+          </div>
+          <div style={{ fontSize: 15, opacity: 0.85, marginTop: 8 }}>
+            {votedFor ? `Ты проголосовал за: ${votedFor.nickname}` : 'Ты воздержался'}
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.65, marginTop: 12 }}>
+            Жди, пока проголосуют остальные…
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (showConfirmVote !== null) {
+    const target = priv.alivePlayers.find((p: any) => p.userId === showConfirmVote);
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+        <div style={{
+          padding: 28, borderRadius: 20, textAlign: 'center',
+          background: 'rgba(0,0,0,0.5)',
+          border: '2px solid #ec4899',
+        }}>
+          <div style={{ fontSize: 44 }}>🗳</div>
+          <div style={{ fontSize: 20, fontWeight: 800, marginTop: 8 }}>
+            Изгнать {target?.nickname}?
+          </div>
+          <div style={{ fontSize: 13, opacity: 0.75, marginTop: 8, lineHeight: 1.5 }}>
+            Ты уверен? Голос нельзя изменить.
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 'auto' }}>
+          <button
+            onClick={() => { onAction('vote', { targetId: showConfirmVote }); setShowConfirmVote(null); }}
+            style={{
+              width: '100%', padding: 18, fontSize: 17, fontWeight: 800,
+              background: 'linear-gradient(90deg, #ec4899, #be185d)',
+              color: '#fff', border: 'none', borderRadius: 16,
+              boxShadow: '0 6px 24px rgba(236,72,153,0.5)',
+              cursor: 'pointer',
+            }}
+          >
+            Да, изгнать
+          </button>
+          <button
+            onClick={() => setShowConfirmVote(null)}
+            style={{
+              width: '100%', padding: 16, fontSize: 15, fontWeight: 700,
+              background: 'rgba(255,255,255,0.08)',
+              color: '#f1f5f9',
+              border: '1px solid rgba(255,255,255,0.15)',
+              borderRadius: 14, cursor: 'pointer',
+            }}
+          >
+            ← Вернуться к выбору
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+      <div style={{
+        padding: 16, borderRadius: 14, textAlign: 'center',
+        background: 'linear-gradient(145deg, #831843, rgba(0,0,0,0.5))',
+        border: '1px solid #be185d88',
+      }}>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>🗳 Кого изгнать из аула?</div>
+        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6 }}>
+          Один голос — один игрок. Большинство решает судьбу.
+        </div>
+      </div>
+
+      <div style={{ fontSize: 12, opacity: 0.65, letterSpacing: 1, textTransform: 'uppercase', marginTop: 4 }}>
+        Выбери подозреваемого
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {priv.alivePlayers
+          .filter((p: any) => p.userId !== myUserId)
+          .map((p: any) => {
+            const isSel = voteTarget === p.userId;
+            return (
+              <button
+                key={p.userId}
+                onClick={() => setVoteTarget(p.userId)}
+                style={{
+                  padding: '14px 18px',
+                  borderRadius: 14,
+                  textAlign: 'left',
+                  background: isSel ? 'rgba(236,72,153,0.25)' : 'rgba(0,0,0,0.4)',
+                  border: isSel ? '2px solid #ec4899' : '1px solid rgba(255,255,255,0.1)',
+                  color: '#f1f5f9',
+                  fontSize: 15, fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  transition: 'all 0.15s',
+                  boxShadow: isSel ? '0 0 20px rgba(236,72,153,0.4)' : 'none',
+                }}
+              >
+                <span>{p.nickname}</span>
+                {isSel && <span style={{ fontSize: 20, color: '#ec4899' }}>●</span>}
+              </button>
+            );
+          })}
+      </div>
+
+      <div style={{ position: 'sticky', bottom: 14, marginTop: 'auto', paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <button
+          disabled={!voteTarget}
+          onClick={() => { if (voteTarget) setShowConfirmVote(voteTarget); }}
+          style={{
+            width: '100%', padding: 18, fontSize: 17, fontWeight: 800,
+            background: voteTarget
+              ? 'linear-gradient(90deg, #ec4899, #be185d)'
+              : 'rgba(255,255,255,0.1)',
+            color: '#fff',
+            border: 'none', borderRadius: 16,
+            cursor: voteTarget ? 'pointer' : 'not-allowed',
+            boxShadow: voteTarget ? '0 6px 24px rgba(236,72,153,0.5)' : 'none',
+            opacity: voteTarget ? 1 : 0.4,
+          }}
+        >
+          {voteTarget ? 'Изгнать' : 'Сначала выбери игрока'}
+        </button>
+        <button
+          onClick={() => { onAction('vote', { targetId: null }); }}
+          style={{
+            width: '100%', padding: 14, fontSize: 14, fontWeight: 700,
+            background: 'rgba(255,255,255,0.06)',
+            color: '#f1f5f9',
+            border: '1px solid rgba(255,255,255,0.15)',
+            borderRadius: 12, cursor: 'pointer',
+          }}
+        >
+          Воздержаться
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== VOTE RESULT ==================== */
+
+function VoteResultView({ priv }: { priv: any }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+      <div style={{
+        padding: 36, borderRadius: 20, textAlign: 'center',
+        background: 'rgba(0,0,0,0.45)',
+        border: '1px solid rgba(255,255,255,0.1)',
+      }}>
+        <div style={{ fontSize: 72 }}>📊</div>
+        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Итог голосования</div>
+        <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
+          Аул сделал свой выбор. Смотри на ТВ — там объявят результат.
+        </div>
+      </div>
+      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
+        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== DEAD ==================== */
+
+function DeadView({ priv, phase }: { priv: any; phase: string }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+      <div style={{
+        padding: 36, borderRadius: 20, textAlign: 'center',
+        background: 'rgba(0,0,0,0.55)',
+        border: '1px solid rgba(248,113,113,0.35)',
+      }}>
+        <div style={{ fontSize: 72 }}>💀</div>
+        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#f87171' }}>
+          Ты мёртв
+        </div>
+        <div style={{ fontSize: 13, opacity: 0.75, marginTop: 8, lineHeight: 1.5 }}>
+          {phase === 'night' && 'Ночь. Аул спит. Ты наблюдаешь с небес.'}
+          {phase === 'voting' && 'Голосование идёт без тебя. Смотри на ТВ.'}
+          {phase === 'day' && 'День. Обсуждение идёт без тебя.'}
+          {phase === 'morning' && 'Утро. Смотри новости на ТВ.'}
+        </div>
+      </div>
+      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
+        Твоя роль была: {priv.myRoleEmoji} {priv.myRoleName}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== FINISHED ==================== */
+
+function FinishedView({ priv }: { priv: any }) {
+  const winner = priv.winner;
+  const iWon = (winner === 'town' && priv.myTeam === 'town') || (winner === 'mafia' && priv.myTeam === 'mafia');
+  const winnerName = winner === 'town' ? '🏔 Аул победил' : '🌑 Чужаки победили';
+
+  return (
+    <div style={{
+      minHeight: '100vh',
+      background: iWon
+        ? 'linear-gradient(160deg, #14532d 0%, #0f0a1f 100%)'
+        : 'linear-gradient(160deg, #7f1d1d 0%, #0f0a1f 100%)',
+      color: '#f1f5f9',
+      padding: 16,
+      display: 'flex', flexDirection: 'column', gap: 14,
+    }}>
+      <div style={{
+        padding: 28, borderRadius: 20, textAlign: 'center',
+        background: 'rgba(0,0,0,0.45)',
+        border: `2px solid ${iWon ? '#4ade80' : '#f87171'}`,
+        boxShadow: `0 0 40px ${iWon ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`,
+      }}>
+        <div style={{ fontSize: 64 }}>{iWon ? '🏆' : '💀'}</div>
+        <div style={{ fontSize: 26, fontWeight: 900, marginTop: 8, color: iWon ? '#4ade80' : '#f87171' }}>
+          {iWon ? 'Победа!' : 'Поражение'}
+        </div>
+        <div style={{ fontSize: 14, opacity: 0.75, marginTop: 8 }}>{winnerName}</div>
+      </div>
+
+      <div style={{
+        padding: 16, background: 'rgba(0,0,0,0.45)', borderRadius: 14,
+        border: '1px solid rgba(255,255,255,0.1)',
+      }}>
+        <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>
+          Твоя роль
+        </div>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>
+          {priv.myRoleEmoji} {priv.myRoleName}
+        </div>
+      </div>
+
+      {priv.allRoles && (
+        <div style={{
+          padding: 16, background: 'rgba(0,0,0,0.45)', borderRadius: 14,
+          border: '1px solid rgba(255,255,255,0.1)',
+        }}>
+          <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>
+            Все роли
+          </div>
+          {priv.allRoles.map((r: any) => {
+            const pl = priv.allPlayers?.find((p: any) => p.userId === r.userId);
+            const isMe = r.userId === priv.myRole && false;
+            return (
+              <div key={r.userId} style={{
+                display: 'flex', justifyContent: 'space-between',
+                padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.06)',
+                fontSize: 13,
+              }}>
+                <span>{pl?.nickname || `#${r.userId}`}</span>
+                <span style={{ color: r.isMafia ? '#f87171' : '#4ade80', fontWeight: 700 }}>
+                  {r.roleName}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

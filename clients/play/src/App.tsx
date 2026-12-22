@@ -1,0 +1,934 @@
+import { useEffect, useRef, useState, useCallback, useMemo, type CSSProperties } from 'react';
+import { io, type Socket } from 'socket.io-client';
+import { api, getDeviceId, WS_URL, resolveAssetUrl } from './api';
+import { InventoryScreen } from './screens/InventoryScreen';
+import { ShopScreen } from './screens/ShopScreen';
+import { TournamentScreen } from './screens/TournamentScreen';
+import { CollectiveCaseBar } from './components/CollectiveCaseBar';
+import { MountainAulPhone } from './MountainAul';
+
+type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished';
+type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments';
+
+interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achievement' | 'error' | 'emote'; }
+
+const DEFAULT_EMOTES = ['😀', '😂', '😢', '🔥', '👍', '❤️'];
+
+function buildTheme(ed: Record<string, any>, gameId?: string) {
+  const pick = (gameId && ed['theme:' + gameId]) || ed.theme;
+  const raw = pick?.previewConfig || {};
+  return {
+    bg: raw.bg || '#070912',
+    bgImage: raw.bgImage || null,
+    bgOverlay: raw.bgOverlay || 'rgba(0,0,0,0.35)',
+    accent: raw.accent || '#22d3ee',
+    gradient: raw.gradient || '#8b5cf6',
+    textColor: raw.textColor || '#e8ecf5',
+    cardBg: raw.cardBg || '#12172e',
+    cardBorder: raw.cardBorder || '#1f2544',
+    navBg: raw.navBg || 'rgba(10,14,28,0.95)',
+    radius: typeof raw.radius === 'number' ? raw.radius : 14,
+    font: raw.font || undefined,
+    effects: raw.effects || {},
+    appliesTo: raw.appliesTo || 'global',
+  };
+}
+
+function previewAulRoles(n: number, s: any = {}) {
+  const mafiaCfg = Math.max(1, parseInt(s.mafiaCount ?? '1', 10) || 1);
+  const docCfg = parseInt(s.doctorCount ?? '1', 10) || 0;
+  const comCfg = parseInt(s.commissarCount ?? '1', 10) || 0;
+  const misCfg = parseInt(s.mistressCount ?? '1', 10) || 0;
+  let mafia = Math.max(1, Math.min(mafiaCfg, Math.floor((n - 1) / 2)));
+  let doctor = n >= 5 ? docCfg : 0;
+  let commissar = n >= 5 ? comCfg : 0;
+  let mistress = n >= 6 ? misCfg : 0;
+  while (mafia + doctor + commissar + mistress >= n && (doctor + commissar + mistress) > 0) {
+    if (mistress > 0) mistress--;
+    else if (commissar > 0) commissar--;
+    else if (doctor > 0) doctor--;
+    else break;
+  }
+  const civilians = Math.max(0, n - mafia - doctor - commissar - mistress);
+  return { mafia, doctor, commissar, mistress, civilians };
+}
+
+export default function App() {
+  const [user, setUser] = useState<any>(null);
+  const [balance, setBalance] = useState(0);
+  const [screen, setScreen] = useState<Screen>('auth');
+  const [tab, setTab] = useState<Tab>('home');
+  const [room, setRoom] = useState<any>(null);
+  const [gamePrivate, setGamePrivate] = useState<any>(null);
+  const [results, setResults] = useState<any>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const socketRef = useRef<Socket | null>(null);
+
+  const ed = user?.equippedDetails || {};
+  const theme = useMemo(() => buildTheme(ed, room?.gameModuleId), [user, room]);
+  const avatar = ed.avatar;
+  const emojis: string[] = useMemo(() => {
+    const es = ed.emote_set?.previewConfig;
+    if (es?.emojis && Array.isArray(es.emojis) && es.emojis.length) return es.emojis.slice(0, 8);
+    if (es?.emoji) return [es.emoji, ...DEFAULT_EMOTES.slice(1, 5)];
+    return DEFAULT_EMOTES;
+  }, [user]);
+
+  const addToast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts(t => [...t, { id, text, kind }]);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4000);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const me = await api('/api/me');
+        setUser(me.user);
+        setBalance(me.user.balance || 0);
+        if (me.user.mustChangePin) { setScreen('change-pin'); return; }
+        await connectWS();
+        setScreen('main');
+      } catch {
+        setScreen('auth');
+      }
+    })();
+    return () => { socketRef.current?.disconnect(); };
+  }, []);
+
+  async function connectWS() {
+    if (socketRef.current) return;
+    const s = io(WS_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
+    socketRef.current = s;
+
+    s.on('room:state', (st: any) => {
+      setRoom(st);
+      if (st?.status === 'playing') setScreen('game');
+      else if (st?.status === 'lobby') setScreen('lobby');
+      else if (st?.status === 'finished') setScreen('finished');
+    });
+    s.on('game:private', (gp: any) => setGamePrivate(gp));
+    s.on('game:finished', ({ results }: any) => { setResults(results); setScreen('finished'); });
+    s.on('room:closed', () => { setRoom(null); setGamePrivate(null); setResults(null); setScreen('main'); setTab('home'); });
+    s.on('session:end-all', () => { socketRef.current?.disconnect(); socketRef.current = null; setUser(null); setScreen('auth'); });
+    s.on('player:kicked', () => { addToast('Вас кикнули из комнаты', 'error'); setRoom(null); setGamePrivate(null); setScreen('main'); setTab('home'); });
+    s.on('balance:update', ({ balance }: any) => setBalance(balance));
+    s.on('equipped:changed', () => {
+      api('/api/me').then(me => { setUser(me.user); setBalance(me.user.balance || 0); }).catch(() => {});
+    });
+    s.on('notification', (n: any) => {
+      if (n.type === 'reward' || n.type === 'admin_currency') addToast(n.text, 'reward');
+      else if (n.type === 'achievement') addToast(n.text, 'achievement');
+      else if (n.type === 'blocked') addToast(n.text || 'Аккаунт заблокирован', 'error');
+      else addToast(n.text || 'Уведомление', 'info');
+    });
+    s.on('emote:show', (e: any) => addToast(`${e.nickname}: ${e.emoteId}`, 'emote'));
+    s.on('game:event', (ev: any) => {
+      if (ev.type === 'paused') addToast('Матч на паузе', 'info');
+      else if (ev.type === 'resumed') addToast('Матч продолжен', 'info');
+      else if (ev.type === 'timer_extended') addToast(`Таймер +${ev.data?.seconds} сек`, 'info');
+    });
+  }
+
+  async function refreshMe() {
+    try {
+      const me = await api('/api/me');
+      setUser(me.user);
+      setBalance(me.user.balance || 0);
+    } catch {}
+  }
+
+  async function logout() {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+    socketRef.current?.disconnect(); socketRef.current = null;
+    setUser(null); setRoom(null); setGamePrivate(null);
+    setScreen('auth'); setTab('home');
+  }
+
+  const sendMod = (type: string, data?: any) => {
+    socketRef.current?.emit('mod:action', { type, data }, (res: any) => {
+      if (!res?.ok) addToast(res?.error?.message || 'Ошибка', 'error');
+    });
+  };
+  const sendEmote = (emoteId: string) => {
+    socketRef.current?.emit('emote:send', { emoteId }, (res: any) => {
+      if (!res?.ok) addToast(res?.error?.message || 'Ошибка', 'error');
+    });
+  };
+
+  const bgImage = theme.bgImage ? resolveAssetUrl(theme.bgImage) : null;
+  const rootStyle: CSSProperties = {
+    minHeight: '100vh',
+    background: bgImage
+      ? `${theme.bgOverlay} url(${bgImage}) center/cover fixed no-repeat`
+      : theme.bg,
+    color: theme.textColor,
+    fontFamily: theme.font,
+    ['--accent' as any]: theme.accent,
+    ['--gradient' as any]: theme.gradient,
+    ['--bg' as any]: theme.bg,
+    ['--card-bg' as any]: theme.cardBg,
+    ['--card-border' as any]: theme.cardBorder,
+    ['--text' as any]: theme.textColor,
+    ['--radius' as any]: theme.radius + 'px',
+    ['--nav-bg' as any]: theme.navBg,
+    ['--bg-input' as any]: 'rgba(0,0,0,0.28)',
+  };
+
+  const ToastLayer = (
+    <div style={{ position: 'fixed', top: 16, left: 0, right: 0, zIndex: 9999, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>
+      {toasts.map(t => (
+        <div key={t.id} style={{
+          padding: '12px 20px', borderRadius: 12, fontSize: t.kind === 'emote' ? 20 : 14, fontWeight: 600,
+          background: t.kind === 'reward' ? '#166534' : t.kind === 'achievement' ? '#7c3aed'
+            : t.kind === 'error' ? '#7f1d1d' : t.kind === 'emote' ? '#3b0764' : 'var(--card-bg)',
+          color: '#fff', border: '1px solid rgba(255,255,255,0.12)',
+          boxShadow: '0 8px 24px rgba(0,0,0,0.45)', maxWidth: 360,
+        }}>{t.text}</div>
+      ))}
+    </div>
+  );
+
+  if (screen === 'change-pin' && user) {
+    return (
+      <div style={rootStyle}>
+        {ToastLayer}
+        <ChangePinScreen forced
+          onDone={async () => {
+            const me = await api('/api/me');
+            setUser({ ...me.user, mustChangePin: false });
+            await connectWS();
+            setScreen('main');
+          }}
+          onCancel={async () => { await logout(); }} />
+      </div>
+    );
+  }
+
+  if (screen === 'auth' || !user) {
+    return (
+      <div style={rootStyle}>
+        {ToastLayer}
+        <AuthScreen onAuth={async (u) => {
+          setUser(u); setBalance(u.balance || 0);
+          if (u.mustChangePin) { setScreen('change-pin'); return; }
+          await connectWS();
+          setScreen('main');
+        }} />
+      </div>
+    );
+  }
+
+  if (screen === 'lobby' && room) return (
+    <div style={rootStyle}>
+      {ToastLayer}
+      <LobbyScreen room={room} emojis={emojis}
+        onLeave={async () => {
+          socketRef.current?.emit('room:leave', {});
+          await api('/api/rooms/leave', { method: 'POST' });
+          setRoom(null); setScreen('main');
+        }}
+        onEmote={sendEmote} />
+    </div>
+  );
+
+  if (screen === 'game' && room) return (
+    <div style={rootStyle}>
+      {ToastLayer}
+      <GameScreen room={room} priv={gamePrivate} myUserId={user.id} emojis={emojis}
+        onAction={(action: string, data: any) => {
+          socketRef.current?.emit('game:action', { action, data }, (res: any) => {
+            if (!res?.ok) addToast(res?.error?.message || 'Ошибка хода', 'error');
+          });
+        }}
+        onMod={sendMod} onEmote={sendEmote} />
+    </div>
+  );
+
+  if (screen === 'finished') return (
+    <div style={rootStyle}>
+      {ToastLayer}
+      <FinishedScreen results={results} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }} />
+    </div>
+  );
+
+  return (
+    <div style={rootStyle}>
+      {ToastLayer}
+      <div style={{ minHeight: '100vh', paddingBottom: 84 }}>
+        {tab === 'home' && (
+          <HomeTab user={user} balance={balance} avatar={avatar} theme={theme}
+            onJoin={async (code: string) => {
+              try {
+                await api('/api/rooms/join', { method: 'POST', body: JSON.stringify({ code }) });
+                socketRef.current?.emit('room:join', { code }, (res: any) => {
+                  if (res?.ok) { setRoom(res.room); setScreen('lobby'); }
+                  else addToast(res?.error?.message || 'Не удалось войти', 'error');
+                });
+              } catch (e: any) { addToast(e.message || 'Ошибка', 'error'); }
+            }}
+            setTab={setTab} />
+        )}
+        {tab === 'inventory' && <InventoryScreen />}
+        {tab === 'shop' && <ShopScreen />}
+        {tab === 'achievements' && <AchievementsTab />}
+        {tab === 'profile' && <ProfileTab user={user} balance={balance} avatar={avatar} theme={theme} onLogout={logout} refreshBalance={refreshMe} />}
+        {tab === 'tournaments' && <TournamentScreen onBack={() => setTab('home')} />}
+      </div>
+      <BottomNav tab={tab} setTab={setTab} accent={theme.accent} />
+    </div>
+  );
+}
+
+function BottomNav({ tab, setTab, accent }: { tab: Tab; setTab: (t: Tab) => void; accent: string }) {
+  const items: Array<{ id: Tab; label: string; icon: string }> = [
+    { id: 'home', label: 'Главная', icon: '🏠' },
+    { id: 'inventory', label: 'Инвентарь', icon: '🎒' },
+    { id: 'shop', label: 'Магазин', icon: '🛍' },
+    { id: 'achievements', label: 'Награды', icon: '🏆' },
+    { id: 'profile', label: 'Профиль', icon: '👤' },
+  ];
+  return (
+    <nav style={{
+      position: 'fixed', bottom: 0, left: 0, right: 0,
+      background: 'var(--nav-bg)', backdropFilter: 'blur(12px)',
+      borderTop: '1px solid var(--card-border)', display: 'flex', padding: '6px 0',
+      paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))', zIndex: 100,
+    }}>
+      {items.map(it => (
+        <button key={it.id} onClick={() => setTab(it.id)} style={{
+          flex: 1, background: 'transparent', border: 'none',
+          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
+          padding: '6px 0', fontSize: 10, fontWeight: 600,
+          color: tab === it.id ? accent : '#7c86a6',
+        }}>
+          <span style={{ fontSize: 20, filter: tab === it.id ? `drop-shadow(0 0 8px ${accent})` : 'none' }}>{it.icon}</span>
+          <span>{it.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function HomeTab({ user, balance, avatar, theme, onJoin, setTab }: any) {
+  const [dash, setDash] = useState<any>(null);
+  const [codeInput, setCodeInput] = useState('');
+  const [nowTime, setNowTime] = useState(new Date());
+
+  useEffect(() => { const t = setInterval(() => setNowTime(new Date()), 30000); return () => clearInterval(t); }, []);
+
+  async function loadDash() {
+    try { const d = await api('/api/me/dashboard'); setDash(d); } catch {}
+  }
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const c = url.searchParams.get('code');
+    if (c) setCodeInput(c);
+    loadDash();
+  }, []);
+
+  const summary = dash?.summary || { matchesPlayed: 0, wins: 0, winrate: 0, rating: 1000, caseOpensTotal: 0, todayCaseOpens: 0, itemsOwned: 0, achievementsUnlocked: 0, rank: null };
+  const act = dash?.activity7d || [];
+  const matchesBars = act.map((d: any) => d.matches);
+  const labels = act.map((d: any) => d.label);
+
+  const hour = nowTime.getHours();
+  const greeting = hour < 6 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
+  const timeStr = nowTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const winratePct = Math.round((summary.winrate || 0) * 100);
+  const avatarUrl = avatar?.previewConfig?.url ? resolveAssetUrl(avatar.previewConfig.url) : null;
+
+  return (
+    <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{
+        padding: 18, borderRadius: 'var(--radius)',
+        background: `linear-gradient(145deg, var(--card-bg), ${theme.gradient}33)`,
+        border: `1px solid ${theme.accent}44`,
+        boxShadow: `0 0 24px ${theme.accent}22`,
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            {avatar ? (
+              avatarUrl ? (
+                <img src={avatarUrl} alt=""
+                  style={{ width: 52, height: 52, borderRadius: '50%', border: `2px solid ${theme.accent}`, objectFit: 'cover' }} />
+              ) : (
+                <div style={{
+                  width: 52, height: 52, borderRadius: '50%',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  background: `${theme.accent}33`, border: `2px solid ${theme.accent}`,
+                  fontSize: 26,
+                }}>{avatar.previewConfig?.emoji || '😎'}</div>
+              )
+            ) : (
+              <div style={{
+                width: 52, height: 52, borderRadius: '50%',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: `${theme.accent}22`, border: `2px dashed ${theme.accent}44`,
+                fontSize: 22, opacity: 0.7,
+              }}>👤</div>
+            )}
+            <div>
+              <div style={{ fontSize: 12, opacity: 0.7 }}>{greeting},</div>
+              <div style={{ fontSize: 22, fontWeight: 800 }}>{user.nickname}</div>
+              {user.equippedDetails?.title && (
+                <div style={{
+                  display: 'inline-block', marginTop: 4,
+                  fontSize: 10, padding: '2px 8px', borderRadius: 6,
+                  background: '#1e2648',
+                  color: user.equippedDetails.title.previewConfig?.color || '#facc15',
+                  textShadow: `0 0 8px ${user.equippedDetails.title.previewConfig?.color || '#facc15'}`,
+                  border: `1px solid ${(user.equippedDetails.title.previewConfig?.color || '#facc15')}44`,
+                }}>
+                  {user.equippedDetails.title.previewConfig?.text || user.equippedDetails.title.name}
+                </div>
+              )}
+            </div>
+          </div>
+          <div style={{
+            padding: '6px 12px', borderRadius: 12, fontSize: 12, fontWeight: 700,
+            background: `${theme.accent}22`, border: `1px solid ${theme.accent}66`, color: theme.accent,
+          }}>{timeStr}</div>
+        </div>
+      </div>
+
+      <div style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Войти в комнату</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input value={codeInput} onChange={e => setCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="6-значный код" inputMode="numeric"
+            style={{ ...inputStyle, marginTop: 0, flex: 1, fontSize: 20, letterSpacing: 5, textAlign: 'center' }} />
+          <button onClick={() => onJoin(codeInput)} disabled={codeInput.length !== 6}
+            style={{
+              padding: '12px 20px', fontWeight: 700, fontSize: 14,
+              background: `linear-gradient(90deg,${theme.accent},${theme.gradient})`,
+              color: '#fff', border: 'none', borderRadius: 12, cursor: 'pointer',
+              opacity: codeInput.length !== 6 ? 0.5 : 1,
+            }}>Войти</button>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700 }}>Винрейт</div>
+          <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--accent)', marginTop: 6 }}>{winratePct}%</div>
+          <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
+            {summary.matchesPlayed} матчей · {summary.wins} побед
+          </div>
+        </div>
+        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700 }}>Баланс</div>
+          <div style={{ fontSize: 26, fontWeight: 800, color: '#f59e0b', marginTop: 6 }}>{balance}</div>
+          <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>жьгъе</div>
+        </div>
+      </div>
+
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 700 }}>Активность</div>
+          <div style={{ fontSize: 10, opacity: 0.55 }}>7 дней</div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 70 }}>
+          {matchesBars.map((v: number, i: number) => {
+            const max = Math.max(1, ...matchesBars);
+            const pct = Math.max(6, (v / max) * 100);
+            return (
+              <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
+                <div style={{
+                  width: '100%', height: `${pct}%`,
+                  background: `linear-gradient(180deg,var(--accent),var(--gradient))`,
+                  borderRadius: 4, minHeight: 4,
+                }} />
+                <div style={{ fontSize: 9, opacity: 0.5, marginTop: 4 }}>{labels[i]}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>Быстрые действия</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+          {[
+            { icon: '🎒', label: 'Инвентарь', tab: 'inventory' },
+            { icon: '🛍', label: 'Магазин', tab: 'shop' },
+            { icon: '🏆', label: 'Турниры', tab: 'tournaments' },
+            { icon: '👤', label: 'Профиль', tab: 'profile' },
+            { icon: '🎁', label: 'Кейсы', tab: 'inventory' },
+            { icon: '📊', label: 'Статистика', tab: 'profile' },
+          ].map((s, i) => (
+            <button key={i} onClick={() => setTab(s.tab as any)} style={{
+              padding: '12px 8px', background: `${theme.accent}11`,
+              border: `1px solid ${theme.accent}44`, borderRadius: 12,
+              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+              color: 'var(--text)', cursor: 'pointer',
+            }}>
+              <span style={{ fontSize: 22 }}>{s.icon}</span>
+              <span style={{ fontSize: 11, fontWeight: 600 }}>{s.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ChangePinScreen({ forced, onDone, onCancel }: any) {
+  const [oldPin, setOldPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    setErr('');
+    if (newPin !== confirmPin) return setErr('ПИНы не совпадают');
+    if (newPin.length < 4) return setErr('Минимум 4 цифры');
+    setBusy(true);
+    try {
+      await api('/api/auth/me/pin', { method: 'POST', body: JSON.stringify({ oldPin, newPin }) });
+      onDone();
+    } catch (e: any) { setErr(e.message || 'Ошибка'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div style={{ maxWidth: 420, margin: '0 auto', padding: 24, minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <h1 style={{ fontSize: 26, marginBottom: 8 }}>{forced ? 'Смените ПИН' : 'Смена ПИНа'}</h1>
+      {forced && <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 16 }}>Требуется сменить временный ПИН.</div>}
+      <label style={{ fontSize: 13, opacity: 0.7 }}>Текущий ПИН</label>
+      <input value={oldPin} onChange={e => setOldPin(e.target.value)} type="password" inputMode="numeric" maxLength={8} style={inputStyle} />
+      <label style={{ fontSize: 13, opacity: 0.7, marginTop: 12 }}>Новый ПИН</label>
+      <input value={newPin} onChange={e => setNewPin(e.target.value)} type="password" inputMode="numeric" maxLength={8} style={inputStyle} />
+      <label style={{ fontSize: 13, opacity: 0.7, marginTop: 12 }}>Подтвердите</label>
+      <input value={confirmPin} onChange={e => setConfirmPin(e.target.value)} type="password" inputMode="numeric" maxLength={8} style={inputStyle} />
+      {err && <div style={{ color: '#f87171', marginTop: 12 }}>{err}</div>}
+      <button onClick={submit} disabled={busy || !oldPin || !newPin}
+        style={{ ...btn('primary'), marginTop: 20, width: '100%', opacity: (!oldPin || !newPin) ? 0.5 : 1 }}>
+        {busy ? '…' : 'Сохранить'}
+      </button>
+      {!forced && <button onClick={onCancel} style={{ ...btn('ghost'), marginTop: 10, width: '100%' }}>Отмена</button>}
+    </div>
+  );
+}
+
+function AchievementsTab() {
+  const [list, setList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => { api('/api/me/achievements').then(d => setList(d.achievements || [])).finally(() => setLoading(false)); }, []);
+  return (
+    <div style={{ padding: 16 }}>
+      <h1 style={{ fontSize: 22, marginBottom: 12 }}>Достижения</h1>
+      {loading && <div style={{ opacity: 0.6 }}>Загрузка…</div>}
+      {!loading && list.length === 0 && (
+        <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 'var(--radius)', opacity: 0.7, fontSize: 13 }}>Пока нет достижений.</div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {list.map(a => (
+          <div key={a.id} style={{
+            padding: 14, background: 'var(--card-bg)', borderRadius: 12,
+            border: a.unlocked ? '1px solid var(--accent)' : '1px solid var(--card-border)',
+            opacity: a.unlocked ? 1 : 0.7,
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ fontSize: 14, fontWeight: 700 }}>{a.unlocked ? '🏆 ' : '🔒 '}{a.name}</div>
+              {a.unlocked && <div style={{ fontSize: 12, color: '#4ade80' }}>✓</div>}
+            </div>
+            {a.description && <div style={{ fontSize: 12, opacity: 0.7, marginTop: 4 }}>{a.description}</div>}
+            <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
+              Условие: {a.conditionType} ≥ {a.conditionValue}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ProfileTab({ user, balance, avatar, theme, onLogout }: any) {
+  const [stats, setStats] = useState<any[]>([]);
+  const [txs, setTxs] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showChangePin, setShowChangePin] = useState(false);
+
+  async function loadAll() {
+    setLoading(true);
+    try {
+      const [s, t] = await Promise.all([api('/api/me/stats'), api('/api/me/transactions?limit=20')]);
+      setStats(s.stats || []);
+      setTxs(t.transactions || []);
+    } finally { setLoading(false); }
+  }
+  useEffect(() => { loadAll(); }, []);
+
+  if (showChangePin) {
+    return <ChangePinScreen onDone={() => setShowChangePin(false)} onCancel={() => setShowChangePin(false)} />;
+  }
+
+  const globalStat = stats.find(s => s.gameModuleId === 'global');
+  const gameStats = stats.filter(s => s.gameModuleId !== 'global');
+  const avatarUrl = avatar?.previewConfig?.url ? resolveAssetUrl(avatar.previewConfig.url) : null;
+
+  return (
+    <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {avatar ? (
+            avatarUrl ? (
+              <img src={avatarUrl} alt=""
+                style={{ width: 56, height: 56, borderRadius: '50%', border: '2px solid var(--accent)', objectFit: 'cover' }} />
+            ) : (
+              <div style={{
+                width: 56, height: 56, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: `${theme.accent}33`, border: '2px solid var(--accent)', fontSize: 28,
+              }}>{avatar.previewConfig?.emoji || '😎'}</div>
+            )
+          ) : (
+            <div style={{
+              width: 56, height: 56, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+              background: `${theme.accent}22`, border: '2px dashed var(--accent)', fontSize: 24, opacity: 0.7,
+            }}>👤</div>
+          )}
+          <div>
+            <div style={{ fontSize: 12, opacity: 0.6 }}>Профиль</div>
+            <div style={{ fontSize: 22, fontWeight: 800 }}>{user.nickname}</div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button onClick={() => setShowChangePin(true)} style={btn('ghost')}>ПИН</button>
+          <button onClick={onLogout} style={btn('ghost')}>Выйти</button>
+        </div>
+      </div>
+
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div style={{ fontSize: 12, opacity: 0.6 }}>Баланс</div>
+        <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--accent)' }}>{balance} жьгъе</div>
+      </div>
+
+      {globalStat && (
+        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Общая статистика</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+            <StatBox label="Матчей" value={globalStat.matchesPlayed} />
+            <StatBox label="Побед" value={globalStat.wins} />
+            <StatBox label="Winrate" value={Math.round(globalStat.winrate * 100) + '%'} />
+          </div>
+        </div>
+      )}
+
+      {gameStats.length > 0 && (
+        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>По играм</div>
+          {gameStats.map(g => (
+            <div key={g.gameModuleId} style={{
+              padding: '8px 0', borderBottom: '1px solid var(--card-border)',
+              display: 'flex', justifyContent: 'space-between', fontSize: 13,
+            }}>
+              <div>
+                <div style={{ fontWeight: 600 }}>{g.gameModuleId}</div>
+                <div style={{ fontSize: 11, opacity: 0.6 }}>{g.matchesPlayed} матчей · {g.wins} побед</div>
+              </div>
+              <div style={{ color: 'var(--accent)', fontSize: 16, fontWeight: 700 }}>{g.rating}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Транзакции</div>
+        {loading && <div style={{ opacity: 0.6, fontSize: 12 }}>Загрузка…</div>}
+        {!loading && txs.length === 0 && <div style={{ opacity: 0.5, fontSize: 12 }}>Пока нет</div>}
+        {txs.map(t => (
+          <div key={t.id} style={{
+            padding: '7px 0', borderBottom: '1px solid var(--card-border)', fontSize: 12,
+            display: 'flex', justifyContent: 'space-between',
+          }}>
+            <div>
+              <div>{t.reason}</div>
+              <div style={{ fontSize: 10, opacity: 0.5 }}>{new Date(t.createdAt).toLocaleString()}</div>
+            </div>
+            <div style={{ fontWeight: 700, color: t.amount > 0 ? '#4ade80' : '#f87171' }}>
+              {t.amount > 0 ? '+' : ''}{t.amount}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StatBox({ label, value }: any) {
+  return (
+    <div>
+      <div style={{ fontSize: 10, opacity: 0.6 }}>{label}</div>
+      <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--accent)' }}>{value}</div>
+    </div>
+  );
+}
+
+function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [nickname, setNickname] = useState('');
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function submit() {
+    setErr(''); setLoading(true);
+    try {
+      const deviceId = getDeviceId();
+      const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      await api(path, { method: 'POST', body: JSON.stringify({ nickname, pin, deviceId }) });
+      const me = await api('/api/me');
+      onAuth(me.user);
+    } catch (e: any) { setErr(e.message || 'Ошибка'); }
+    finally { setLoading(false); }
+  }
+
+  return (
+    <div style={{ maxWidth: 420, margin: '0 auto', padding: 24, minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <h1 style={{ fontSize: 36, textAlign: 'center', marginBottom: 8, letterSpacing: 4, fontWeight: 800 }}>АДЫГЭ</h1>
+      <div style={{ display: 'flex', marginBottom: 24, borderRadius: 12, overflow: 'hidden', background: 'var(--card-bg)' }}>
+        <button onClick={() => setMode('login')} style={tabStyle(mode === 'login')}>Вход</button>
+        <button onClick={() => setMode('register')} style={tabStyle(mode === 'register')}>Регистрация</button>
+      </div>
+      <label style={{ fontSize: 13, opacity: 0.7 }}>Ник (3–16, буквы/цифры/_)</label>
+      <input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="например: Аслан" style={inputStyle} autoCapitalize="off" autoCorrect="off" />
+      <label style={{ fontSize: 13, opacity: 0.7, marginTop: 14 }}>ПИН (4 цифры)</label>
+      <input value={pin} onChange={e => setPin(e.target.value)} placeholder="••••" type="password" inputMode="numeric" maxLength={4} style={inputStyle} />
+      {err && <div style={{ color: '#f87171', marginTop: 12 }}>{err}</div>}
+      <button onClick={submit} disabled={loading || !nickname || pin.length < 4}
+        style={{ ...btn('primary'), marginTop: 22, width: '100%', padding: 15, fontSize: 16, opacity: (!nickname || pin.length < 4) ? 0.5 : 1 }}>
+        {loading ? '…' : mode === 'login' ? 'Войти' : 'Создать аккаунт'}
+      </button>
+    </div>
+  );
+}
+
+function EmoteBar({ onEmote, emojis }: { onEmote: (e: string) => void; emojis: string[] }) {
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {emojis.map(e => (
+        <button key={e} onClick={() => onEmote(e)} style={{
+          padding: '8px 12px', fontSize: 22, background: 'var(--card-bg)',
+          border: '1px solid var(--card-border)', borderRadius: 12, color: '#fff', cursor: 'pointer',
+        }}>{e}</button>
+      ))}
+    </div>
+  );
+}
+
+function LobbyScreen({ room, onLeave, onEmote, emojis }: any) {
+  const [showEmotes, setShowEmotes] = useState(false);
+  const isAul = room.gameModuleId === 'mountain_aul';
+
+  return (
+    <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <div style={{ fontSize: 12, opacity: 0.6 }}>Комната {room.joinCode}</div>
+          <div style={{ fontSize: 22, fontWeight: 800 }}>{room.gameName}</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={() => setShowEmotes(!showEmotes)} style={btn('ghost')}>😀</button>
+          <button onClick={onLeave} style={btn('ghost')}>Выйти</button>
+        </div>
+      </div>
+      {showEmotes && <EmoteBar emojis={emojis} onEmote={(e) => { onEmote(e); setShowEmotes(false); }} />}
+
+      <CollectiveCaseBar roomId={room.id} />
+
+      {isAul && (() => {
+        const s = room.settings || {};
+        const rp = previewAulRoles(room.players.length, s);
+        return (
+          <div style={{ padding: 16, background: 'linear-gradient(145deg, #12172e, #1a1230)', borderRadius: 'var(--radius)', border: '1px solid #a855f766', boxShadow: '0 0 24px rgba(168,85,247,0.15)' }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: '#a855f7', letterSpacing: 1, marginBottom: 10 }}>
+              🎭 РАСПРЕДЕЛЕНИЕ РОЛЕЙ (предпросмотр)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 13 }}>
+              <div style={{ padding: 8, borderRadius: 8, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef444455' }}>
+                🌑 Чужаков: <b>{rp.mafia}</b>
+              </div>
+              <div style={{ padding: 8, borderRadius: 8, background: 'rgba(96,165,250,0.12)', border: '1px solid #60a5fa55' }}>
+                🔍 Следопыт: <b>{rp.commissar}</b>
+              </div>
+              <div style={{ padding: 8, borderRadius: 8, background: 'rgba(74,222,128,0.12)', border: '1px solid #4ade8055' }}>
+                💊 Лекарь: <b>{rp.doctor}</b>
+              </div>
+              <div style={{ padding: 8, borderRadius: 8, background: 'rgba(236,72,153,0.12)', border: '1px solid #ec489955' }}>
+                🎭 Заговорщик: <b>{rp.mistress}</b>
+              </div>
+              <div style={{ gridColumn: 'span 2', padding: 8, borderRadius: 8, background: 'rgba(148,163,184,0.12)', border: '1px solid #94a3b855' }}>
+                🏔 Простых горцев: <b>{rp.civilians}</b>
+              </div>
+            </div>
+            <div style={{ fontSize: 11, opacity: 0.7, marginTop: 10, lineHeight: 1.6 }}>
+              🌙 Ночь: {s.nightSeconds ?? 45}с · ☀️ Утро: {s.morningSeconds ?? 15}с · 💬 День: {s.daySeconds ?? 120}с · 🗳 Голосование: {s.votingSeconds ?? 30}с
+            </div>
+          </div>
+        );
+      })()}
+
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игроки ({room.players.length})</div>
+        {room.players.map((p: any) => (
+          <div key={p.userId} style={{
+            padding: '8px 0', borderBottom: '1px solid var(--card-border)',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {p.avatarUrl ? (
+                <img src={resolveAssetUrl(p.avatarUrl) || ''} alt="" style={{ width: 24, height: 24, borderRadius: '50%', objectFit: 'cover' }} />
+              ) : p.avatarEmoji ? (
+                <span style={{ fontSize: 20 }}>{p.avatarEmoji}</span>
+              ) : (
+                <span style={{ fontSize: 18 }}>👤</span>
+              )}
+              <span>{p.nickname}</span>
+              {p.titleName && (
+                <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: '#1e2648', color: p.titleColor || '#facc15' }}>
+                  {p.titleName}
+                </span>
+              )}
+              {p.isModerator && <span style={{ fontSize: 12, color: 'var(--accent)' }}>⚙</span>}
+            </div>
+            <span style={{ fontSize: 11, opacity: 0.6 }}>{p.online ? '● online' : 'offline'}</span>
+          </div>
+        ))}
+      </div>
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', textAlign: 'center', border: '1px solid var(--card-border)' }}>
+        <div style={{ fontSize: 15, fontWeight: 700 }}>Ожидание старта матча…</div>
+        <div style={{ fontSize: 12, opacity: 0.6, marginTop: 6 }}>Старт — из админки</div>
+      </div>
+    </div>
+  );
+}
+
+function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis }: any) {
+  if (room.gameModuleId === 'mountain_aul') {
+    return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} />;
+  }
+
+  const [showMod, setShowMod] = useState(false);
+  const [showEmotes, setShowEmotes] = useState(false);
+  const [kickId, setKickId] = useState('');
+  const [extendSec, setExtendSec] = useState('30');
+  const me = room.players.find((p: any) => p.userId === myUserId);
+  const isMod = !!me?.isModerator;
+
+  return (
+    <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ fontSize: 18, fontWeight: 800 }}>{room.gameName}</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button onClick={() => setShowEmotes(!showEmotes)} style={btn('ghost')}>😀</button>
+          {isMod && <button onClick={() => setShowMod(!showMod)} style={btn('ghost')}>⚙</button>}
+        </div>
+      </div>
+
+      {showEmotes && <EmoteBar emojis={emojis} onEmote={(e) => { onEmote(e); setShowEmotes(false); }} />}
+
+      {showMod && (
+        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 12, border: '1px solid var(--accent)' }}>
+          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, color: 'var(--accent)' }}>Панель модератора</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <button onClick={() => onMod('pause')} style={sBtn}>⏸ Пауза</button>
+            <button onClick={() => onMod('resume')} style={sBtn}>▶ Продолжить</button>
+          </div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+            <input value={extendSec} onChange={e => setExtendSec(e.target.value.replace(/\D/g, ''))}
+              style={{ width: 70, padding: 8, background: 'var(--bg-input)', color: 'var(--text)', border: '1px solid var(--card-border)', borderRadius: 6 }} />
+            <button onClick={() => onMod('extend_timer', { seconds: parseInt(extendSec, 10) || 30 })} style={sBtn}>Продлить таймер</button>
+          </div>
+          <button onClick={() => { if (confirm('Закрыть комнату?')) onMod('close_room'); }}
+            style={{ ...sBtn, background: '#7f1d1d', color: '#fff' }}>Закрыть</button>
+        </div>
+      )}
+
+      <CollectiveCaseBar roomId={room.id} />
+
+      {priv && (
+        <div style={{ padding: 18, background: 'var(--card-bg)', borderRadius: 'var(--radius)', textAlign: 'center', border: '1px solid var(--card-border)' }}>
+          <div style={{ fontSize: 12, opacity: 0.6 }}>Твоя тайна</div>
+          <div style={{ fontSize: 72, margin: '8px 0' }}>{priv.mySecret || '—'}</div>
+          <div style={{ fontSize: 14, opacity: 0.75 }}>Очки: <b style={{ color: 'var(--accent)' }}>{priv.myScore}</b></div>
+        </div>
+      )}
+
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)', flex: 1 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игровое поле</div>
+        {room.players.map((p: any) => (
+          <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', alignItems: 'center' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {p.avatarUrl ? <img src={resolveAssetUrl(p.avatarUrl) || ''} alt="" style={{ width: 22, height: 22, borderRadius: '50%', objectFit: 'cover' }} /> :
+                p.avatarEmoji ? <span style={{ fontSize: 18 }}>{p.avatarEmoji}</span> :
+                <span style={{ fontSize: 16 }}>👤</span>}
+              <span>{p.nickname}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <button onClick={() => onAction('move', { delta: 1 })} disabled={!priv?.isMyTurn}
+        style={{ ...btn('primary'), padding: 22, fontSize: 20, opacity: priv?.isMyTurn ? 1 : 0.4 }}>
+        {priv?.isMyTurn ? 'Сделать ход (+1)' : 'Не твой ход'}
+      </button>
+    </div>
+  );
+}
+
+function FinishedScreen({ results, onBack }: any) {
+  return (
+    <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <h1 style={{ fontSize: 26, textAlign: 'center', fontWeight: 800 }}>Матч завершён</h1>
+      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        {results?.map((r: any) => (
+          <div key={r.userId} style={{
+            display: 'flex', justifyContent: 'space-between',
+            padding: '9px 0', borderBottom: '1px solid var(--card-border)',
+          }}>
+            <span>#{r.place}</span>
+            <span>user {r.userId}</span>
+            <span style={{ color: 'var(--accent)' }}>{r.score}</span>
+          </div>
+        ))}
+      </div>
+      <button onClick={onBack} style={{ ...btn('primary'), padding: 18, fontSize: 17 }}>На главную</button>
+    </div>
+  );
+}
+
+const inputStyle: CSSProperties = {
+  width: '100%', padding: 14, fontSize: 15, marginTop: 8,
+  background: 'var(--bg-input, #0a0e1f)', color: 'var(--text, #e8ecf5)',
+  border: '1px solid var(--card-border, #242b52)', borderRadius: 12, outline: 'none',
+};
+
+function btn(kind: 'primary' | 'ghost'): CSSProperties {
+  if (kind === 'primary') return {
+    padding: '12px 22px', fontSize: 15, fontWeight: 700,
+    background: 'linear-gradient(90deg, var(--accent, #22d3ee), var(--gradient, #8b5cf6))',
+    color: '#fff', border: 'none', borderRadius: 12, cursor: 'pointer',
+    boxShadow: '0 6px 20px rgba(34,211,238,0.3)',
+  };
+  return {
+    padding: '8px 14px', fontSize: 13,
+    background: 'transparent', color: 'var(--text, #e8ecf5)',
+    border: '1px solid var(--card-border, #242b52)', borderRadius: 10, cursor: 'pointer',
+  };
+}
+
+function tabStyle(active: boolean): CSSProperties {
+  return {
+    flex: 1, padding: 13, fontSize: 14, fontWeight: 700,
+    background: active ? 'linear-gradient(90deg,#22d3ee,#8b5cf6)' : 'transparent',
+    color: active ? '#fff' : '#a9b2cc',
+    border: 'none', cursor: 'pointer',
+  };
+}
+
+const sBtn: CSSProperties = {
+  padding: '8px 12px', fontSize: 12, fontWeight: 700,
+  background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 7, cursor: 'pointer',
+};

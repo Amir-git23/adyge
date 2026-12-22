@@ -1,0 +1,435 @@
+import { db, now } from '../db/db.ts';
+import { AppError, HttpStatus } from '../utils/errors.ts';
+import type { GameModule } from '../../../shared/src/index.ts';
+import { updateStatsAfterMatch } from '../stats/stats.ts';
+import { distributeMatchRewards, type RewardResult } from '../economy/rewards.ts';
+import { checkAchievements, type UnlockedAchievement } from '../achievements/check.ts';
+import { getBalance } from '../economy/wallet.ts';
+
+export interface RoomRow {
+  id: number;
+  join_code: string;
+  game_module_id: string;
+  status: string;
+  settings_json: string | null;
+  is_active: number;
+  created_by: number | null;
+  created_at: number;
+  started_at: number | null;
+  finished_at: number | null;
+  closed_at: number | null;
+}
+
+export interface RoomPublicState {
+  id: number;
+  joinCode: string;
+  gameModuleId: string;
+  gameName?: string;
+  status: string;
+  settings: Record<string, any>;
+  isActive: boolean;
+  players: Array<{
+    userId: number;
+    nickname: string;
+    avatarItemId: number | null;
+    avatarAssetPath: string | null;
+    avatarEmoji: string | null;
+    avatarUrl: string | null;
+    titleName: string | null;
+    titleColor: string | null;
+    ready: boolean;
+    isModerator: boolean;
+    moderatorMode: string | null;
+    online: boolean;
+  }>;
+  createdAt: number;
+}
+
+export interface MatchEndInfo {
+  results: any[];
+  rewards: RewardResult[];
+  achievements: Array<{ userId: number; achievements: UnlockedAchievement[] }>;
+}
+
+export const onlineUsers = new Map<number, Set<string>>();
+export const gameModules = new Map<string, GameModule>();
+export const activeMatches = new Map<number, { moduleId: string; state: any; matchId: number; paused?: boolean }>();
+
+export function isOnline(userId: number): boolean {
+  return (onlineUsers.get(userId)?.size || 0) > 0;
+}
+
+export function generateRoomCode(): string {
+  for (let attempt = 0; attempt < 1000; attempt++) {
+    const code = String(100000 + Math.floor(Math.random() * 900000));
+    const exists = db.prepare("SELECT id FROM rooms WHERE join_code = ? AND status IN ('lobby','playing')").get(code);
+    if (!exists) return code;
+  }
+  throw new Error('Не удалось сгенерировать код комнаты');
+}
+
+export function createRoom(gameModuleId: string, settings: Record<string, any>, createdBy: number): RoomRow {
+  const mod = gameModules.get(gameModuleId);
+  if (!mod) throw new AppError('NOT_FOUND', 'Игровой модуль не найден', 404);
+  const code = generateRoomCode();
+  const ts = now();
+  const info = db.prepare(`
+    INSERT INTO rooms (join_code, game_module_id, status, settings_json, is_active, created_by, created_at)
+    VALUES (?, ?, 'lobby', ?, 0, ?, ?)
+  `).run(code, gameModuleId, JSON.stringify(settings || {}), createdBy, ts);
+  return db.prepare('SELECT * FROM rooms WHERE id = ?').get(Number(info.lastInsertRowid)) as RoomRow;
+}
+
+export function getRoomByCode(code: string): RoomRow | undefined {
+  return db.prepare('SELECT * FROM rooms WHERE join_code = ?').get(code) as RoomRow | undefined;
+}
+
+export function getRoomById(id: number): RoomRow | undefined {
+  return db.prepare('SELECT * FROM rooms WHERE id = ?').get(id) as RoomRow | undefined;
+}
+
+export function getRoomPublicState(roomId: number): RoomPublicState | null {
+  const room = getRoomById(roomId);
+  if (!room) return null;
+  const mod = gameModules.get(room.game_module_id);
+  const players = db.prepare(`
+    SELECT rp.user_id, rp.ready, u.nickname, u.avatar_item_id,
+           rm.mode as mod_mode,
+           ti.name as title_name, tr.color as title_color,
+           ai.asset_path as avatar_asset_path,
+           ai.preview_config as avatar_preview
+    FROM room_players rp
+    JOIN users u ON u.id = rp.user_id
+    LEFT JOIN room_moderators rm ON rm.room_id = rp.room_id AND rm.user_id = rp.user_id
+    LEFT JOIN user_equipped ue_t ON ue_t.user_id = u.id AND ue_t.slot = 'title'
+    LEFT JOIN items ti ON ti.id = ue_t.item_id
+    LEFT JOIN rarities tr ON tr.id = ti.rarity_id
+    LEFT JOIN items ai ON ai.id = u.avatar_item_id
+    WHERE rp.room_id = ? AND rp.left_at IS NULL
+    ORDER BY rp.joined_at ASC
+  `).all(roomId) as any[];
+
+  return {
+    id: room.id,
+    joinCode: room.join_code,
+    gameModuleId: room.game_module_id,
+    gameName: mod?.name || room.game_module_id,
+    status: room.status,
+    settings: room.settings_json ? JSON.parse(room.settings_json) : {},
+    isActive: room.is_active === 1,
+    players: players.map(p => {
+      let ap: any = null;
+      try { ap = p.avatar_preview ? JSON.parse(p.avatar_preview) : null; } catch {}
+      return {
+        userId: p.user_id,
+        nickname: p.nickname,
+        avatarItemId: p.avatar_item_id,
+        avatarAssetPath: p.avatar_asset_path ?? null,
+        avatarEmoji: ap?.emoji ?? null,
+        avatarUrl: ap?.url ?? null,
+        titleName: p.title_name ?? null,
+        titleColor: p.title_color ?? null,
+        ready: p.ready === 1,
+        isModerator: p.mod_mode !== null,
+        moderatorMode: p.mod_mode,
+        online: isOnline(p.user_id),
+      };
+    }),
+    createdAt: room.created_at,
+  };
+}
+
+export function joinRoom(userId: number, code: string, ready = false): RoomRow {
+  const room = getRoomByCode(code);
+  if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', HttpStatus.ROOM_NOT_FOUND);
+  if (room.status !== 'lobby') throw new AppError('ROOM_STATUS_INVALID', 'Комната уже не в лобби', HttpStatus.ROOM_STATUS_INVALID);
+
+  const inThisRoom = db.prepare('SELECT 1 FROM room_players WHERE room_id = ? AND user_id = ? AND left_at IS NULL').get(room.id, userId);
+  if (inThisRoom) return room;
+
+  const other = db.prepare(`
+    SELECT r.id, r.join_code FROM rooms r
+    JOIN room_players rp ON rp.room_id = r.id
+    WHERE rp.user_id = ? AND rp.left_at IS NULL AND r.status IN ('lobby','playing') AND r.id != ?
+  `).get(userId, room.id) as { id: number; join_code: string } | undefined;
+  if (other) throw new AppError('CONFLICT', 'Вы уже в другой активной комнате', 409, { otherRoomCode: other.join_code });
+
+  const mod = gameModules.get(room.game_module_id);
+  const maxPlayers = mod?.maxPlayers ?? 30;
+  const countRow = db.prepare('SELECT COUNT(*) as c FROM room_players WHERE room_id = ? AND left_at IS NULL').get(room.id) as { c: number };
+  if (countRow.c >= maxPlayers) throw new AppError('ROOM_FULL', 'Комната заполнена', HttpStatus.ROOM_FULL);
+
+  db.prepare('INSERT INTO room_players (room_id, user_id, joined_at, ready) VALUES (?, ?, ?, ?)').run(room.id, userId, now(), ready ? 1 : 0);
+  return room;
+}
+
+export function leaveRoom(userId: number): number | null {
+  const row = db.prepare(`
+    SELECT rp.room_id FROM room_players rp
+    JOIN rooms r ON r.id = rp.room_id
+    WHERE rp.user_id = ? AND rp.left_at IS NULL AND r.status IN ('lobby','playing')
+    LIMIT 1
+  `).get(userId) as { room_id: number } | undefined;
+  if (!row) return null;
+  db.prepare('UPDATE room_players SET left_at = ? WHERE room_id = ? AND user_id = ?').run(now(), row.room_id, userId);
+  db.prepare('DELETE FROM room_moderators WHERE room_id = ? AND user_id = ?').run(row.room_id, userId);
+  return row.room_id;
+}
+
+export function getUserActiveRoom(userId: number): RoomRow | null {
+  const row = db.prepare(`
+    SELECT r.* FROM rooms r
+    JOIN room_players rp ON rp.room_id = r.id
+    WHERE rp.user_id = ? AND rp.left_at IS NULL AND r.status IN ('lobby','playing')
+    LIMIT 1
+  `).get(userId) as RoomRow | undefined;
+  return row || null;
+}
+
+export function setRoomReady(roomId: number, userId: number, ready: boolean): void {
+  db.prepare('UPDATE room_players SET ready = ? WHERE room_id = ? AND user_id = ?').run(ready ? 1 : 0, roomId, userId);
+}
+
+export function closeRoom(roomId: number, _reason: string): void {
+  const ts = now();
+  db.prepare("UPDATE rooms SET status = 'closed', closed_at = ?, is_active = 0 WHERE id = ?").run(ts, roomId);
+  db.prepare('UPDATE room_players SET left_at = ? WHERE room_id = ? AND left_at IS NULL').run(ts, roomId);
+  activeMatches.delete(roomId);
+}
+
+export function getActiveRoom(): RoomRow | null {
+  const row = db.prepare("SELECT * FROM rooms WHERE is_active = 1 AND status IN ('lobby','playing') LIMIT 1").get() as RoomRow | undefined;
+  return row || null;
+}
+
+export function setActiveRoom(roomId: number | null): void {
+  if (roomId === null) {
+    db.prepare('UPDATE rooms SET is_active = 0').run();
+    return;
+  }
+  db.prepare('UPDATE rooms SET is_active = 0 WHERE is_active = 1').run();
+  db.prepare('UPDATE rooms SET is_active = 1 WHERE id = ?').run(roomId);
+}
+
+export function listRooms(filter?: { status?: string }): RoomRow[] {
+  if (filter?.status) {
+    return db.prepare('SELECT * FROM rooms WHERE status = ? ORDER BY created_at DESC LIMIT 200').all(filter.status) as RoomRow[];
+  }
+  return db.prepare('SELECT * FROM rooms ORDER BY created_at DESC LIMIT 200').all() as RoomRow[];
+}
+
+export function updateRoomSettings(roomId: number, settings: Record<string, any>): RoomRow {
+  const room = getRoomById(roomId);
+  if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', 404);
+  if (room.status !== 'lobby') throw new AppError('ROOM_STATUS_INVALID', 'Настройки можно менять только в лобби', 409);
+
+  db.prepare('UPDATE rooms SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings || {}), roomId);
+  const io = (globalThis as any).__io;
+  if (io) {
+    const state = getRoomPublicState(roomId);
+    if (state) io.to(`room:${roomId}`).emit('room:state', state);
+  }
+  return getRoomById(roomId)!;
+}
+
+export function restartRoom(roomId: number): void {
+  const room = getRoomById(roomId);
+  if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', 404);
+  if (room.status !== 'finished') throw new AppError('ROOM_STATUS_INVALID', 'Комната не завершена', 409);
+
+  db.prepare("UPDATE rooms SET status = 'lobby', started_at = NULL, finished_at = NULL WHERE id = ?").run(roomId);
+  activeMatches.delete(roomId);
+
+  const io = (globalThis as any).__io;
+  if (io) {
+    const state = getRoomPublicState(roomId);
+    if (state) io.to(`room:${roomId}`).emit('room:state', state);
+  }
+}
+
+// ==================== МАТЧИ ====================
+
+export function startMatch(roomId: number): void {
+  const room = getRoomById(roomId);
+  if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', 404);
+  if (room.status !== 'lobby') throw new AppError('ROOM_STATUS_INVALID', 'Комната не в лобби', 409);
+
+  const mod = gameModules.get(room.game_module_id);
+  if (!mod) throw new AppError('NOT_FOUND', 'Модуль игры не найден', 404);
+
+  const players = db.prepare(`
+    SELECT rp.user_id, u.nickname, u.avatar_item_id
+    FROM room_players rp
+    JOIN users u ON u.id = rp.user_id
+    WHERE rp.room_id = ? AND rp.left_at IS NULL
+    ORDER BY rp.joined_at ASC
+  `).all(roomId) as Array<{ user_id: number; nickname: string; avatar_item_id: number | null }>;
+
+  if (players.length < mod.minPlayers) throw new AppError('VALIDATION', `Нужно минимум ${mod.minPlayers} игроков`, 422);
+  if (players.length > mod.maxPlayers) throw new AppError('VALIDATION', `Максимум ${mod.maxPlayers} игроков`, 422);
+
+  const ts = now();
+  const state = mod.createState(
+    players.map(p => ({ userId: p.user_id, nickname: p.nickname, avatarItemId: p.avatar_item_id })),
+    room.settings_json ? JSON.parse(room.settings_json) : {},
+  );
+
+  const info = db.prepare('INSERT INTO matches (room_id, game_module_id, started_at) VALUES (?, ?, ?)')
+    .run(roomId, room.game_module_id, ts);
+  const matchId = Number(info.lastInsertRowid);
+
+  for (const p of players) {
+    db.prepare('INSERT INTO match_players (match_id, user_id) VALUES (?, ?)').run(matchId, p.user_id);
+  }
+
+  db.prepare("UPDATE rooms SET status = 'playing', started_at = ? WHERE id = ?").run(ts, roomId);
+  activeMatches.set(roomId, { moduleId: room.game_module_id, state, matchId, paused: false });
+}
+
+export function handleGameAction(
+  roomId: number,
+  userId: number,
+  action: string,
+  data: any,
+): { state: any; events: any[]; ended?: MatchEndInfo } {
+  const match = activeMatches.get(roomId);
+  if (!match) throw new AppError('ROOM_STATUS_INVALID', 'Матч не активен', 409);
+  if (match.paused) throw new AppError('ROOM_STATUS_INVALID', 'Матч на паузе', 409);
+
+  const mod = gameModules.get(match.moduleId);
+  if (!mod) throw new AppError('NOT_FOUND', 'Модуль игры не найден', 404);
+
+  const res = mod.onAction(match.state, userId, action, data);
+  match.state = res.state;
+  activeMatches.set(roomId, match);
+
+  if (mod.isFinished(match.state)) {
+    const ended = finishMatch(roomId, mod, match);
+    return { state: match.state, events: res.events, ended };
+  }
+  return { state: match.state, events: res.events };
+}
+
+export function finishMatch(
+  roomId: number,
+  mod: GameModule,
+  match: { state: any; matchId: number; moduleId: string },
+): MatchEndInfo {
+  const results = mod.getResults(match.state);
+  const ts = now();
+
+  db.prepare('UPDATE matches SET finished_at = ?, result_json = ? WHERE id = ?')
+    .run(ts, JSON.stringify(results), match.matchId);
+
+  for (const r of results) {
+    db.prepare('UPDATE match_players SET place = ?, score = ?, stats_json = ? WHERE match_id = ? AND user_id = ?')
+      .run(r.place, r.score || 0, JSON.stringify(r.stats || {}), match.matchId, r.userId);
+  }
+
+  try { updateStatsAfterMatch(match.matchId, match.moduleId, results); }
+  catch (e) { console.error('[stats]', e); }
+
+  let rewards: RewardResult[] = [];
+  try { rewards = distributeMatchRewards(match.matchId, match.moduleId, results); }
+  catch (e) { console.error('[rewards]', e); }
+
+  const achievements: Array<{ userId: number; achievements: UnlockedAchievement[] }> = [];
+  for (const r of results) {
+    try {
+      const unlocked = checkAchievements(r.userId);
+      if (unlocked.length) achievements.push({ userId: r.userId, achievements: unlocked });
+    } catch (e) { console.error('[achievements]', e); }
+  }
+
+  db.prepare("UPDATE rooms SET status = 'finished', finished_at = ? WHERE id = ?").run(ts, roomId);
+  activeMatches.delete(roomId);
+
+  return { results, rewards, achievements };
+}
+
+export function broadcastGameState(roomId: number, io: any): void {
+  const match = activeMatches.get(roomId);
+  if (!match) return;
+  const mod = gameModules.get(match.moduleId);
+  if (!mod) return;
+  io.to(`room:${roomId}`).emit('game:public', mod.getPublicView(match.state));
+  const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(roomId) as { user_id: number }[];
+  for (const p of players) {
+    io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(match.state, p.user_id));
+  }
+}
+
+export function broadcastMatchUpdate(
+  roomId: number,
+  moduleId: string,
+  state: any,
+  events: any[],
+  ended?: MatchEndInfo,
+): void {
+  const io = (globalThis as any).__io;
+  if (!io) return;
+  const mod = gameModules.get(moduleId);
+  if (!mod) return;
+
+  io.to(`room:${roomId}`).emit('game:public', mod.getPublicView(state));
+
+  const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL')
+    .all(roomId) as { user_id: number }[];
+  for (const p of players) {
+    io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(state, p.user_id));
+  }
+
+  for (const ev of events || []) {
+    io.to(`room:${roomId}`).emit('game:event', ev);
+  }
+
+  if (ended) {
+    io.to(`room:${roomId}`).emit('game:finished', { results: ended.results });
+
+    for (const rw of ended.rewards) {
+      const balance = getBalance(rw.userId);
+      io.to(`user:${rw.userId}`).emit('balance:update', { balance });
+      if (rw.currency > 0) {
+        io.to(`user:${rw.userId}`).emit('notification', {
+          type: 'reward', amount: rw.currency,
+          text: `+${rw.currency} жьгъе за матч`, breakdown: rw.breakdown,
+        });
+      }
+    }
+
+    for (const ua of ended.achievements) {
+      for (const ach of ua.achievements) {
+        io.to(`user:${ua.userId}`).emit('notification', {
+          type: 'achievement', text: `Достижение: ${ach.name}`, achievement: ach,
+        });
+      }
+    }
+
+    const roomState = getRoomPublicState(roomId);
+    if (roomState) io.to(`room:${roomId}`).emit('room:state', roomState);
+  }
+}
+
+export function tickActiveMatches(): void {
+  for (const [roomId, match] of Array.from(activeMatches.entries())) {
+    const mod = gameModules.get(match.moduleId);
+    if (!mod?.onTick) continue;
+
+    try {
+      const res = mod.onTick(match.state, now());
+      if (res.state === match.state && (!res.events || res.events.length === 0)) continue;
+
+      match.state = res.state;
+      activeMatches.set(roomId, match);
+
+      if (mod.isFinished(res.state)) {
+        const ended = finishMatch(roomId, mod, match);
+        broadcastMatchUpdate(roomId, match.moduleId, res.state, res.events || [], ended);
+      } else {
+        broadcastMatchUpdate(roomId, match.moduleId, res.state, res.events || []);
+      }
+    } catch (e) {
+      console.error('[tick]', e);
+    }
+  }
+}
