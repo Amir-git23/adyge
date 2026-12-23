@@ -35,8 +35,20 @@ export interface RoomPublicState {
     avatarAssetPath: string | null;
     avatarEmoji: string | null;
     avatarUrl: string | null;
+    avatarName: string | null;
+    avatarRarityName: string | null;
+    avatarRarityColor: string | null;
     titleName: string | null;
+    titleText: string | null;
     titleColor: string | null;
+    titleRarityName: string | null;
+    titleRarityColor: string | null;
+    titleGlow: boolean;
+    animation: any;
+    rating: number | null;
+    wins: number | null;
+    matchesPlayed: number | null;
+    winRate: number | null;
     ready: boolean;
     isModerator: boolean;
     moderatorMode: string | null;
@@ -95,9 +107,12 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
   const players = db.prepare(`
     SELECT rp.user_id, rp.ready, u.nickname, u.avatar_item_id,
            rm.mode as mod_mode,
-           ti.name as title_name, tr.color as title_color,
-           ai.asset_path as avatar_asset_path,
-           ai.preview_config as avatar_preview
+           ti.name as title_name, ti.preview_config as title_preview,
+           tr.name as title_rarity_name, tr.color as title_color,
+           ai.name as avatar_name, ai.preview_config as avatar_preview,
+           ar.name as avatar_rarity_name, ar.color as avatar_rarity_color,
+           an.preview_config as anim_preview,
+           ps.rating as game_rating, ps.wins as game_wins, ps.matches_played as game_matches
     FROM room_players rp
     JOIN users u ON u.id = rp.user_id
     LEFT JOIN room_moderators rm ON rm.room_id = rp.room_id AND rm.user_id = rp.user_id
@@ -105,9 +120,14 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
     LEFT JOIN items ti ON ti.id = ue_t.item_id
     LEFT JOIN rarities tr ON tr.id = ti.rarity_id
     LEFT JOIN items ai ON ai.id = u.avatar_item_id
+    LEFT JOIN rarities ar ON ar.id = ai.rarity_id
+    LEFT JOIN user_equipped ue_a ON ue_a.user_id = u.id AND ue_a.slot = 'animation_set'
+    LEFT JOIN items an ON an.id = ue_a.item_id
+    LEFT JOIN profile_stats ps ON ps.user_id = u.id
+      AND ps.game_module_id = ?
     WHERE rp.room_id = ? AND rp.left_at IS NULL
     ORDER BY rp.joined_at ASC
-  `).all(roomId) as any[];
+  `).all(room.game_module_id, roomId) as any[];
 
   return {
     id: room.id,
@@ -120,6 +140,13 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
     players: players.map(p => {
       let ap: any = null;
       try { ap = p.avatar_preview ? JSON.parse(p.avatar_preview) : null; } catch {}
+      let tp: any = null;
+      try { tp = p.title_preview ? JSON.parse(p.title_preview) : null; } catch {}
+      let anim: any = null;
+      try { anim = p.anim_preview ? JSON.parse(p.anim_preview) : null; } catch {}
+      const rating = typeof p.game_rating === 'number' ? p.game_rating : null;
+      const wins = typeof p.game_wins === 'number' ? p.game_wins : null;
+      const matches = typeof p.game_matches === 'number' ? p.game_matches : null;
       return {
         userId: p.user_id,
         nickname: p.nickname,
@@ -127,8 +154,20 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
         avatarAssetPath: p.avatar_asset_path ?? null,
         avatarEmoji: ap?.emoji ?? null,
         avatarUrl: ap?.url ?? null,
+        avatarName: p.avatar_name ?? null,
+        avatarRarityName: p.avatar_rarity_name ?? null,
+        avatarRarityColor: p.avatar_rarity_color ?? null,
         titleName: p.title_name ?? null,
-        titleColor: p.title_color ?? null,
+        titleText: tp?.text ?? null,
+        titleColor: tp?.color ?? p.title_color ?? null,
+        titleRarityName: p.title_rarity_name ?? null,
+        titleRarityColor: p.title_color ?? null,
+        titleGlow: tp?.glow !== false,
+        animation: anim,
+        rating,
+        wins,
+        matchesPlayed: matches,
+        winRate: matches && wins !== null && matches > 0 ? Math.round((wins / matches) * 100) : null,
         ready: p.ready === 1,
         isModerator: p.mod_mode !== null,
         moderatorMode: p.mod_mode,

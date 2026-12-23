@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { QRCodeCanvas } from 'qrcode.react';
 import { SERVER_URL, WS_URL, resolveAssetUrl } from './api';
@@ -9,6 +9,13 @@ import {
   isSpeechSupported, hasRuVoices, type VoiceConfig,
 } from './speech';
 import { pickLobbyPhrase } from './tvPhrases';
+import {
+  TV_THEMES, themeToStyle, resolveTheme, getSavedThemeChoice, saveThemeChoice,
+  rankOf, type TvTheme, type ThemeFx,
+} from './tvTheme';
+import {
+  pickEntryAnim, resetAnimPools, shopAnimToStyle, TV_GLOBAL_CSS,
+} from './tvAnims';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
@@ -68,7 +75,6 @@ function estimateRoundSeconds(rawSettings: any, players: number) {
   const night = num(s.stageSeconds, 20) * Math.max(1, activeRoles) + num(s.morningSeconds, 15);
   const speeches = s.speechesEnabled !== false ? num(s.speechSeconds, 25) * players : 0;
   const day = speeches + num(s.daySeconds, 120) + num(s.votingSeconds, 30) + num(s.voteResultSeconds, 15);
-  // раундов обычно 2–4 в зависимости от числа игроков
   const rounds = players >= 25 ? 6 : players >= 12 ? 5 : players >= 8 ? 4 : players >= 5 ? 3 : 2;
   return {
     perDay: day,
@@ -76,6 +82,105 @@ function estimateRoundSeconds(rawSettings: any, players: number) {
     total: (night + day) * rounds + num(s.revealSeconds, 30),
   };
 }
+
+// ─── Фоновые эффекты темы ────────────────────────────────────────────────────
+
+function ThemeFxBackground({ theme }: { theme: TvTheme }) {
+  const fx = theme.fx;
+  const particles = useMemo(() => {
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    switch (fx.particles) {
+      case 'embers':
+        return Array.from({ length: 22 }, (_, i) => ({
+          left: rnd(0, 100), size: rnd(4, 9), dur: rnd(4, 9), delay: rnd(0, 9),
+          color: i % 3 === 0 ? '#fde68a' : i % 3 === 1 ? '#f59e0b' : '#f97316',
+          cls: 'tv-ember-rise',
+        }));
+      case 'snow':
+        return Array.from({ length: 34 }, () => ({
+          left: rnd(0, 100), size: rnd(3, 8), dur: rnd(7, 15), delay: rnd(0, 14),
+          color: '#ffffff', cls: 'tv-snow-fall',
+        }));
+      case 'fireflies':
+        return Array.from({ length: 18 }, () => ({
+          left: rnd(0, 100), size: rnd(3, 6), dur: rnd(6, 12), delay: rnd(0, 10),
+          color: '#a3e635', cls: 'tv-fly-wander',
+        }));
+      case 'stars':
+        return Array.from({ length: 40 }, () => ({
+          left: rnd(0, 100), size: rnd(1.5, 3.5), dur: rnd(2, 6), delay: rnd(0, 5),
+          color: '#e2e8f0', cls: 'tv-star-twinkle',
+        }));
+      case 'petals':
+        return Array.from({ length: 16 }, () => ({
+          left: rnd(0, 100), size: rnd(5, 9), dur: rnd(8, 16), delay: rnd(0, 14),
+          color: '#fbbf24', cls: 'tv-petal-drift',
+        }));
+      default:
+        return [];
+    }
+  }, [theme.id]);
+
+  return (
+    <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: 0 }}>
+      {/* неоновая сетка */}
+      {fx.particles === 'neon' && (
+        <div style={{
+          position: 'absolute', inset: 0, opacity: 0.16,
+          background: 'linear-gradient(rgba(255,0,255,0.45) 1px, transparent 1px), linear-gradient(90deg, rgba(0,255,255,0.45) 1px, transparent 1px)',
+          backgroundSize: '90px 90px',
+          animation: 'tv-neon-move 3.2s linear infinite',
+        }} />
+      )}
+      {/* силуэт гор */}
+      {fx.mountains && (
+        <>
+          <svg viewBox="0 0 1440 320" preserveAspectRatio="none" style={{
+            position: 'absolute', bottom: -12, left: 0, width: '100%', height: '34vh',
+            opacity: 0.42, filter: 'blur(0.4px)',
+          }}>
+            <path fill="var(--tv-bg-accent)" d="M0,224 L120,160 L260,250 L400,120 L540,230 L660,90 L800,210 L940,140 L1080,240 L1220,110 L1340,200 L1440,150 L1440,320 L0,320 Z" />
+          </svg>
+          <svg viewBox="0 0 1440 220" preserveAspectRatio="none" style={{
+            position: 'absolute', bottom: -8, left: 0, width: '100%', height: '22vh',
+            opacity: 0.65,
+          }}>
+            <path fill="rgba(0,0,0,0.55)" d="M0,160 L180,90 L330,170 L480,70 L640,160 L820,100 L980,180 L1140,80 L1300,150 L1440,110 L1440,220 L0,220 Z" />
+          </svg>
+          <div style={{
+            position: 'absolute', bottom: 0, left: '-10%', width: '120%', height: '12vh',
+            background: 'linear-gradient(180deg, transparent, rgba(255,255,255,0.045))',
+            animation: 'tv-mist-drift 26s ease-in-out infinite',
+          }} />
+        </>
+      )}
+      {/* частицы */}
+      {particles.map((p, i) => (
+        <div key={`${theme.id}-${i}`} style={{
+          position: 'absolute',
+          left: `${p.left}%`,
+          bottom: p.cls === 'tv-snow-fall' || p.cls === 'tv-petal-drift' ? undefined : -10,
+          top: p.cls === 'tv-snow-fall' || p.cls === 'tv-petal-drift' ? -12 : undefined,
+          width: p.size, height: p.size, borderRadius: '50%',
+          background: p.color,
+          boxShadow: `0 0 ${p.size * 2.2}px ${p.color}`,
+          opacity: 0,
+          animation: `${p.cls} ${p.dur}s linear ${p.delay}s infinite`,
+        }} />
+      ))}
+      {/* пульсирующая виньетка */}
+      {fx.vignettePulse && (
+        <div style={{
+          position: 'absolute', inset: 0,
+          boxShadow: `inset 0 0 22vh var(--tv-accent)`,
+          animation: 'tv-vignette-pulse 5s ease-in-out infinite',
+        }} />
+      )}
+    </div>
+  );
+}
+
+// ─── Корневое приложение ─────────────────────────────────────────────────────
 
 function App() {
   const [room, setRoom] = useState<any>(null);
@@ -86,10 +191,20 @@ function App() {
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
+  const [themePanelOpen, setThemePanelOpen] = useState(false);
+  const [themeChoice, setThemeChoice] = useState<string>(() => getSavedThemeChoice());
   const socketRef = useRef<Socket | null>(null);
   const prevPlayersRef = useRef<number>(0);
   const prevSettingsRef = useRef<string>('');
   const prevRoomIdRef = useRef<number | null>(null);
+
+  const theme = useMemo(() => {
+    if (themeChoice !== 'auto') {
+      const t = TV_THEMES.find(t => t.id === themeChoice);
+      if (t) return t;
+    }
+    return resolveTheme(room?.gameModuleId);
+  }, [themeChoice, room?.gameModuleId]);
 
   function pushBanner(text: string, kind: EventBanner['kind'] = 'info', ms = 2500) {
     const id = Date.now() + Math.random();
@@ -153,7 +268,7 @@ function App() {
     s.on('emote:show', (e: any) => {
       const id = Date.now() + Math.random();
       setEmotes(prev => [...prev, { id, nickname: e.nickname, emoteId: e.emoteId }]);
-      setTimeout(() => setEmotes(prev => prev.filter(x => x.id !== id)), 3000);
+      setTimeout(() => setEmotes(prev => prev.filter(x => x.id !== id)), 3200);
     });
 
     s.on('game:event', (ev: any) => {
@@ -194,6 +309,7 @@ function App() {
       prevRoomIdRef.current = room.id;
       prevPlayersRef.current = room.players?.length || 0;
       prevSettingsRef.current = JSON.stringify(room.settings || {});
+      resetAnimPools();
       if (voiceOn) speakLobby(`${pickLobbyPhrase('welcome')} Комната ${room.gameName}. Введите код ${room.joinCode} на телефоне.`);
       return;
     }
@@ -238,19 +354,37 @@ function App() {
     applyRoomVoiceSettings(roomVoice);
   }, [JSON.stringify(roomVoice)]);
 
+  function chooseTheme(id: string) {
+    saveThemeChoice(id);
+    setThemeChoice(id);
+  }
+
   return (
-    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: '#070912', color: '#e8ecf5' }}>
-      <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+    <div style={{
+      display: 'flex', height: '100vh', overflow: 'hidden',
+      background: `radial-gradient(circle at 50% 30%, var(--tv-bg-accent), var(--tv-bg) 78%)`,
+      color: 'var(--tv-text)',
+      ...themeToStyle(theme),
+    }}>
+      <style>{TV_GLOBAL_CSS}</style>
+      <ThemeFxBackground theme={theme} />
+
+      <div style={{ flex: 1, overflow: 'auto', position: 'relative', zIndex: 1 }}>
         {emotes.length > 0 && (
-          <div style={{ position: 'fixed', right: 360, bottom: 32, display: 'flex', flexDirection: 'column', gap: 12, zIndex: 9999 }}>
+          <div style={{ position: 'fixed', left: 40, bottom: 36, display: 'flex', flexDirection: 'column', gap: 14, zIndex: 9999 }}>
             {emotes.map(e => (
               <div key={e.id} style={{
-                padding: '12px 20px', background: '#1c2030', borderRadius: 16,
-                border: '1px solid #3b0764', display: 'flex', alignItems: 'center', gap: 12,
-                fontSize: 28, boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+                padding: '14px 26px',
+                background: 'var(--tv-card)',
+                borderRadius: 20,
+                border: '2px solid var(--tv-accent)',
+                display: 'flex', alignItems: 'center', gap: 14,
+                fontSize: 30,
+                boxShadow: `0 10px 34px rgba(0,0,0,0.55), 0 0 26px var(--tv-glow)`,
+                animation: 'tv-emote-pop 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) both, tv-emote-float 2.4s ease-in-out 0.7s infinite',
               }}>
-                <span style={{ fontSize: 36 }}>{e.emoteId}</span>
-                <span style={{ fontSize: 16, opacity: 0.8 }}>{e.nickname}</span>
+                <span style={{ fontSize: 44, filter: 'drop-shadow(0 0 12px rgba(255,255,255,0.35))' }}>{e.emoteId}</span>
+                <span style={{ fontSize: 18, opacity: 0.85, fontWeight: 700 }}>{e.nickname}</span>
               </div>
             ))}
           </div>
@@ -260,12 +394,17 @@ function App() {
           <div style={{ position: 'fixed', top: 24, left: 0, right: 340, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, zIndex: 9999, pointerEvents: 'none' }}>
             {banners.map(b => (
               <div key={b.id} style={{
-                padding: b.kind === 'finish' ? '20px 44px' : '12px 24px',
-                background: b.kind === 'finish' ? '#166534' : '#7c3aed',
-                borderRadius: 16,
-                fontSize: b.kind === 'finish' ? 30 : 20,
-                fontWeight: 700,
-                boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+                padding: b.kind === 'finish' ? '22px 48px' : '14px 28px',
+                background: b.kind === 'finish'
+                  ? 'linear-gradient(135deg, #166534, #052e16)'
+                  : 'linear-gradient(135deg, #7c3aed, #312e81)',
+                borderRadius: 18,
+                border: b.kind === 'finish' ? '2px solid #4ade8088' : '2px solid #a78bfa88',
+                fontSize: b.kind === 'finish' ? 32 : 21,
+                fontWeight: 800,
+                letterSpacing: 0.5,
+                boxShadow: '0 14px 44px rgba(0,0,0,0.6)',
+                animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
               }}>{b.text}</div>
             ))}
           </div>
@@ -283,29 +422,46 @@ function App() {
       </div>
 
       <aside style={{
-        width: 320, borderLeft: '1px solid #1a2040', padding: 16,
-        background: 'linear-gradient(180deg, #0a0e1f 0%, #070912 100%)',
+        width: 320, borderLeft: '1px solid var(--tv-border)', padding: 16,
+        background: 'color-mix(in srgb, var(--tv-bg) 82%, black)',
+        backdropFilter: 'blur(6px)',
         display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto',
+        zIndex: 2,
       }}>
-        <button
-          onClick={() => { stopSpeaking(); setVoicePanelOpen(true); }}
-          title="Настройки озвучки"
-          style={{
-            position: 'absolute', top: 16, right: 336, zIndex: 10000,
-            padding: '8px 16px', fontSize: 14, fontWeight: 700,
-            background: 'rgba(13,17,36,0.9)', color: '#e8ecf5',
-            border: '1px solid #22d3ee55', borderRadius: 10, cursor: 'pointer',
-          }}
-        >
-          ⚙ Голос
-        </button>
+        <div style={{ position: 'absolute', top: 16, right: 336, zIndex: 10000, display: 'flex', gap: 8 }}>
+          <button
+            onClick={() => { stopSpeaking(); setThemePanelOpen(true); }}
+            title="Тема ТВ-экрана"
+            style={{
+              padding: '8px 16px', fontSize: 14, fontWeight: 700,
+              background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
+              border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
+            }}
+          >
+            🎨 Тема
+          </button>
+          <button
+            onClick={() => { stopSpeaking(); setVoicePanelOpen(true); }}
+            title="Настройки озвучки"
+            style={{
+              padding: '8px 16px', fontSize: 14, fontWeight: 700,
+              background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
+              border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
+            }}
+          >
+            ⚙ Голос
+          </button>
+        </div>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2 }}>ЖИВОЕ ТАБЛО</div>
-          <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: 3, color: '#22d3ee' }}>АДЫГЭ</div>
+          <div style={{
+            fontSize: 17, fontWeight: 900, letterSpacing: 4, color: 'var(--tv-accent)',
+            textShadow: '0 0 16px var(--tv-glow)',
+          }}>АДЫГЭ</div>
         </div>
 
         {liveBoard?.tournament && (
-          <SideCard title="🏆 Турнир" accent="#facc15">
+          <SideCard title="🏆 Турнир" accent="var(--tv-accent)">
             <div style={{ fontSize: 14, fontWeight: 700 }}>{liveBoard.tournament.name}</div>
             <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
               {liveBoard.tournament.status === 'active'
@@ -332,7 +488,7 @@ function App() {
             <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
               Ключей: {collectiveCase.keysCollected} / {collectiveCase.keysNeeded}
             </div>
-            <div style={{ marginTop: 6, height: 8, background: '#0a0e1f', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{ marginTop: 6, height: 8, background: 'rgba(0,0,0,0.4)', borderRadius: 4, overflow: 'hidden' }}>
               <div style={{
                 width: `${Math.min(100, (collectiveCase.keysCollected / collectiveCase.keysNeeded) * 100)}%`,
                 height: '100%', background: 'linear-gradient(90deg,#ec4899,#8b5cf6)',
@@ -366,12 +522,12 @@ function App() {
         </SideCard>
 
         {playLink && (
-          <div style={{ marginTop: 'auto', padding: 10, background: '#0a0e1f', borderRadius: 12, textAlign: 'center', border: '1px solid #1a2040' }}>
+          <div style={{ marginTop: 'auto', padding: 10, background: 'var(--tv-card)', borderRadius: 12, textAlign: 'center', border: '1px solid var(--tv-border)' }}>
             <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2, marginBottom: 6 }}>ВОЙТИ С ТЕЛЕФОНА</div>
             <div style={{ background: '#fff', padding: 8, borderRadius: 10, display: 'inline-block' }}>
               <QRCodeCanvas value={playLink.url} size={150} />
             </div>
-            <div style={{ fontSize: 11, color: '#22d3ee', marginTop: 6, fontWeight: 700 }}>{playLink.label}</div>
+            <div style={{ fontSize: 11, color: 'var(--tv-accent)', marginTop: 6, fontWeight: 700 }}>{playLink.label}</div>
             {room && (
               <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
                 Код: <b style={{ color: '#facc15', letterSpacing: 2 }}>{room.joinCode}</b>
@@ -387,15 +543,28 @@ function App() {
           onClose={() => setVoicePanelOpen(false)}
         />
       )}
+      {themePanelOpen && (
+        <ThemePickerPanel
+          current={themeChoice}
+          gameModuleId={room?.gameModuleId || null}
+          onChoose={chooseTheme}
+          onClose={() => setThemePanelOpen(false)}
+        />
+      )}
     </div>
   );
 }
 
+// ─── Вспомогательные компоненты ──────────────────────────────────────────────
+
 function SideCard({ title, accent, children }: { title: string; accent: string; children: any }) {
   return (
     <div style={{
-      padding: 12, background: '#0d1124', borderRadius: 12,
-      border: `1px solid ${accent}44`, boxShadow: `0 0 16px ${accent}11`,
+      padding: 12,
+      background: 'var(--tv-card)',
+      borderRadius: 'var(--tv-radius)',
+      border: '1px solid var(--tv-border)',
+      boxShadow: '0 0 16px var(--tv-glow)',
     }}>
       <div style={{ fontSize: 11, fontWeight: 700, color: accent, marginBottom: 8, letterSpacing: 1 }}>{title}</div>
       {children}
@@ -404,68 +573,146 @@ function SideCard({ title, accent, children }: { title: string; accent: string; 
 }
 
 function WaitingScreen() {
+  const tips = [
+    'Подключайтесь с телефона — код появится на экране.',
+    'Каждый горец получает скрытую роль. Никому не показывайте карту!',
+    'Побеждает та сторона, что разгадает тайну первой.',
+    'Звания растут с победами: Джигит, Всадник, Горец, Бек, Пщы…',
+    'Из магазина можно надеть тему, титул, анимацию и эмоции.',
+    'Коллективные кейсы открываются ключами всей команды.',
+  ];
+  const [tipIdx, setTipIdx] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTipIdx(i => (i + 1) % tips.length), 5200);
+    return () => clearInterval(t);
+  }, []);
+
   return (
     <div style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      minHeight: '100vh', padding: 40, gap: 18, position: 'relative', overflow: 'hidden',
-      background: 'radial-gradient(circle at 50% 35%, #101426, #070912)',
+      minHeight: '100vh', padding: 40, gap: 20, position: 'relative',
     }}>
-      <style>{`
-        @keyframes tv-float { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-14px) rotate(5deg); } }
-        @keyframes tv-glow { 0%, 100% { filter: drop-shadow(0 0 20px rgba(168,85,247,0.5)); } 50% { filter: drop-shadow(0 0 55px rgba(168,85,247,0.9)); } }
-        @keyframes tv-embers { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: translateY(-90vh) translateX(30px); opacity: 0; } }
-        @keyframes tv-fade { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
-        .tv-anim { animation: tv-fade 0.7s ease-out both; }
-      `}</style>
-      {/* искры костра */}
-      {Array.from({ length: 14 }, (_, i) => (
-        <div key={i} style={{
-          position: 'absolute', left: `${(i * 71) % 100}%`, bottom: -10,
-          width: 5 + (i % 3) * 2, height: 5 + (i % 3) * 2, borderRadius: '50%',
-          background: i % 2 ? '#fbbf24' : '#f97316',
-          boxShadow: '0 0 10px #fbbf24',
-          animation: `tv-embers ${4 + (i % 5)}s linear ${i * 0.6}s infinite`,
-        }} />
-      ))}
       <div style={{ fontSize: 96, animation: 'tv-float 5s ease-in-out infinite, tv-glow 3s ease-in-out infinite' }}>🏔</div>
-      <h1 className="tv-anim" style={{ fontSize: 76, margin: 0, letterSpacing: 10, color: '#e8ecf5', textShadow: '0 0 40px rgba(168,85,247,0.5)', animationDelay: '0.1s' }}>АДЫГЭ</h1>
-      <div className="tv-anim" style={{ fontSize: 22, opacity: 0.75, animationDelay: '0.25s' }}>Нет активной комнаты</div>
-      <div className="tv-anim" style={{ fontSize: 15, opacity: 0.5, animationDelay: '0.4s' }}>Создайте комнату в админке — и горцы соберутся у костра</div>
+      <h1 className="tv-anim" style={{
+        fontSize: 84, margin: 0, letterSpacing: 12, fontWeight: 900,
+        background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
+        backgroundSize: '200% 100%',
+        WebkitBackgroundClip: 'text',
+        backgroundClip: 'text',
+        color: 'transparent',
+        animation: 'tv-title-shine 6s linear infinite, tv-fade 0.7s ease-out both',
+      }}>АДЫГЭ</h1>
+      <div className="tv-anim" style={{ fontSize: 22, opacity: 0.75, animationDelay: '0.25s' }}>
+        Нет активной комнаты
+      </div>
+      <div key={tipIdx} style={{
+        fontSize: 17, opacity: 0.62, animation: 'tv-in-rise 0.8s ease-out both',
+        padding: '10px 26px', borderRadius: 14,
+        border: '1px dashed var(--tv-border)', background: 'var(--tv-card)',
+      }}>
+        💡 {tips[tipIdx]}
+      </div>
     </div>
   );
 }
 
-function PlayerRow({ p }: { p: any }) {
+// ─── Карточка игрока («игровое поле») ────────────────────────────────────────
+
+function PlayerCard({ p }: { p: any }) {
+  const entryAnim = useRef<string>(pickEntryAnim(p.userId));
+  const rank = rankOf(p.rating);
+  const animStyle = shopAnimToStyle(p.animation, 'var(--tv-accent)');
+  const rarityColor = p.avatarRarityColor || 'var(--tv-accent)';
+  const titleText = p.titleText || p.titleName;
+  const titleColor = p.titleColor || p.titleRarityColor || '#facc15';
+
   return (
     <div style={{
-      padding: '16px 22px', background: '#1c2030', borderRadius: 14,
-      border: p.ready ? '2px solid #4ade80' : '2px solid #2a3042',
-      minWidth: 190, display: 'flex', alignItems: 'center', gap: 14,
-      boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+      padding: '18px 22px',
+      background: p.ready
+        ? 'linear-gradient(150deg, var(--tv-card), rgba(74,222,128,0.10))'
+        : 'var(--tv-card)',
+      borderRadius: 'var(--tv-radius)',
+      border: p.ready ? '2px solid #4ade80' : '2px solid var(--tv-border)',
+      minWidth: 240,
+      display: 'flex', alignItems: 'center', gap: 16,
+      boxShadow: p.ready
+        ? '0 6px 22px rgba(0,0,0,0.4), 0 0 24px rgba(74,222,128,0.25)'
+        : '0 6px 22px rgba(0,0,0,0.4), 0 0 18px var(--tv-glow)',
+      animation: `${entryAnim.current} 0.85s cubic-bezier(0.2, 1.2, 0.35, 1) both`,
+      opacity: p.online ? 1 : 0.45,
+      position: 'relative',
+      transition: 'opacity 0.4s',
     }}>
-      {p.avatarUrl ? (
-        <img src={resolveAssetUrl(p.avatarUrl) || ''} alt=""
-          style={{ width: 44, height: 44, borderRadius: '50%', border: '2px solid #22d3ee', objectFit: 'cover' }} />
-      ) : p.avatarEmoji ? (
-        <div style={{ fontSize: 34 }}>{p.avatarEmoji}</div>
-      ) : (
-        <div style={{ fontSize: 30 }}>👤</div>
-      )}
-      <div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div style={{ fontSize: 22, fontWeight: 700 }}>{p.nickname}</div>
-          {p.isModerator && <span style={{ fontSize: 14, color: '#facc15' }}>⚙</span>}
-        </div>
-        {p.titleName && (
-          <div style={{ fontSize: 13, color: p.titleColor || '#facc15', marginTop: 2 }}>{p.titleName}</div>
+      {/* Аватар с рамкой редкости */}
+      <div style={{
+        width: 62, height: 62, borderRadius: '50%', flexShrink: 0,
+        padding: 3,
+        background: `conic-gradient(${rarityColor}, transparent 55%, ${rarityColor})`,
+        boxShadow: `0 0 ${p.avatarRarityColor ? 18 : 8}px ${rarityColor}55`,
+      }}>
+        {p.avatarUrl ? (
+          <img src={resolveAssetUrl(p.avatarUrl) || ''} alt=""
+            style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover', background: '#101426' }} />
+        ) : (
+          <div style={{
+            width: '100%', height: '100%', borderRadius: '50%',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: 'linear-gradient(135deg, rgba(34,211,238,0.18), rgba(139,92,246,0.18))',
+            fontSize: 34,
+          }}>{p.avatarEmoji || '👤'}</div>
         )}
-        <div style={{ fontSize: 11, opacity: p.online ? 0.7 : 0.4, marginTop: 2 }}>
-          {p.online ? '● в сети' : '○ не в сети'}
+      </div>
+
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {/* Ник + корона модератора */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div
+            style={{
+              fontSize: 23, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              ...(animStyle?.animation ? { display: 'inline-block', animation: animStyle.animation } : {}),
+            }}
+          >
+            {p.nickname}
+          </div>
+          {p.isModerator && <span title="Модератор" style={{ fontSize: 17 }}>👑</span>}
+        </div>
+
+        {/* Титул из магазина */}
+        {titleText && (
+          <div style={{
+            fontSize: 13.5, marginTop: 3, fontWeight: 700, color: titleColor,
+            textShadow: p.titleGlow === false ? 'none' : `0 0 10px ${titleColor}`,
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          }}>
+            «{titleText}»
+          </div>
+        )}
+
+        {/* Звание по рейтингу + винрейт */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+          <span style={{
+            fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 8,
+            background: `${rank.color}22`, border: `1px solid ${rank.color}66`, color: rank.color,
+          }}>
+            {rank.icon} {rank.name}{typeof p.rating === 'number' ? ` · ${p.rating}` : ''}
+          </span>
+          {p.winRate !== null && (
+            <span style={{ fontSize: 11.5, opacity: 0.65 }}>
+              Побед: <b style={{ color: '#4ade80' }}>{p.winRate}%</b>
+            </span>
+          )}
+        </div>
+
+        <div style={{ fontSize: 11, opacity: p.online ? 0.7 : 0.4, marginTop: 3 }}>
+          {p.online ? '● в сети' : '○ не в сети'} · {p.ready ? '✅ готов' : '… ожидает'}
         </div>
       </div>
     </div>
   );
 }
+
+// ─── Лобби — главное «игровое поле» ──────────────────────────────────────────
 
 function LobbyScreen({ room, lanIps, collectiveCase }: any) {
   const links = buildPlayUrls(lanIps, room.joinCode);
@@ -473,40 +720,55 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
   const rolesPreview = isAul ? previewAulRoles(room.players.length, room.settings) : null;
   const timeEst = isAul ? estimateRoundSeconds(room.settings, room.players.length) : null;
   const s = room.settings || {};
+  const readyCount = (room.players || []).filter((p: any) => p.ready).length;
+  const onlineCount = (room.players || []).filter((p: any) => p.online).length;
 
   return (
-    <div style={{ padding: 36, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 24, background: isAul ? 'radial-gradient(circle at 30% 20%, #1e1b4b, #05060c)' : 'transparent' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+    <div style={{ padding: 36, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 24 }}>
+      {/* Шапка игрового поля */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 20 }}>
         <div>
-          <h1 style={{ fontSize: 52, margin: 0, fontWeight: 900, letterSpacing: 2 }}>
+          <h1 style={{
+            fontSize: 54, margin: 0, fontWeight: 900, letterSpacing: 3,
+            background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
+            backgroundSize: '200% 100%',
+            WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+            animation: 'tv-title-shine 7s linear infinite',
+          }}>
             {room.gameName}
           </h1>
-          <div style={{ fontSize: 15, opacity: 0.6, marginTop: 6 }}>
-            Лобби · ожидание горцев · {room.players.length} в ауле
+          <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+            <Chip label="Горцев" value={String(room.players.length)} accent="var(--tv-accent)" />
+            <Chip label="В сети" value={String(onlineCount)} accent="#4ade80" />
+            <Chip label="Готовы" value={String(readyCount)} accent="#fbbf24" />
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <div style={{ fontSize: 28, padding: '12px 28px', background: '#1c2030', borderRadius: 18, border: '1px solid #2a3042' }}>
-            Код: <b style={{ letterSpacing: 8, color: '#facc15' }}>{room.joinCode}</b>
-          </div>
+        <div style={{
+          fontSize: 30, padding: '14px 32px',
+          background: 'var(--tv-card)',
+          borderRadius: 'var(--tv-radius)',
+          border: '2px solid var(--tv-border)',
+          boxShadow: '0 0 30px var(--tv-glow)',
+        }}>
+          Код: <b style={{ letterSpacing: 9, color: '#facc15', animation: 'tv-code-glow 2.6s ease-in-out infinite' }}>{room.joinCode}</b>
         </div>
       </div>
 
       <div style={{ flex: 1, display: 'flex', gap: 28 }}>
-        {/* Левая часть — игроки */}
-        <div style={{ flex: 1.2, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <h2 style={{ fontSize: 28, margin: 0, opacity: 0.9 }}>Горцы в ауле ({room.players.length})</h2>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignContent: 'flex-start' }}>
-            {room.players.map((p: any) => <PlayerRow key={p.userId} p={p} />)}
+        {/* Левая часть — карточки игроков */}
+        <div style={{ flex: 1.35, display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <h2 style={{ fontSize: 28, margin: 0, opacity: 0.92 }}>Горцы в ауле ({room.players.length})</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14, alignContent: 'flex-start' }}>
+            {room.players.map((p: any) => <PlayerCard key={p.userId} p={p} />)}
             {room.players.length === 0 && (
-              <div style={{ opacity: 0.55, fontSize: 20, padding: 20, border: '1px dashed #2a3042', borderRadius: 16 }}>
+              <div style={{ opacity: 0.55, fontSize: 20, padding: 22, border: '1px dashed var(--tv-border)', borderRadius: 16, gridColumn: '1 / -1' }}>
                 Пока никто не подключился. Отсканируйте QR справа.
               </div>
             )}
           </div>
 
           {collectiveCase && collectiveCase.status === 'collecting' && (
-            <div style={{ padding: 16, background: '#12172e', borderRadius: 16, border: '1px solid #ec489955', marginTop: 8 }}>
+            <div style={{ padding: 16, background: 'var(--tv-card)', borderRadius: 16, border: '1px solid #ec489955', marginTop: 8 }}>
               <div style={{ fontSize: 13, color: '#ec4899', fontWeight: 700, marginBottom: 6 }}>
                 🎁 Коллективный кейс: {collectiveCase.caseName}
               </div>
@@ -518,9 +780,10 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
         </div>
 
         {/* Правая часть — QR + настройки + роли */}
-        <div style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0 }}>
           <div style={{
-            padding: 18, background: '#0d1124', borderRadius: 18, border: '1px solid #22d3ee33',
+            padding: 18, background: 'var(--tv-card)', borderRadius: 'var(--tv-radius)',
+            border: '2px solid var(--tv-border)', boxShadow: '0 0 26px var(--tv-glow)',
             textAlign: 'center',
           }}>
             <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 2, marginBottom: 8 }}>
@@ -529,7 +792,7 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
             <div style={{ background: '#fff', padding: 12, borderRadius: 14, display: 'inline-block' }}>
               <QRCodeCanvas value={links[0]?.url || ''} size={links.length > 1 ? 180 : 240} />
             </div>
-            <div style={{ fontSize: 14, marginTop: 10, fontWeight: 700, color: '#22d3ee' }}>
+            <div style={{ fontSize: 14, marginTop: 10, fontWeight: 700, color: 'var(--tv-accent)' }}>
               {links[0]?.label}
             </div>
             <div style={{ fontSize: 13, opacity: 0.75, marginTop: 4 }}>
@@ -539,11 +802,12 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
 
           {isAul && (
             <div style={{
-              padding: 16, background: 'linear-gradient(145deg, #12172e, #1a1230)',
-              borderRadius: 18, border: '1px solid #a855f766',
-              boxShadow: '0 0 24px rgba(168,85,247,0.15)',
+              padding: 16,
+              background: 'linear-gradient(145deg, var(--tv-card), color-mix(in srgb, var(--tv-card) 85%, var(--tv-gradient)))',
+              borderRadius: 'var(--tv-radius)', border: '1px solid var(--tv-border)',
+              boxShadow: '0 0 24px var(--tv-glow)',
             }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: '#a855f7', marginBottom: 10, letterSpacing: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--tv-accent)', marginBottom: 10, letterSpacing: 1 }}>
                 🎭 РАСПРЕДЕЛЕНИЕ РОЛЕЙ (предпросмотр)
               </div>
               {rolesPreview && (
@@ -587,7 +851,7 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
           )}
 
           <div style={{
-            padding: 14, background: '#12172e', borderRadius: 14, border: '1px solid #2a3042',
+            padding: 14, background: 'var(--tv-card)', borderRadius: 14, border: '1px solid var(--tv-border)',
             fontSize: 13, opacity: 0.75, textAlign: 'center',
           }}>
             Старт игры — из админки. Настройки можно менять до старта.
@@ -598,12 +862,32 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
   );
 }
 
+function Chip({ label, value, accent }: { label: string; value: string; accent: string }) {
+  return (
+    <span style={{
+      fontSize: 15, fontWeight: 700, padding: '6px 16px', borderRadius: 12,
+      background: `${accent === 'var(--tv-accent)' ? 'var(--tv-card)' : accent + '1c'}`,
+      border: `1px solid ${accent === 'var(--tv-accent)' ? 'var(--tv-border)' : accent + '55'}`,
+      color: accent === 'var(--tv-accent)' ? 'var(--tv-text)' : accent,
+    }}>
+      {label}: <b>{value}</b>
+    </span>
+  );
+}
+
+// ─── Экран игры (не «аул») ───────────────────────────────────────────────────
+
 function GameScreen({ room, game }: any) {
   const turnPlayer = game.players?.find((p: any) => p.userId === game.turnUserId);
   return (
     <div style={{ padding: 40, minHeight: '100vh' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
-        <h1 style={{ fontSize: 40, margin: 0 }}>{room.gameName}</h1>
+        <h1 style={{
+          fontSize: 42, margin: 0, fontWeight: 900,
+          background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
+          backgroundSize: '200% 100%', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+          animation: 'tv-title-shine 7s linear infinite',
+        }}>{room.gameName}</h1>
         <div style={{ fontSize: 20, opacity: 0.7 }}>
           Раунд {game.round} {turnPlayer && <>· Ходит: <b style={{ color: '#facc15' }}>{turnPlayer.nickname}</b></>}
         </div>
@@ -611,25 +895,32 @@ function GameScreen({ room, game }: any) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
         {game.players?.map((p: any) => {
           const rp = room.players.find((x: any) => x.userId === p.userId);
+          const rank = rankOf(rp?.rating);
           return (
             <div key={p.userId} style={{
-              padding: 20, background: '#1c2030', borderRadius: 14,
+              padding: 20, background: 'var(--tv-card)', borderRadius: 'var(--tv-radius)',
+              border: '1px solid var(--tv-border)',
               outline: p.userId === game.turnUserId ? '3px solid #facc15' : 'none',
+              boxShadow: '0 0 18px var(--tv-glow)',
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 {rp?.avatarUrl ? (
                   <img src={resolveAssetUrl(rp.avatarUrl) || ''} alt=""
-                    style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover' }} />
-                ) : rp?.avatarEmoji ? (
-                  <span style={{ fontSize: 22 }}>{rp.avatarEmoji}</span>
-                ) : null}
-                <span style={{ fontSize: 20, opacity: 0.8 }}>{p.nickname}</span>
-                {rp?.titleName && (
+                    style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'cover', border: `2px solid ${rp.avatarRarityColor || 'var(--tv-accent)'}` }} />
+                ) : (
+                  <span style={{ fontSize: 24 }}>{rp?.avatarEmoji || '👤'}</span>
+                )}
+                <span style={{ fontSize: 20, opacity: 0.85, fontWeight: 700 }}>{p.nickname}</span>
+                {(rp?.titleText || rp?.titleName) && (
                   <span style={{
                     fontSize: 11, padding: '2px 6px', borderRadius: 4,
                     background: '#2a3042', color: rp.titleColor || '#facc15',
-                  }}>{rp.titleName}</span>
+                  }}>{rp.titleText || rp.titleName}</span>
                 )}
+                <span style={{
+                  fontSize: 10.5, padding: '2px 6px', borderRadius: 6,
+                  background: `${rank.color}22`, border: `1px solid ${rank.color}55`, color: rank.color,
+                }}>{rank.icon} {rank.name}</span>
               </div>
               <div style={{ fontSize: 40, fontWeight: 700, color: '#facc15' }}>{p.score}</div>
             </div>
@@ -641,6 +932,134 @@ function GameScreen({ room, game }: any) {
 }
 
 export default App;
+
+// ─── Панель выбора темы ТВ ───────────────────────────────────────────────────
+
+function ThemePickerPanel({
+  current, gameModuleId, onChoose, onClose,
+}: {
+  current: string;
+  gameModuleId: string | null;
+  onChoose: (id: string) => void;
+  onClose: () => void;
+}) {
+  const gameThemes = TV_THEMES.filter(t => t.appliesTo !== 'global');
+  const globalThemes = TV_THEMES.filter(t => t.appliesTo === 'global');
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 20000,
+      background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+    }} onClick={onClose}>
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{
+          width: 700, maxHeight: '86vh', overflow: 'auto',
+          background: 'linear-gradient(160deg, #12172e, #0a0e1f)',
+          border: '1px solid #22d3ee55', borderRadius: 20, padding: 28,
+          boxShadow: '0 20px 80px rgba(0,0,0,0.7)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div style={{ fontSize: 24, fontWeight: 900, color: '#22d3ee' }}>🎨 Тема ТВ-экрана</div>
+          <button onClick={onClose} style={{
+            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            background: '#1c2030', color: '#e8ecf5',
+            border: '1px solid #2a3042', borderRadius: 10, cursor: 'pointer',
+          }}>Закрыть</button>
+        </div>
+
+        <div style={{ fontSize: 13, opacity: 0.65, marginBottom: 16, lineHeight: 1.5 }}>
+          В режиме «Авто» ТВ сам берёт тему, отдельную для текущей игры (например,
+          «Ночь у костра» для Тайны горного аула), а если её нет — общую тему.
+          Выбор сохраняется на этом ТВ.
+        </div>
+
+        <button
+          onClick={() => onChoose('auto')}
+          style={{
+            width: '100%', textAlign: 'left', padding: 16, marginBottom: 16,
+            background: current === 'auto' ? 'rgba(34,211,238,0.14)' : '#0d1124',
+            border: current === 'auto' ? '2px solid #22d3ee' : '1px solid #2a3042',
+            borderRadius: 14, cursor: 'pointer', color: '#e8ecf5',
+          }}
+        >
+          <div style={{ fontSize: 16, fontWeight: 800, color: current === 'auto' ? '#22d3ee' : '#e8ecf5' }}>
+            🔄 Авто — подбирать под игру
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 3 }}>
+            Тема меняется автоматически при смене игры
+          </div>
+        </button>
+
+        {gameThemes.length > 0 && (
+          <>
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#a855f7', margin: '8px 0', letterSpacing: 1 }}>
+              ТЕМЫ ИГР
+            </div>
+            {gameThemes.map(t => (
+              <ThemeRow key={t.id} t={t} selected={current === t.id} onChoose={onChoose} />
+            ))}
+          </>
+        )}
+
+        <div style={{ fontSize: 13, fontWeight: 800, color: '#22d3ee', margin: '14px 0 8px', letterSpacing: 1 }}>
+          ОБЩИЕ ТЕМЫ
+        </div>
+        {globalThemes.map(t => (
+          <ThemeRow key={t.id} t={t} selected={current === t.id} onChoose={onChoose} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ThemeRow({ t, selected, onChoose }: { t: TvTheme; selected: boolean; onChoose: (id: string) => void }) {
+  return (
+    <button
+      onClick={() => onChoose(t.id)}
+      style={{
+        width: '100%', display: 'flex', alignItems: 'center', gap: 14, textAlign: 'left',
+        padding: 14, marginBottom: 10,
+        background: selected ? 'rgba(34,211,238,0.12)' : '#0d1124',
+        border: selected ? '2px solid #22d3ee' : '1px solid #2a3042',
+        borderRadius: 14, cursor: 'pointer', color: '#e8ecf5',
+      }}
+    >
+      <div style={{
+        width: 84, height: 52, borderRadius: 10, flexShrink: 0, position: 'relative', overflow: 'hidden',
+        background: `linear-gradient(135deg, ${t.vars.bg} 0%, ${t.vars.gradient}44 100%)`,
+        border: `1px solid ${t.vars.accent}66`,
+        boxShadow: `0 0 14px ${t.vars.accent}33`,
+      }}>
+        <div style={{
+          position: 'absolute', top: 8, left: 8, width: '52%', height: 5,
+          borderRadius: 3, background: t.vars.accent, boxShadow: `0 0 8px ${t.vars.accent}`,
+        }} />
+        <div style={{
+          position: 'absolute', bottom: 8, left: 8, right: 8, height: 14,
+          borderRadius: 5, background: t.vars.cardBg, border: `1px solid ${t.vars.accent}44`,
+        }} />
+      </div>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 16, fontWeight: 800 }}>
+          {t.name}
+          {t.appliesTo !== 'global' && (
+            <span style={{
+              marginLeft: 8, fontSize: 10, padding: '3px 8px', borderRadius: 6,
+              background: 'rgba(168,85,247,0.18)', border: '1px solid rgba(168,85,247,0.5)',
+              color: '#d8b4fe', fontWeight: 700,
+            }}>
+              для игры
+            </span>
+          )}
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.6, marginTop: 2 }}>{t.description}</div>
+      </div>
+      {selected && <div style={{ color: '#22d3ee', fontSize: 20 }}>✔</div>}
+    </button>
+  );
+}
 
 /* ==================== Панель настроек озвучки (ТВ) ==================== */
 
