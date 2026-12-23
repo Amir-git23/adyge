@@ -142,7 +142,7 @@ check('таймер вышел — ночь стартует без отстав
 // 8. Результаты
 const results = mountainAul.getResults(cur2);
 check('results содержат survived/daysPlayed', results.every(r => typeof (r.stats as any).survived === 'boolean'));
-check('версия 1.5.0', (mountainAul as any).version === '1.5.0');
+check('версия 1.5.1', (mountainAul as any).version === '1.5.1');
 
 console.log(fails === 0 ? '\nALL PASSED' : `\n${fails} FAILED`);
 process.exit(fails === 0 ? 0 : 1);

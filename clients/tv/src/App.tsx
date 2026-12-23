@@ -8,6 +8,7 @@ import {
   resetLocalVoiceConfig, hasLocalOverride, applyRoomVoiceSettings, listVoices,
   isSpeechSupported, hasRuVoices, type VoiceConfig,
 } from './speech';
+import { pickLobbyPhrase } from './tvPhrases';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
@@ -193,7 +194,7 @@ function App() {
       prevRoomIdRef.current = room.id;
       prevPlayersRef.current = room.players?.length || 0;
       prevSettingsRef.current = JSON.stringify(room.settings || {});
-      if (voiceOn) speakLobby(`Комната ${room.gameName}. Введите код ${room.joinCode} на телефоне.`);
+      if (voiceOn) speakLobby(`${pickLobbyPhrase('welcome')} Комната ${room.gameName}. Введите код ${room.joinCode} на телефоне.`);
       return;
     }
 
@@ -202,13 +203,13 @@ function App() {
     if (count > prevPlayersRef.current) {
       const newest = room.players[count - 1];
       if (voiceOn) {
-        speakLobby(newest ? `${newest.nickname} присоединился к аулу.` : 'Новый игрок присоединился.');
+        speakLobby(newest ? pickLobbyPhrase('joined', { name: newest.nickname }) : 'Новый игрок присоединился.');
       }
       if (count === 3 && room.gameModuleId === 'mountain_aul' && voiceOn) {
-        setTimeout(() => speakLobby('Горцев уже трое. Можно начинать.'), 1200);
+        setTimeout(() => speakLobby(pickLobbyPhrase('enough')), 1200);
       }
       if (count === 50 && voiceOn) {
-        setTimeout(() => speakLobby('Аул полон! Все пятьдесят горцев в сборе.'), 800);
+        setTimeout(() => speakLobby(pickLobbyPhrase('full')), 800);
       }
     }
     prevPlayersRef.current = count;
@@ -217,7 +218,7 @@ function App() {
     const sJson = JSON.stringify(room.settings || {});
     if (sJson !== prevSettingsRef.current) {
       prevSettingsRef.current = sJson;
-      if (voiceOn) speakLobby('Настройки игры обновлены.');
+      if (voiceOn) speakLobby(pickLobbyPhrase('settings'));
     }
   }, [room]);
 
@@ -404,10 +405,32 @@ function SideCard({ title, accent, children }: { title: string; accent: string; 
 
 function WaitingScreen() {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: 40, gap: 24 }}>
-      <h1 style={{ fontSize: 80, margin: 0, letterSpacing: 8 }}>АДЫГЭ</h1>
-      <p style={{ fontSize: 22, opacity: 0.7, margin: 0 }}>Нет активной комнаты</p>
-      <p style={{ fontSize: 15, opacity: 0.5, margin: 0 }}>Создайте комнату в админке</p>
+    <div style={{
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      minHeight: '100vh', padding: 40, gap: 18, position: 'relative', overflow: 'hidden',
+      background: 'radial-gradient(circle at 50% 35%, #101426, #070912)',
+    }}>
+      <style>{`
+        @keyframes tv-float { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-14px) rotate(5deg); } }
+        @keyframes tv-glow { 0%, 100% { filter: drop-shadow(0 0 20px rgba(168,85,247,0.5)); } 50% { filter: drop-shadow(0 0 55px rgba(168,85,247,0.9)); } }
+        @keyframes tv-embers { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 0.9; } 100% { transform: translateY(-90vh) translateX(30px); opacity: 0; } }
+        @keyframes tv-fade { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+        .tv-anim { animation: tv-fade 0.7s ease-out both; }
+      `}</style>
+      {/* искры костра */}
+      {Array.from({ length: 14 }, (_, i) => (
+        <div key={i} style={{
+          position: 'absolute', left: `${(i * 71) % 100}%`, bottom: -10,
+          width: 5 + (i % 3) * 2, height: 5 + (i % 3) * 2, borderRadius: '50%',
+          background: i % 2 ? '#fbbf24' : '#f97316',
+          boxShadow: '0 0 10px #fbbf24',
+          animation: `tv-embers ${4 + (i % 5)}s linear ${i * 0.6}s infinite`,
+        }} />
+      ))}
+      <div style={{ fontSize: 96, animation: 'tv-float 5s ease-in-out infinite, tv-glow 3s ease-in-out infinite' }}>🏔</div>
+      <h1 className="tv-anim" style={{ fontSize: 76, margin: 0, letterSpacing: 10, color: '#e8ecf5', textShadow: '0 0 40px rgba(168,85,247,0.5)', animationDelay: '0.1s' }}>АДЫГЭ</h1>
+      <div className="tv-anim" style={{ fontSize: 22, opacity: 0.75, animationDelay: '0.25s' }}>Нет активной комнаты</div>
+      <div className="tv-anim" style={{ fontSize: 15, opacity: 0.5, animationDelay: '0.4s' }}>Создайте комнату в админке — и горцы соберутся у костра</div>
     </div>
   );
 }

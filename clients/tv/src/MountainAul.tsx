@@ -1,9 +1,64 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { speak } from './speech';
+
+// ============================================================
+//  ТВ-ЭКРАН «Тайна горного аула» — главное игровое поле.
+//  Кинематографичные фазы, анимация на каждый случай,
+//  живые голоса, раскрытие ролей в финале.
+// ============================================================
+
+type PhraseStyle = {
+  color: string;
+  border: string;
+  bg: string;
+  anim: string;
+  icon: string;
+};
+
+// Уникальная анимация и стиль баннера под каждую категорию фразы
+const PHRASE_STYLES: Record<string, PhraseStyle> = {
+  reveal_start: { color: '#c4b5fd', border: '#a855f7', bg: 'rgba(46,16,101,0.55)', anim: 'aul-rise', icon: '🎭' },
+  stage_mafia: { color: '#fca5a5', border: '#dc2626', bg: 'rgba(80,7,7,0.6)', anim: 'aul-spot', icon: '🌑' },
+  stage_doctor: { color: '#86efac', border: '#16a34a', bg: 'rgba(5,46,22,0.55)', anim: 'aul-spot', icon: '💊' },
+  stage_commissar: { color: '#7dd3fc', border: '#0284c7', bg: 'rgba(12,41,82,0.55)', anim: 'aul-spot', icon: '🔍' },
+  stage_mistress: { color: '#f0abfc', border: '#c026d3', bg: 'rgba(59,7,100,0.55)', anim: 'aul-spot', icon: '🎭' },
+  night_fall: { color: '#a5b4fc', border: '#4338ca', bg: 'rgba(23,23,60,0.65)', anim: 'aul-fog', icon: '🌙' },
+  night_last_call: { color: '#fbbf24', border: '#d97706', bg: 'rgba(69,26,3,0.65)', anim: 'aul-shake', icon: '⏰' },
+  night_silent: { color: '#94a3b8', border: '#475569', bg: 'rgba(15,23,42,0.6)', anim: 'aul-rise', icon: '🌌' },
+  night_peaceful: { color: '#fde68a', border: '#f59e0b', bg: 'rgba(69,46,3,0.5)', anim: 'aul-sunburst', icon: '🌅' },
+  night_healed_only: { color: '#6ee7b7', border: '#10b981', bg: 'rgba(6,52,40,0.55)', anim: 'aul-heal', icon: '💚' },
+  night_death: { color: '#fca5a5', border: '#b91c1c', bg: 'rgba(76,5,5,0.7)', anim: 'aul-doom', icon: '🕯' },
+  day_start: { color: '#67e8f9', border: '#0891b2', bg: 'rgba(8,47,73,0.55)', anim: 'aul-rise', icon: '💬' },
+  speeches_start: { color: '#e9d5ff', border: '#9333ea', bg: 'rgba(59,7,100,0.55)', anim: 'aul-rise', icon: '🎤' },
+  speech_next: { color: '#e9d5ff', border: '#9333ea', bg: 'rgba(59,7,100,0.55)', anim: 'aul-rise', icon: '🎤' },
+  speech_last: { color: '#f5d0fe', border: '#a21caf', bg: 'rgba(70,4,90,0.6)', anim: 'aul-spot', icon: '🎤' },
+  speeches_end: { color: '#67e8f9', border: '#0891b2', bg: 'rgba(8,47,73,0.55)', anim: 'aul-rise', icon: '💬' },
+  voting_start: { color: '#f9a8d4', border: '#db2777', bg: 'rgba(83,7,55,0.6)', anim: 'aul-votepulse', icon: '🗳' },
+  vote_eliminated_mafia: { color: '#86efac', border: '#16a34a', bg: 'rgba(5,46,22,0.6)', anim: 'aul-flash', icon: '⚡' },
+  vote_eliminated_town: { color: '#cbd5e1', border: '#64748b', bg: 'rgba(30,41,59,0.65)', anim: 'aul-doom', icon: '🥀' },
+  vote_eliminated_neutral: { color: '#e2e8f0', border: '#64748b', bg: 'rgba(30,41,59,0.6)', anim: 'aul-rise', icon: '🌫' },
+  vote_tie: { color: '#fcd34d', border: '#d97706', bg: 'rgba(69,46,3,0.55)', anim: 'aul-shake', icon: '⚖️' },
+  vote_none: { color: '#cbd5e1', border: '#64748b', bg: 'rgba(30,41,59,0.6)', anim: 'aul-rise', icon: '🤫' },
+  game_over_town: { color: '#fcd34d', border: '#eab308', bg: 'rgba(59,46,3,0.5)', anim: 'aul-sunburst', icon: '🏆' },
+  game_over_mafia: { color: '#fca5a5', border: '#991b1b', bg: 'rgba(50,5,5,0.7)', anim: 'aul-doom', icon: '🌑' },
+};
+
+const PHASE_FALLBACK_STYLE: Record<string, string> = {
+  reveal: 'aul-rise', night: 'aul-fog', morning: 'aul-sunburst',
+  speeches: 'aul-rise', day: 'aul-rise', voting: 'aul-votepulse',
+  vote_result: 'aul-rise', finished: 'aul-sunburst',
+};
+
+function phraseStyle(category?: string, phase?: string): PhraseStyle {
+  if (category && PHRASE_STYLES[category]) return PHRASE_STYLES[category];
+  const anim = PHASE_FALLBACK_STYLE[phase || ''] || 'aul-rise';
+  return { color: '#e2e8f0', border: '#475569', bg: 'rgba(15,23,42,0.6)', anim, icon: '📜' };
+}
 
 export function MountainAulGameScreen({ room, game }: { room: any; game: any }) {
   const [now, setNow] = useState(Date.now());
-  const [tick, setTick] = useState(0); // для ротации имён отставших
+  const [tick, setTick] = useState(0); // ротация имён отставших
+  const [transition, setTransition] = useState<string | null>(null);
   const spokenRef = useRef<string>('');
 
   useEffect(() => {
@@ -18,8 +73,20 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
 
   const secondsLeft = game ? Math.max(0, Math.ceil((game.phaseEndsAt - now) / 1000)) : 0;
 
+  const phaseKey = `${game?.phase}|${game?.dayNumber}`;
+  const prevPhaseKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (prevPhaseKey.current !== phaseKey) {
+      prevPhaseKey.current = phaseKey;
+      if (game?.phase) {
+        setTransition(game.phase);
+        const t = setTimeout(() => setTransition(null), 1400);
+        return () => clearTimeout(t);
+      }
+    }
+  }, [phaseKey]);
+
   // ===== Озвучка =====
-  // 1. Фразы ведущего (фазы, стадии ночи) — по смене фразы
   useEffect(() => {
     if (!game?.settings?.voiceEnabled) return;
     if (!game?.phrase) return;
@@ -28,7 +95,6 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
     speak(game.phrase, { interrupt: true });
   }, [game?.phrase, game?.settings?.voiceEnabled]);
 
-  // 2. Отсчёт в последние 10 секунд: «Мафия, сделайте свой выбор — 10…1»
   const countdownKey =
     game?.phase === 'night' && game?.nightStage && game.nightStage.pending.length > 0 && secondsLeft <= 10 && secondsLeft > 0
       ? `night|${game.dayNumber}|${game.nightStage.role}|${game.nightStage.stageNumber}|${secondsLeft}`
@@ -51,7 +117,6 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
     }
   }, [countdownKey, game?.settings?.voiceEnabled]);
 
-  // Отставшие (для мигания и ротации имён)
   const laggers: string[] =
     game?.phase === 'night' && game?.nightStage
       ? game.nightStage.pending.map((p: any) => p.nickname)
@@ -64,407 +129,814 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
 
   if (!game) return <div style={{ padding: 40 }}>Загрузка…</div>;
 
+  const total = phaseTotalSeconds(game);
+  const timePct = total > 0 ? Math.max(0, Math.min(1, secondsLeft / total)) : 0;
+  const danger = secondsLeft <= 10;
+
   const min = Math.floor(secondsLeft / 60);
   const sec = secondsLeft % 60;
   const timeStr = min > 0 ? `${min}:${String(sec).padStart(2, '0')}` : `${sec}с`;
 
-  const phaseMeta: Record<string, { name: string; emoji: string; color: string; bg: string }> = {
-    reveal: { name: 'ОЗНАКОМЛЕНИЕ С РОЛЯМИ', emoji: '🎭', color: '#a855f7', bg: 'radial-gradient(circle at 50% 30%, #2e1065, #070912)' },
-    night: { name: `НОЧЬ ${game.dayNumber}`, emoji: '🌙', color: '#818cf8', bg: 'radial-gradient(circle at 50% 30%, #1e1b4b, #030712)' },
-    morning: { name: `УТРО ${game.dayNumber}`, emoji: '☀️', color: '#fbbf24', bg: 'radial-gradient(circle at 50% 30%, #78350f, #070912)' },
-    speeches: { name: `ВЫСТУПЛЕНИЯ · ДЕНЬ ${game.dayNumber}`, emoji: '🎤', color: '#c084fc', bg: 'radial-gradient(circle at 50% 30%, #4a1d96, #070912)' },
-    day: { name: `ОБЩЕЕ ОБСУЖДЕНИЕ · ДЕНЬ ${game.dayNumber}`, emoji: '💬', color: '#22d3ee', bg: 'radial-gradient(circle at 50% 30%, #0c4a6e, #070912)' },
-    voting: { name: 'ГОЛОСОВАНИЕ', emoji: '🗳', color: '#ec4899', bg: 'radial-gradient(circle at 50% 30%, #831843, #070912)' },
-    vote_result: { name: 'ИТОГ ГОЛОСОВАНИЯ', emoji: '📊', color: '#f87171', bg: 'radial-gradient(circle at 50% 30%, #7f1d1d, #070912)' },
-    finished: { name: 'ИГРА ЗАВЕРШЕНА', emoji: '🏆', color: '#4ade80', bg: 'radial-gradient(circle at 50% 30%, #14532d, #070912)' },
-  };
-
-  const pm = phaseMeta[game.phase] || phaseMeta.reveal;
+  const pm = phaseMeta(game);
+  const ps = phraseStyle(game.phraseCategory, game.phase);
   const isNight = game.phase === 'night';
   const isMorning = game.phase === 'morning';
+  const showRoles = game.settings?.showDeadRole !== false;
 
   return (
     <div style={{
       minHeight: '100vh', background: pm.bg, color: '#f1f5f9',
-      padding: 40, display: 'flex', flexDirection: 'column', gap: 24,
+      padding: '28px 44px 36px', display: 'flex', flexDirection: 'column', gap: 18,
       fontFamily: 'system-ui, -apple-system, sans-serif',
       position: 'relative', overflow: 'hidden',
     }}>
-      <style>{`
-        @keyframes aul-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-        @keyframes aul-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(248,113,113,0.55); } 50% { box-shadow: 0 0 60px 12px rgba(248,113,113,0.55); } }
-        @keyframes aul-fade-up { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes aul-phrase-in { 0% { opacity: 0; transform: translateY(18px) scale(0.97); } 60% { opacity: 1; } 100% { opacity: 1; transform: translateY(0) scale(1); } }
-        @keyframes aul-row-in { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: translateX(0); } }
-        @keyframes aul-dead-in { 0% { opacity: 0; transform: scale(0.85); filter: grayscale(0); } 100% { opacity: 1; transform: scale(1); filter: grayscale(1); } }
-        @keyframes aul-timer-pop { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
-        @keyframes aul-vote-pop { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.25); } 100% { transform: scale(1); opacity: 1; } }
-        @keyframes aul-moon-float { 0%, 100% { transform: translateY(0) rotate(-8deg); } 50% { transform: translateY(-18px) rotate(6deg); } }
-        @keyframes aul-sun-rise { 0% { transform: translateY(60px) scale(0.8); opacity: 0; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
-        @keyframes aul-star { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.9; } }
-        @keyframes aul-winner { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
-        @keyframes aul-confetti { 0% { transform: translateY(-40px) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0.3; } }
-        @keyframes aul-glow { 0%, 100% { filter: drop-shadow(0 0 30px currentColor); } 50% { filter: drop-shadow(0 0 60px currentColor); } }
-        .aul-anim-phase { animation: aul-fade-up 0.5s ease-out both; }
-        .aul-anim-phrase { animation: aul-phrase-in 0.55s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
-        .aul-anim-row { animation: aul-row-in 0.4s ease-out both; }
-        .aul-anim-dead { animation: aul-dead-in 0.6s ease-out both; }
-        .aul-anim-timer { animation: aul-timer-pop 0.9s ease-in-out infinite; }
-        .aul-anim-vote { animation: aul-vote-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
-        .aul-anim-winner { animation: aul-winner 0.8s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
-      `}</style>
+      <style>{GLOBAL_CSS}</style>
 
-      {/* Атмосферный слой: звёзды ночью, солнце утром */}
+      {/* ===== Атмосферные слои ===== */}
       {isNight && <AmbientNight />}
-      {isMorning && (
-        <div style={{
-          position: 'fixed', right: 60, top: 40, fontSize: 130,
-          animation: 'aul-sun-rise 1.2s ease-out both, aul-glow 3s ease-in-out 1.2s infinite',
-          color: '#fbbf24', pointerEvents: 'none',
-        }}>☀️</div>
-      )}
+      {isMorning && <AmbientMorning />}
+      {game.phase === 'day' && <AmbientDay />}
+      {game.phase === 'voting' && <AmbientVoting />}
+      <VillageSilhouette tint={pm.color} />
 
+      {/* ===== Кинематографичный переход между фазами ===== */}
+      {transition && <PhaseTransition kind={transition} />}
+
+      {/* ===== Шапка ===== */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 2 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 20 }} className="aul-anim-phase">
-          <div style={{ fontSize: 96, filter: `drop-shadow(0 0 30px ${pm.color})`, animation: 'aul-glow 3s ease-in-out infinite' }}>{pm.emoji}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 22 }} className="aul-rise">
+          <div style={{ fontSize: 88, filter: `drop-shadow(0 0 30px ${pm.color})`, animation: 'aul-glow 3s ease-in-out infinite' }}>{pm.emoji}</div>
           <div>
-            <div style={{ fontSize: 52, fontWeight: 900, letterSpacing: 4, color: pm.color, textShadow: `0 0 30px ${pm.color}` }}>
+            <div style={{ fontSize: 48, fontWeight: 900, letterSpacing: 3, color: pm.color, textShadow: `0 0 30px ${pm.color}`, lineHeight: 1.1 }}>
               {pm.name}
             </div>
-            <div style={{ fontSize: 18, opacity: 0.7, marginTop: 4 }}>Тайна горного аула · комната {room.joinCode}</div>
+            <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+              <Chip>Тайна горного аула</Chip>
+              <Chip accent="#facc15">комната {room.joinCode}</Chip>
+              {game.dayNumber > 0 && <Chip accent={pm.color}>{pm.dayLabel}</Chip>}
+            </div>
           </div>
         </div>
 
         {game.phase !== 'finished' && (
-          <div
-            className={secondsLeft <= 10 ? 'aul-anim-timer' : ''}
-            style={{
-              padding: '20px 40px', borderRadius: 24, background: 'rgba(0,0,0,0.45)',
-              border: `2px solid ${pm.color}55`,
-              fontSize: 72, fontWeight: 900, fontVariantNumeric: 'tabular-nums',
-              color: secondsLeft <= 10 ? '#f87171' : pm.color,
-              textShadow: `0 0 30px ${secondsLeft <= 10 ? '#f87171' : pm.color}`,
-              minWidth: 200, textAlign: 'center',
-            }}>
-            {timeStr}
-          </div>
+          <TimerRing
+            timeStr={timeStr}
+            pct={timePct}
+            color={danger ? '#f87171' : pm.color}
+            danger={danger}
+          />
         )}
       </div>
 
-      {/* Статистика дня: живых / выбыло / счёт голосов */}
-      <div style={{ display: 'flex', gap: 14, zIndex: 2, flexWrap: 'wrap' }}>
-        <div style={{ padding: '10px 22px', borderRadius: 14, background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.4)', fontSize: 20, fontWeight: 800, color: '#4ade80' }}>
-          🟢 Живых: {game.aliveCount}
-        </div>
-        <div style={{ padding: '10px 22px', borderRadius: 14, background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.4)', fontSize: 20, fontWeight: 800, color: '#f87171' }}>
-          ⚫ Выбыло: {game.dead.length}
-        </div>
+      {/* ===== Статистика ===== */}
+      <div style={{ display: 'flex', gap: 12, zIndex: 2, flexWrap: 'wrap' }}>
+        <StatChip color="#4ade80" icon="🟢" label="Живых" value={game.aliveCount} pulse />
+        <StatChip color="#f87171" icon="⚫" label="Выбыло" value={game.dead.length} />
         {game.phase === 'voting' && (
-          <div style={{
-            padding: '10px 22px', borderRadius: 14, fontSize: 20, fontWeight: 800, color: '#ec4899',
-            background: 'rgba(236,72,153,0.1)', border: '1px solid rgba(236,72,153,0.4)',
-          }}>
-            🗳 Проголосовало: {game.votedCount} / {game.aliveCount}
-          </div>
+          <StatChip color="#ec4899" icon="🗳" label="Проголосовало" value={`${game.votedCount} / ${game.aliveCount}`} pulse />
+        )}
+        {game.phase === 'night' && game.nightStage && (
+          <StatChip color="#a5b4fc" icon={game.nightStage.emoji} label={`Стадия ${game.nightStage.stageNumber}/${game.nightStage.totalStages}`} value={game.nightStage.roleName} />
         )}
       </div>
 
-      {/* Стадия ночи: кто ходит */}
-      {game.phase === 'night' && game.nightStage && (
-        <div className="aul-anim-phase" style={{
-          padding: '22px 40px', borderRadius: 24,
-          background: 'rgba(0,0,0,0.55)', border: '2px solid #818cf8aa',
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-            <span style={{ fontSize: 60 }}>{game.nightStage.emoji}</span>
-            <div>
-              <div style={{ fontSize: 40, fontWeight: 900, color: '#a5b4fc' }}>
-                Ходит: {game.nightStage.roleName}
-              </div>
-              <div style={{ fontSize: 18, opacity: 0.7, marginTop: 4 }}>
-                Стадия {game.nightStage.stageNumber} из {game.nightStage.totalStages}
-                {game.nightStage.pending.length > 0 && ` · ещё не выбрали: ${game.nightStage.pending.length}`}
-              </div>
-            </div>
-          </div>
-          {game.nightStage.pending.length > 0 && (
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#fbbf24', textAlign: 'right' }}>
-              {game.nightStage.pending.map((p: any) => p.nickname).join(', ')} — выбирайте
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Фраза ведущего */}
-      <div key={game.phrase} className="aul-anim-phrase" style={{
-        padding: '28px 40px', borderRadius: 24,
-        background: 'rgba(0,0,0,0.55)', border: `2px solid ${pm.color}88`,
-        fontSize: 34, fontWeight: 700, textAlign: 'center', lineHeight: 1.3,
-        color: '#fff', minHeight: 130,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      {/* ===== Фраза ведущего — центральный баннер ===== */}
+      <div key={game.phraseSeq ?? game.phrase} className={ps.anim} style={{
+        position: 'relative', zIndex: 2,
+        padding: '26px 44px', borderRadius: 26,
+        background: ps.bg, border: `2px solid ${ps.border}`,
+        boxShadow: `0 0 44px ${ps.border}44, inset 0 0 30px rgba(0,0,0,0.35)`,
+        fontSize: 34, fontWeight: 700, textAlign: 'center', lineHeight: 1.35,
+        color: ps.color, minHeight: 120,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18,
         animation: warning ? 'aul-blink 0.8s infinite' : undefined,
       }}>
-        {game.phrase}
+        <span style={{ fontSize: 42, animation: 'aul-float-soft 3s ease-in-out infinite' }}>{ps.icon}</span>
+        <span>{game.phrase}</span>
       </div>
 
-      {/* Экран ознакомления: кто готов, кто нет */}
-      {game.phase === 'reveal' && game.ack && (
-        <div className="aul-anim-phase" style={{
-          padding: 24, borderRadius: 20,
-          background: 'rgba(0,0,0,0.5)',
-          border: `2px solid ${game.ack.waiting.length > 0 ? 'rgba(250,204,21,0.5)' : 'rgba(74,222,128,0.5)'}`,
-          ...(game.ack.waiting.length > 0 && secondsLeft <= 10 ? {
-            borderColor: '#f87171',
-            animation: 'aul-pulse 1s infinite',
-          } : {}),
-        }}>
-          <div style={{ fontSize: 26, fontWeight: 800, marginBottom: 14, color: game.ack.waiting.length > 0 ? '#fbbf24' : '#4ade80' }}>
-            {game.ack.waiting.length > 0
-              ? `⚠ Ознакомились: ${game.ack.readyCount} / ${game.ack.totalCount}`
-              : '✓ Все ознакомились — начинаем!'}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-            <div>
-              <div style={{ fontSize: 18, fontWeight: 700, color: '#4ade80', marginBottom: 8 }}>Ознакомились</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {game.ack.ready.length === 0 && <span style={{ fontSize: 16, opacity: 0.5 }}>Пока никто…</span>}
-                {game.ack.ready.map((p: any, i: number) => (
-                  <span key={p.userId} className="aul-anim-row" style={{
-                    animationDelay: `${Math.min(i * 0.06, 1.2)}s`,
-                    padding: '6px 14px', borderRadius: 10,
-                    background: 'rgba(74,222,128,0.15)', border: '1px solid rgba(74,222,128,0.4)',
-                    fontSize: 18, fontWeight: 700,
-                  }}>✓ {p.nickname}</span>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div style={{ fontSize: 18, fontWeight: 700, color: '#f87171', marginBottom: 8 }}>Ещё не ознакомились</div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {game.ack.waiting.length === 0 && <span style={{ fontSize: 16, opacity: 0.5 }}>—</span>}
-                {game.ack.waiting.map((p: any) => (
-                  <span key={p.userId} style={{
-                    padding: '6px 14px', borderRadius: 10,
-                    background: 'rgba(248,113,113,0.15)', border: '1px solid rgba(248,113,113,0.4)',
-                    fontSize: 18, fontWeight: 700,
-                  }}>⏳ {p.nickname}</span>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* ===== Специфичные панели фаз ===== */}
+      {game.phase === 'reveal' && game.ack && <RevealPanel game={game} secondsLeft={secondsLeft} />}
 
-      {/* Выступления: большой экран текущего спикера */}
-      {game.phase === 'speeches' && game.speech && (
-        <div className="aul-anim-phase" style={{
-          padding: '26px 40px', borderRadius: 24,
-          background: 'linear-gradient(120deg, rgba(74,29,150,0.55), rgba(0,0,0,0.6))',
-          border: '2px solid #c084fc',
-          display: 'flex', alignItems: 'center', gap: 32,
-          boxShadow: '0 0 50px rgba(192,132,252,0.25)',
-        }}>
-          <div style={{ fontSize: 96, animation: 'aul-glow 2.5s ease-in-out infinite' }}>🎤</div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 20, opacity: 0.75, letterSpacing: 2 }}>
-              СЕЙЧАС ГОВОРИТ · ВЫСТУПЛЕНИЕ {game.speech.index} ИЗ {game.speech.total}
-            </div>
-            <div style={{ fontSize: 64, fontWeight: 900, color: '#e9d5ff', textShadow: '0 0 40px rgba(192,132,252,0.6)' }}>
-              {game.speech.nickname}
-            </div>
-          </div>
-          <div style={{ textAlign: 'right', maxWidth: 420 }}>
-            <div style={{ fontSize: 16, opacity: 0.75, marginBottom: 8 }}>
-              Дальше выступают:
-            </div>
-            <div style={{ fontSize: 22, fontWeight: 700, color: '#d8b4fe' }}>
-              {game.speech.upcoming.length > 0
-                ? game.speech.upcoming.slice(0, 4).map((p: any) => p.nickname).join(' → ') + (game.speech.upcoming.length > 4 ? ` → … (${game.speech.upcoming.length})` : '')
-                : 'последнее выступление'}
-            </div>
-            <div style={{ marginTop: 10, height: 10, borderRadius: 5, overflow: 'hidden', background: 'rgba(0,0,0,0.5)' }}>
-              <div style={{
-                height: '100%', width: `${(game.speech.index / game.speech.total) * 100}%`,
-                background: 'linear-gradient(90deg, #c084fc, #8b5cf6)',
-                transition: 'width 0.5s ease',
-              }} />
-            </div>
-          </div>
-        </div>
-      )}
+      {game.phase === 'night' && game.nightStage && <NightPanel game={game} />}
 
-      {/* Мигающее предупреждение с именами отставших (последние 10 секунд) */}
+      {game.phase === 'speeches' && game.speech && <SpeechPanel game={game} secondsLeft={secondsLeft} total={total} />}
+
+      {/* ===== Мигающее предупреждение отставшим ===== */}
       {game.phase !== 'reveal' && warning && rotateName && (
         <div key={rotateName} style={{
-          padding: '20px 36px', borderRadius: 20, textAlign: 'center',
-          background: 'rgba(127,29,29,0.6)', border: '3px solid #f87171',
+          position: 'relative', zIndex: 2,
+          padding: '16px 36px', borderRadius: 20, textAlign: 'center',
+          background: 'rgba(127,29,29,0.65)', border: '3px solid #f87171',
           animation: 'aul-blink 0.8s infinite',
         }}>
-          <div style={{ fontSize: 38, fontWeight: 900, color: '#fca5a5' }}>
+          <div style={{ fontSize: 36, fontWeight: 900, color: '#fca5a5' }}>
             🙏 {rotateName}, пожалуйста, сделайте свой выбор!
           </div>
-          <div style={{ fontSize: 20, opacity: 0.85, marginTop: 6 }}>
+          <div style={{ fontSize: 18, opacity: 0.85, marginTop: 4 }}>
             Все отставшие: {waitingNames.join(', ')} · осталось {secondsLeft}с
           </div>
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 320px', gap: 24, flex: 1, minHeight: 0 }}>
-        {/* Живые */}
-        <div style={{
-          padding: 24, borderRadius: 20,
-          background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(74,222,128,0.4)',
-          overflow: 'auto',
-        }}>
-          <div style={{ fontSize: 26, fontWeight: 800, color: '#4ade80', marginBottom: 16 }}>
-            🟢 Живые ({game.alive.length})
-            {game.phase === 'voting' && (
-              <span style={{ fontSize: 16, opacity: 0.75, marginLeft: 12 }}>
-                живой счёт голосов
-              </span>
-            )}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {game.alive.map((p: any, i: number) => {
-              const maxVotes = game.phase === 'voting' || game.phase === 'vote_result'
-                ? Math.max(0, ...game.alive.map((x: any) => x.votes || 0)) : 0;
-              const isLeader = maxVotes > 0 && (p.votes || 0) === maxVotes;
-              return (
-                <div key={p.userId} className={p.votes > 0 ? 'aul-anim-row' : ''} style={{
-                  animationDelay: `${Math.min(i * 0.04, 1)}s`,
-                  padding: '14px 20px', borderRadius: 12,
-                  background: isLeader ? 'rgba(236,72,153,0.22)' : 'rgba(74,222,128,0.08)',
-                  border: isLeader ? '2px solid #ec4899' : '1px solid rgba(74,222,128,0.25)',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                  fontSize: 22, fontWeight: 600,
-                }}>
-                  <span>{p.nickname}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {isLeader && game.phase === 'voting' && (
-                      <span style={{ fontSize: 14, fontWeight: 800, color: '#f9a8d4' }}>лидирует</span>
-                    )}
-                    {p.votes > 0 && (
-                      <span key={p.votes} className="aul-anim-vote" style={{
-                        padding: '4px 14px', borderRadius: 12,
-                        background: isLeader ? '#ec4899' : 'rgba(239,68,68,0.85)',
-                        color: '#fff',
-                        fontSize: 18, fontWeight: 800,
-                      }}>
-                        {p.votes} 🗳
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+      {/* ===== Игровое поле: игроки + хроника ===== */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 320px', gap: 20, flex: 1, minHeight: 0, zIndex: 2 }}>
+        <PlayersBoard game={game} />
+        <DeadBoard game={game} showRoles={showRoles} />
+        <Chronicle game={game} />
+      </div>
 
-        {/* Мёртвые */}
-        <div style={{
-          padding: 24, borderRadius: 20,
-          background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(248,113,113,0.4)',
-          overflow: 'auto',
-        }}>
-          <div style={{ fontSize: 26, fontWeight: 800, color: '#f87171', marginBottom: 16 }}>
-            ⚫ Выбыли ({game.dead.length})
+      {/* ===== Итог голосования ===== */}
+      {game.phase === 'vote_result' && game.lastVote && <VoteResultPanel game={game} />}
+
+      {/* ===== Финал ===== */}
+      {game.phase === 'finished' && (
+        <WinnerOverlay game={game} />
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+//  Вспомогательные компоненты
+// ============================================================
+
+function phaseMeta(game: any) {
+  const meta: Record<string, { name: string; emoji: string; color: string; bg: string; dayLabel: string }> = {
+    reveal: { name: 'ОЗНАКОМЛЕНИЕ С РОЛЯМИ', emoji: '🎭', color: '#a855f7', bg: 'radial-gradient(circle at 50% 30%, #2e1065, #070912)', dayLabel: 'Карты розданы' },
+    night: { name: `НОЧЬ ${game.dayNumber}`, emoji: '🌙', color: '#818cf8', bg: 'radial-gradient(circle at 50% 30%, #1e1b4b, #030712)', dayLabel: `Ночь ${game.dayNumber}` },
+    morning: { name: `УТРО ${game.dayNumber}`, emoji: '☀️', color: '#fbbf24', bg: 'radial-gradient(circle at 50% 30%, #78350f, #070912)', dayLabel: `День ${game.dayNumber}` },
+    speeches: { name: 'ВЫСТУПЛЕНИЯ', emoji: '🎤', color: '#c084fc', bg: 'radial-gradient(circle at 50% 30%, #4a1d96, #070912)', dayLabel: `День ${game.dayNumber}` },
+    day: { name: 'ОБЩЕЕ ОБСУЖДЕНИЕ', emoji: '💬', color: '#22d3ee', bg: 'radial-gradient(circle at 50% 30%, #0c4a6e, #070912)', dayLabel: `День ${game.dayNumber}` },
+    voting: { name: 'ГОЛОСОВАНИЕ', emoji: '🗳', color: '#ec4899', bg: 'radial-gradient(circle at 50% 30%, #831843, #070912)', dayLabel: `День ${game.dayNumber}` },
+    vote_result: { name: 'ИТОГ ГОЛОСОВАНИЯ', emoji: '📊', color: '#f87171', bg: 'radial-gradient(circle at 50% 30%, #7f1d1d, #070912)', dayLabel: `День ${game.dayNumber}` },
+    finished: { name: 'ИГРА ЗАВЕРШЕНА', emoji: '🏆', color: '#4ade80', bg: 'radial-gradient(circle at 50% 30%, #14532d, #070912)', dayLabel: 'Финал' },
+  };
+  return meta[game.phase] || meta.reveal;
+}
+
+function phaseTotalSeconds(game: any): number {
+  const t = game?.settings?.timers || {};
+  switch (game?.phase) {
+    case 'reveal': return t.revealSeconds || 30;
+    case 'night': return t.stageSeconds || 20;
+    case 'morning': return t.morningSeconds || 15;
+    case 'speeches': return t.speechSeconds || 25;
+    case 'day': return t.daySeconds || 120;
+    case 'voting': return t.votingSeconds || 30;
+    case 'vote_result': return t.voteResultSeconds || 15;
+    default: return 0;
+  }
+}
+
+function Chip({ children, accent }: { children: any; accent?: string }) {
+  return (
+    <span style={{
+      padding: '4px 14px', borderRadius: 999, fontSize: 15, fontWeight: 800,
+      background: accent ? `${accent}1f` : 'rgba(255,255,255,0.07)',
+      border: `1px solid ${accent ? accent + '55' : 'rgba(255,255,255,0.15)'}`,
+      color: accent || 'rgba(255,255,255,0.75)',
+      letterSpacing: 1,
+    }}>{children}</span>
+  );
+}
+
+function StatChip({ icon, label, value, color, pulse }: any) {
+  return (
+    <div className={pulse ? 'aul-heartbeat' : ''} style={{
+      padding: '8px 20px', borderRadius: 14, fontSize: 19, fontWeight: 800,
+      background: `${color}14`, border: `1px solid ${color}55`, color,
+      display: 'flex', alignItems: 'center', gap: 8,
+    }}>
+      <span style={{ fontSize: 22 }}>{icon}</span>
+      <span style={{ opacity: 0.8 }}>{label}:</span>
+      <span style={{ minWidth: 28, textAlign: 'center' }}>{value}</span>
+    </div>
+  );
+}
+
+/** Таймер — круговой индикатор с цифрами */
+function TimerRing({ timeStr, pct, color, danger }: { timeStr: string; pct: number; color: string; danger: boolean }) {
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  return (
+    <div className={danger ? 'aul-heartbeat' : ''} style={{ position: 'relative', width: 136, height: 136, zIndex: 2 }}>
+      <svg width={136} height={136} style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={68} cy={68} r={R} fill="rgba(0,0,0,0.45)" stroke="rgba(255,255,255,0.12)" strokeWidth={9} />
+        <circle
+          cx={68} cy={68} r={R} fill="none"
+          stroke={color} strokeWidth={9} strokeLinecap="round"
+          strokeDasharray={C}
+          strokeDashoffset={C * (1 - pct)}
+          style={{ transition: 'stroke-dashoffset 0.4s linear, stroke 0.4s', filter: `drop-shadow(0 0 8px ${color})` }}
+        />
+      </svg>
+      <div style={{
+        position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: 34, fontWeight: 900, color, fontVariantNumeric: 'tabular-nums',
+        textShadow: `0 0 20px ${color}`,
+      }}>{timeStr}</div>
+    </div>
+  );
+}
+
+/** Фуллскрин-переход между фазами */
+function PhaseTransition({ kind }: { kind: string }) {
+  const cfg: Record<string, { bg: string; icon: string; cls: string }> = {
+    night: { bg: 'radial-gradient(circle at 50% 45%, rgba(30,27,75,0.92), rgba(2,4,16,0.97))', icon: '🌙', cls: 'aul-tr-night' },
+    morning: { bg: 'radial-gradient(circle at 50% 45%, rgba(120,53,15,0.9), rgba(7,9,18,0.96))', icon: '☀️', cls: 'aul-tr-morning' },
+    day: { bg: 'radial-gradient(circle at 50% 45%, rgba(8,51,68,0.9), rgba(7,9,18,0.96))', icon: '💬', cls: 'aul-tr-day' },
+    voting: { bg: 'radial-gradient(circle at 50% 45%, rgba(131,24,67,0.9), rgba(7,9,18,0.96))', icon: '🗳', cls: 'aul-tr-voting' },
+    vote_result: { bg: 'radial-gradient(circle at 50% 45%, rgba(90,10,10,0.9), rgba(7,9,18,0.96))', icon: '📊', cls: 'aul-tr-day' },
+    speeches: { bg: 'radial-gradient(circle at 50% 45%, rgba(74,29,150,0.9), rgba(7,9,18,0.96))', icon: '🎤', cls: 'aul-tr-day' },
+    reveal: { bg: 'radial-gradient(circle at 50% 45%, rgba(46,16,101,0.9), rgba(7,9,18,0.96))', icon: '🎭', cls: 'aul-tr-day' },
+    finished: { bg: 'radial-gradient(circle at 50% 45%, rgba(20,83,45,0.9), rgba(7,9,18,0.97))', icon: '🏆', cls: 'aul-tr-morning' },
+  };
+  const c = cfg[kind] || cfg.day;
+  return (
+    <div key={kind + Math.random()} style={{
+      position: 'fixed', inset: 0, zIndex: 50, pointerEvents: 'none',
+      background: c.bg, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      animation: `${c.cls} 1.4s ease-out both`,
+    }}>
+      <div style={{
+        fontSize: 130, animation: 'aul-tr-icon 1.4s cubic-bezier(0.2,1.2,0.4,1) both',
+        filter: 'drop-shadow(0 0 60px rgba(255,255,255,0.45))',
+      }}>{c.icon}</div>
+    </div>
+  );
+}
+
+/** Ознакомление с ролями */
+function RevealPanel({ game, secondsLeft }: any) {
+  const ack = game.ack;
+  const done = ack.waiting.length === 0;
+  return (
+    <div className="aul-rise" style={{
+      position: 'relative', zIndex: 2, padding: 22, borderRadius: 22,
+      background: 'rgba(0,0,0,0.5)',
+      border: `2px solid ${done ? 'rgba(74,222,128,0.5)' : 'rgba(250,204,21,0.5)'}`,
+      ...( !done && secondsLeft <= 10 ? { borderColor: '#f87171', animation: 'aul-pulse 1s infinite' } : {}),
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div style={{ fontSize: 25, fontWeight: 900, color: done ? '#4ade80' : '#fbbf24' }}>
+          {done ? '✓ Все ознакомились — начинаем!' : `⚠ Ознакомились: ${ack.readyCount} / ${ack.totalCount}`}
+        </div>
+        {!done && (
+          <div style={{ minWidth: 220, height: 12, borderRadius: 6, overflow: 'hidden', background: 'rgba(0,0,0,0.5)' }}>
+            <div style={{
+              height: '100%', width: `${(ack.readyCount / Math.max(1, ack.totalCount)) * 100}%`,
+              background: 'linear-gradient(90deg, #fbbf24, #f59e0b)',
+              boxShadow: '0 0 12px #fbbf24', transition: 'width 0.4s ease',
+            }} />
           </div>
-          {game.dead.length === 0 && (
-            <div style={{ fontSize: 18, opacity: 0.5 }}>Пока никто не покидал аул…</div>
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {game.dead.map((p: any) => (
-              <div key={p.userId} className="aul-anim-dead" style={{
-                padding: '12px 20px', borderRadius: 12,
-                background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.25)',
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                fontSize: 20, fontWeight: 600,
-              }}>
-                <span style={{ opacity: 0.85 }}>{p.nickname}</span>
-                <span style={{ fontSize: 14, opacity: 0.7 }}>
-                  {p.cause === 'mafia' ? `🌑 ночь ${p.dayNumber}` : `🗳 день ${p.dayNumber}`}
-                </span>
-              </div>
+        )}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+        <div>
+          <div style={{ fontSize: 17, fontWeight: 700, color: '#4ade80', marginBottom: 8 }}>Ознакомились</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {ack.ready.length === 0 && <span style={{ fontSize: 16, opacity: 0.5 }}>Пока никто…</span>}
+            {ack.ready.map((p: any, i: number) => (
+              <span key={p.userId} className="aul-row" style={{
+                animationDelay: `${Math.min(i * 0.06, 1.2)}s`,
+                padding: '6px 14px', borderRadius: 10,
+                background: 'rgba(74,222,128,0.15)', border: '1px solid rgba(74,222,128,0.4)',
+                fontSize: 18, fontWeight: 700,
+              }}>✓ {p.nickname}</span>
             ))}
           </div>
         </div>
-
-        {/* Хроника аула */}
-        <div style={{
-          padding: 20, borderRadius: 20,
-          background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(168,85,247,0.35)',
-          overflow: 'auto', display: 'flex', flexDirection: 'column',
-        }}>
-          <div style={{ fontSize: 20, fontWeight: 800, color: '#c084fc', marginBottom: 12 }}>
-            📜 Хроника аула
-          </div>
-          {(!game.log || game.log.length === 0) && (
-            <div style={{ fontSize: 15, opacity: 0.5 }}>Пока тихо…</div>
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {(game.log || []).map((e: any, i: number) => (
-              <div key={`${e.ts}-${i}`} className="aul-anim-row" style={{
-                animationDelay: `${Math.min(i * 0.05, 0.6)}s`,
-                padding: '8px 12px', borderRadius: 10,
-                background: 'rgba(168,85,247,0.08)', border: '1px solid rgba(168,85,247,0.2)',
-                fontSize: 13, lineHeight: 1.4, opacity: 1 - i * 0.06,
-              }}>
-                <span style={{ opacity: 0.55, marginRight: 6 }}>{phaseDayLabel(e)}</span>
-                {e.text}
-              </div>
+        <div>
+          <div style={{ fontSize: 17, fontWeight: 700, color: '#f87171', marginBottom: 8 }}>Ещё не ознакомились</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {ack.waiting.length === 0 && <span style={{ fontSize: 16, opacity: 0.5 }}>—</span>}
+            {ack.waiting.map((p: any, i: number) => (
+              <span key={p.userId} className="aul-row" style={{
+                animationDelay: `${Math.min(i * 0.06, 1.2)}s`,
+                padding: '6px 14px', borderRadius: 10,
+                background: 'rgba(248,113,113,0.15)', border: '1px solid rgba(248,113,113,0.4)',
+                fontSize: 18, fontWeight: 700,
+              }}>⏳ {p.nickname}</span>
             ))}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
 
-      {game.phase === 'vote_result' && game.lastVote && (
-        <div className="aul-anim-phase" style={{
-          padding: 24, borderRadius: 20,
-          background: 'rgba(0,0,0,0.5)', border: '2px solid #ef4444',
-        }}>
-          <div style={{ fontSize: 24, fontWeight: 800, color: '#f87171', marginBottom: 12 }}>
-            📊 Результат голосования
+/** Ночь: кто ходит — кинематографичная карточка */
+function NightPanel({ game }: any) {
+  const st = game.nightStage;
+  const dots = Array.from({ length: st.totalStages }, (_, i) => i);
+  const style = phraseStyle('stage_' + st.role, 'night');
+  return (
+    <div key={`${st.role}-${st.stageNumber}`} className="aul-rise" style={{
+      position: 'relative', zIndex: 2,
+      padding: '20px 40px', borderRadius: 24,
+      background: style.bg, border: `2px solid ${style.border}`,
+      boxShadow: `0 0 50px ${style.border}55`,
+      display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+      overflow: 'hidden',
+    }}>
+      <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 8, background: style.border, boxShadow: `0 0 24px ${style.border}` }} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
+        <span style={{ fontSize: 64, animation: 'aul-float-soft 3.5s ease-in-out infinite', filter: `drop-shadow(0 0 24px ${style.border})` }}>{st.emoji}</span>
+        <div>
+          <div style={{ fontSize: 40, fontWeight: 900, color: style.color }}>
+            Ходит: {st.roleName}
           </div>
-          {Object.entries(game.lastVote.votesByTarget).length === 0 && (
-            <div style={{ fontSize: 20, opacity: 0.7 }}>Никто не голосовал</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 8 }}>
+            {dots.map(i => (
+              <div key={i} style={{
+                width: i === st.stageNumber - 1 ? 34 : 14, height: 8, borderRadius: 4,
+                background: i === st.stageNumber - 1 ? style.color : i < st.stageNumber - 1 ? `${style.color}77` : 'rgba(255,255,255,0.18)',
+                boxShadow: i === st.stageNumber - 1 ? `0 0 10px ${style.color}` : 'none',
+                transition: 'all 0.4s ease',
+              }} />
+            ))}
+            {st.pending.length > 0 && (
+              <span style={{ fontSize: 18, fontWeight: 700, color: '#fbbf24', marginLeft: 8 }}>
+                · ещё не выбрали: {st.pending.length}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+      {st.pending.length > 0 && (
+        <div className="aul-shimmer" style={{
+          fontSize: 21, fontWeight: 800, color: '#fbbf24', textAlign: 'right', maxWidth: 420,
+          padding: '10px 18px', borderRadius: 14, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.35)',
+        }}>
+          {st.pending.map((p: any) => p.nickname).join(', ')} — выбирайте
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Выступления: подиум текущего спикера */
+function SpeechPanel({ game, secondsLeft, total }: any) {
+  const sp = game.speech;
+  const pct = total > 0 ? Math.max(0, Math.min(1, secondsLeft / total)) : 0;
+  const isLast = sp.index >= sp.total;
+  return (
+    <div key={`${sp.userId}-${sp.index}`} className="aul-rise" style={{
+      position: 'relative', zIndex: 2,
+      padding: '24px 44px', borderRadius: 26,
+      background: 'linear-gradient(120deg, rgba(74,29,150,0.6), rgba(0,0,0,0.65))',
+      border: '2px solid #c084fc',
+      boxShadow: '0 0 60px rgba(192,132,252,0.3)',
+      display: 'flex', alignItems: 'center', gap: 34,
+      overflow: 'hidden',
+    }}>
+      {/* пульсирующее кольцо вокруг микрофона */}
+      <div style={{ position: 'relative', width: 110, height: 110, flexShrink: 0 }}>
+        <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid #c084fc', animation: 'aul-ripple 2s ease-out infinite' }} />
+        <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid #c084fc', animation: 'aul-ripple 2s ease-out 1s infinite' }} />
+        <div style={{
+          position: 'absolute', inset: 10, borderRadius: '50%', background: 'rgba(147,51,234,0.25)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 52,
+          animation: 'aul-float-soft 2.5s ease-in-out infinite',
+        }}>🎤</div>
+      </div>
+
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 18, opacity: 0.8, letterSpacing: 2, marginBottom: 6 }}>
+          СЕЙЧАС ГОВОРИТ · ВЫСТУПЛЕНИЕ {sp.index} ИЗ {sp.total}{isLast ? ' · ПОСЛЕДНЕЕ' : ''}
+        </div>
+        <div style={{ fontSize: 58, fontWeight: 900, color: '#f3e8ff', textShadow: '0 0 40px rgba(192,132,252,0.7)', lineHeight: 1.05 }}>
+          {sp.nickname}
+        </div>
+        <div style={{ marginTop: 10, height: 12, borderRadius: 6, overflow: 'hidden', background: 'rgba(0,0,0,0.5)' }}>
+          <div style={{
+            height: '100%', width: `${(sp.index / sp.total) * 100}%`,
+            background: 'linear-gradient(90deg, #c084fc, #8b5cf6)',
+            boxShadow: '0 0 14px #c084fc', transition: 'width 0.5s ease',
+          }} />
+        </div>
+      </div>
+
+      <div style={{ textAlign: 'right', maxWidth: 430 }}>
+        <div style={{ fontSize: 15, opacity: 0.75, marginBottom: 8 }}>Дальше выступают:</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
+          {sp.upcoming.length === 0 && (
+            <span style={{ fontSize: 18, fontWeight: 700, color: '#e9d5ff' }}>последнее выступление</span>
           )}
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {Object.entries(game.lastVote.votesByTarget).map(([uid, count]: any) => {
-              const p = game.dead.find((d: any) => d.userId === Number(uid))
-                || game.alive.find((a: any) => a.userId === Number(uid));
-              return (
-                <div key={uid} className="aul-anim-vote" style={{
-                  padding: '10px 18px', borderRadius: 12,
-                  background: 'rgba(239,68,68,0.2)', border: '1px solid #ef4444',
-                  fontSize: 20, fontWeight: 700,
-                }}>
-                  {p?.nickname || `#${uid}`}: {count}
+          {sp.upcoming.slice(0, 6).map((p: any, i: number) => (
+            <span key={p.userId} className="aul-row" style={{
+              animationDelay: `${i * 0.08}s`,
+              padding: '4px 12px', borderRadius: 999, fontSize: 15, fontWeight: 700,
+              background: 'rgba(192,132,252,0.12)', border: '1px solid rgba(192,132,252,0.35)', color: '#e9d5ff',
+            }}>{p.nickname}</span>
+          ))}
+          {sp.upcoming.length > 6 && (
+            <span style={{ fontSize: 15, opacity: 0.7, alignSelf: 'center' }}>+{sp.upcoming.length - 6}</span>
+          )}
+        </div>
+        <div style={{ marginTop: 10, fontSize: 26, fontWeight: 900, color: pct < 0.35 ? '#f87171' : '#c084fc', fontVariantNumeric: 'tabular-nums' }}>
+          ⏱ {secondsLeft}с
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Живые игроки с барами голосов */
+function PlayersBoard({ game }: any) {
+  const voting = game.phase === 'voting' || game.phase === 'vote_result';
+  const maxVotes = voting ? Math.max(0, ...game.alive.map((x: any) => x.votes || 0)) : 0;
+  return (
+    <div style={{
+      padding: 20, borderRadius: 22,
+      background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(74,222,128,0.4)',
+      overflow: 'auto',
+    }}>
+      <div style={{ fontSize: 24, fontWeight: 800, color: '#4ade80', marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>🟢 Живые ({game.alive.length})</span>
+        {game.phase === 'voting' && <span style={{ fontSize: 14, opacity: 0.75 }}>живой счёт голосов</span>}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {game.alive.map((p: any, i: number) => {
+          const votes = p.votes || 0;
+          const isLeader = maxVotes > 0 && votes === maxVotes;
+          return (
+            <div key={p.userId} className={votes > 0 ? 'aul-row' : 'aul-row'} style={{
+              animationDelay: `${Math.min(i * 0.03, 0.8)}s`,
+              padding: '10px 16px', borderRadius: 14,
+              background: isLeader ? 'rgba(236,72,153,0.18)' : 'rgba(74,222,128,0.07)',
+              border: isLeader ? '2px solid #ec4899' : '1px solid rgba(74,222,128,0.22)',
+              position: 'relative', overflow: 'hidden',
+            }}>
+              {/* полоса голосов на фоне карточки */}
+              {voting && maxVotes > 0 && votes > 0 && (
+                <div style={{
+                  position: 'absolute', left: 0, top: 0, bottom: 0,
+                  width: `${(votes / maxVotes) * 100}%`,
+                  background: isLeader
+                    ? 'linear-gradient(90deg, rgba(236,72,153,0.3), rgba(236,72,153,0.08))'
+                    : 'linear-gradient(90deg, rgba(239,68,68,0.22), rgba(239,68,68,0.05))',
+                  transition: 'width 0.5s ease',
+                }} />
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'relative' }}>
+                <span style={{ fontSize: 20, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {isLeader && <span style={{ fontSize: 18, animation: 'aul-float-soft 2s ease-in-out infinite' }}>👑</span>}
+                  {p.nickname}
+                  {isLeader && game.phase === 'voting' && (
+                    <span style={{ fontSize: 12, fontWeight: 900, color: '#f9a8d4', letterSpacing: 1 }}>ЛИДИРУЕТ</span>
+                  )}
+                </span>
+                {voting && (
+                  <span key={votes} className="aul-vote-pop" style={{
+                    padding: '3px 13px', borderRadius: 12,
+                    background: votes > 0 ? (isLeader ? '#ec4899' : 'rgba(239,68,68,0.85)') : 'rgba(255,255,255,0.1)',
+                    color: '#fff', fontSize: 16, fontWeight: 900,
+                    boxShadow: votes > 0 ? '0 0 16px rgba(236,72,153,0.5)' : 'none',
+                  }}>
+                    {votes} 🗳
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Выбывшие с раскрытием роли */
+function DeadBoard({ game, showRoles }: any) {
+  return (
+    <div style={{
+      padding: 20, borderRadius: 22,
+      background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(248,113,113,0.4)',
+      overflow: 'auto',
+    }}>
+      <div style={{ fontSize: 24, fontWeight: 800, color: '#f87171', marginBottom: 14 }}>
+        ⚫ Выбыли ({game.dead.length})
+      </div>
+      {game.dead.length === 0 && (
+        <div style={{ fontSize: 17, opacity: 0.5 }}>Пока никто не покидал аул…</div>
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {game.dead.map((p: any) => (
+          <div key={p.userId} className="aul-dead-in" style={{
+            padding: '10px 16px', borderRadius: 14,
+            background: p.isMafia && showRoles ? 'rgba(153,27,27,0.18)' : 'rgba(248,113,113,0.07)',
+            border: p.isMafia && showRoles ? '1px solid rgba(220,38,38,0.5)' : '1px solid rgba(248,113,113,0.22)',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          }}>
+            <div>
+              <div style={{ fontSize: 19, fontWeight: 700, opacity: 0.85, textDecoration: 'line-through', textDecorationColor: 'rgba(248,113,113,0.6)' }}>
+                {p.nickname}
+              </div>
+              {showRoles && p.roleName && (
+                <div style={{ fontSize: 13, fontWeight: 700, marginTop: 2, color: p.isMafia ? '#fca5a5' : '#cbd5e1' }}>
+                  {p.roleEmoji} {p.roleName}
                 </div>
-              );
-            })}
+              )}
+            </div>
+            <span style={{ fontSize: 13, opacity: 0.7, textAlign: 'right' }}>
+              {p.cause === 'mafia' ? `🌑 убит ночью ${p.dayNumber}` : `🗳 изгнан в день ${p.dayNumber}`}
+            </span>
           </div>
-        </div>
-      )}
+        ))}
+      </div>
+    </div>
+  );
+}
 
-      {game.phase === 'finished' && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 5, pointerEvents: 'none' }}>
-          {game.winner === 'town' && <Confetti />}
-        </div>
+/** Хроника аула */
+function Chronicle({ game }: any) {
+  return (
+    <div style={{
+      padding: 18, borderRadius: 22,
+      background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(168,85,247,0.35)',
+      overflow: 'auto', display: 'flex', flexDirection: 'column',
+    }}>
+      <div style={{ fontSize: 19, fontWeight: 800, color: '#c084fc', marginBottom: 10 }}>
+        📜 Хроника аула
+      </div>
+      {(!game.log || game.log.length === 0) && (
+        <div style={{ fontSize: 15, opacity: 0.5 }}>Пока тихо…</div>
       )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        {(game.log || []).map((e: any, i: number) => (
+          <div key={`${e.ts}-${i}`} className="aul-row" style={{
+            animationDelay: `${Math.min(i * 0.04, 0.5)}s`,
+            padding: '8px 12px', borderRadius: 10,
+            background: 'rgba(168,85,247,0.08)', border: '1px solid rgba(168,85,247,0.2)',
+            fontSize: 13, lineHeight: 1.4, opacity: 1 - i * 0.06,
+          }}>
+            <span style={{ opacity: 0.55, marginRight: 6 }}>{phaseDayLabel(e)}</span>
+            {e.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
-      {game.phase === 'finished' && (
-        <div className="aul-anim-winner" style={{
-          padding: 24, borderRadius: 20,
-          background: game.winner === 'town' ? 'rgba(74,222,128,0.15)' : 'rgba(239,68,68,0.15)',
-          border: `3px solid ${game.winner === 'town' ? '#4ade80' : '#ef4444'}`,
-          textAlign: 'center', zIndex: 6,
+/** Итог голосования: ранжированный список с барами */
+function VoteResultPanel({ game }: any) {
+  const lv = game.lastVote;
+  const entries = Object.entries(lv.votesByTarget || {}) as [string, number][];
+  const max = Math.max(0, ...entries.map(([, c]) => c));
+  const eliminatedId = lv.eliminated !== null ? String(lv.eliminated) : null;
+  return (
+    <div className="aul-rise" style={{
+      position: 'relative', zIndex: 2, padding: 22, borderRadius: 22,
+      background: 'rgba(0,0,0,0.55)', border: '2px solid #ef4444',
+      boxShadow: '0 0 40px rgba(239,68,68,0.25)',
+    }}>
+      <div style={{ fontSize: 23, fontWeight: 900, color: '#f87171', marginBottom: 12 }}>
+        📊 Результат голосования{lv.tie ? ' · НИЧЬЯ' : ''}{lv.eliminated === null && !lv.tie ? ' · НИКТО НЕ ВЫБРАН' : ''}
+      </div>
+      {entries.length === 0 && <div style={{ fontSize: 19, opacity: 0.7 }}>Никто не голосовал</div>}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {entries.sort((a, b) => b[1] - a[1]).map(([uid, count]) => {
+          const p = game.dead.find((d: any) => d.userId === Number(uid))
+            || game.alive.find((a: any) => a.userId === Number(uid));
+          const isOut = uid === eliminatedId;
+          return (
+            <div key={uid} className={isOut ? 'aul-vote-pop' : ''} style={{
+              display: 'flex', alignItems: 'center', gap: 14,
+              padding: '8px 16px', borderRadius: 12,
+              background: isOut ? 'rgba(239,68,68,0.28)' : 'rgba(239,68,68,0.08)',
+              border: isOut ? '2px solid #ef4444' : '1px solid rgba(239,68,68,0.25)',
+            }}>
+              <span style={{ fontSize: 19, fontWeight: 800, minWidth: 180 }}>
+                {isOut && '🎯 '}{p?.nickname || `#${uid}`}
+              </span>
+              <div style={{ flex: 1, height: 12, borderRadius: 6, overflow: 'hidden', background: 'rgba(0,0,0,0.5)' }}>
+                <div style={{
+                  height: '100%', width: `${max > 0 ? (count / max) * 100 : 0}%`,
+                  background: isOut ? 'linear-gradient(90deg, #ef4444, #f87171)' : 'rgba(239,68,68,0.6)',
+                  boxShadow: '0 0 10px rgba(239,68,68,0.6)', transition: 'width 0.6s ease',
+                }} />
+              </div>
+              <span style={{ fontSize: 19, fontWeight: 900, color: '#f87171', minWidth: 46, textAlign: 'right' }}>
+                {count} 🗳
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Финал: победитель + раскрытие всех ролей */
+function WinnerOverlay({ game }: any) {
+  const townWon = game.winner === 'town';
+  const summary: any[] = game.statsSummary || [];
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 40, background: townWon ? 'rgba(6,40,20,0.94)' : 'rgba(20,4,4,0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 26, padding: 40, overflow: 'auto' }}>
+      {townWon ? <Confetti /> : <DarkRain />}
+      <div className="aul-winner" style={{ textAlign: 'center' }}>
+        <div style={{ fontSize: 110, marginBottom: 6, animation: 'aul-float-soft 3s ease-in-out infinite' }}>
+          {townWon ? '🏔' : '🌑'}
+        </div>
+        <div style={{ fontSize: 64, fontWeight: 900, color: townWon ? '#4ade80' : '#f87171', textShadow: townWon ? '0 0 50px rgba(74,222,128,0.7)' : '0 0 50px rgba(239,68,68,0.7)' }}>
+          {townWon ? 'Аул победил!' : 'Чужаки победили!'}
+        </div>
+        <div style={{ fontSize: 22, opacity: 0.8, marginTop: 8 }}>{game.phrase}</div>
+      </div>
+
+      {summary.length > 0 && (
+        <div style={{
+          display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center',
+          maxWidth: 1100, zIndex: 2,
         }}>
-          <div style={{ fontSize: 56, fontWeight: 900, color: game.winner === 'town' ? '#4ade80' : '#f87171' }}>
-            {game.winner === 'town' ? '🏔 Аул победил!' : '🌑 Чужаки победили!'}
-          </div>
+          {summary.map((p, i) => (
+            <div key={p.userId} className="aul-rise" style={{
+              animationDelay: `${Math.min(i * 0.05, 1.5)}s`,
+              padding: '10px 18px', borderRadius: 14, minWidth: 200,
+              background: p.isMafia ? 'rgba(153,27,27,0.4)' : 'rgba(22,101,52,0.35)',
+              border: `2px solid ${p.isMafia ? '#ef4444' : '#22c55e'}`,
+              opacity: p.survived ? 1 : 0.62,
+            }}>
+              <div style={{ fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 22 }}>{p.emoji}</span>
+                {p.nickname}
+                {!p.survived && <span style={{ fontSize: 13, opacity: 0.75 }}>⚫</span>}
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: p.isMafia ? '#fca5a5' : '#a7f3d0', marginTop: 3 }}>
+                {p.roleName}
+              </div>
+            </div>
+          ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// ============================================================
+//  Атмосферные слои
+// ============================================================
+
+function AmbientNight() {
+  const stars = useMemo(() => Array.from({ length: 34 }, (_, i) => ({
+    left: `${(i * 37) % 100}%`,
+    top: `${(i * 53) % 75}%`,
+    delay: `${(i % 7) * 0.4}s`,
+    size: 8 + (i % 3) * 6,
+  })), []);
+  const clouds = useMemo(() => Array.from({ length: 4 }, (_, i) => ({
+    top: `${8 + i * 14}%`,
+    delay: `${i * 9}s`,
+    dur: `${50 + i * 14}s`,
+    scale: 1 + (i % 3) * 0.35,
+  })), []);
+  return (
+    <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
+      {stars.map((s, i) => (
+        <div key={i} style={{
+          position: 'absolute', left: s.left, top: s.top, fontSize: s.size,
+          animation: `aul-star ${2 + (i % 5) * 0.6}s ease-in-out ${s.delay} infinite`,
+        }}>✦</div>
+      ))}
+      {clouds.map((c, i) => (
+        <div key={`c${i}`} style={{
+          position: 'absolute', top: c.top, left: '-20%', fontSize: 80, opacity: 0.12,
+          transform: `scale(${c.scale})`,
+          animation: `aul-drift ${c.dur} linear ${c.delay} infinite`,
+        }}>☁️</div>
+      ))}
+      <div style={{
+        position: 'absolute', right: 70, top: 50, fontSize: 110,
+        animation: 'aul-moon-float 6s ease-in-out infinite',
+        filter: 'drop-shadow(0 0 40px rgba(165,180,252,0.6))',
+      }}>🌙</div>
+      {/* светлячки у костра */}
+      {Array.from({ length: 7 }, (_, i) => (
+        <div key={`f${i}`} style={{
+          position: 'absolute', left: `${10 + i * 12}%`, bottom: `${12 + (i % 3) * 8}%`,
+          width: 6, height: 6, borderRadius: '50%',
+          background: '#fbbf24', boxShadow: '0 0 12px #fbbf24',
+          animation: `aul-firefly ${4 + (i % 4)}s ease-in-out ${i * 0.7}s infinite`,
+        }} />
+      ))}
+    </div>
+  );
+}
+
+function AmbientMorning() {
+  return (
+    <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
+      <div style={{
+        position: 'absolute', right: 80, top: 30, width: 260, height: 260,
+        borderRadius: '50%',
+        background: 'radial-gradient(circle, rgba(251,191,36,0.5), rgba(251,191,36,0) 70%)',
+        animation: 'aul-pulse-soft 4s ease-in-out infinite',
+      }} />
+      <div style={{
+        position: 'absolute', right: 130, top: 55, fontSize: 120,
+        animation: 'aul-sun-rise 1.2s ease-out both, aul-float-soft 5s ease-in-out 1.2s infinite',
+        filter: 'drop-shadow(0 0 50px rgba(251,191,36,0.8))',
+      }}>☀️</div>
+      {/* восходящие лучи */}
+      <div style={{
+        position: 'absolute', right: 20, top: -120, width: 420, height: 420,
+        background: 'conic-gradient(from 0deg, rgba(251,191,36,0.12) 0deg, transparent 15deg, rgba(251,191,36,0.12) 30deg, transparent 45deg, rgba(251,191,36,0.12) 60deg, transparent 75deg, rgba(251,191,36,0.12) 90deg, transparent 105deg, rgba(251,191,36,0.12) 120deg, transparent 135deg, rgba(251,191,36,0.12) 150deg, transparent 165deg, rgba(251,191,36,0.12) 180deg, transparent 195deg, rgba(251,191,36,0.12) 210deg, transparent 225deg, rgba(251,191,36,0.12) 240deg, transparent 255deg, rgba(251,191,36,0.12) 270deg, transparent 285deg, rgba(251,191,36,0.12) 300deg, transparent 315deg, rgba(251,191,36,0.12) 330deg, transparent 345deg, rgba(251,191,36,0.12) 360deg)',
+        borderRadius: '50%',
+        animation: 'aul-rays 40s linear infinite',
+        opacity: 0.5,
+      }} />
+    </div>
+  );
+}
+
+function AmbientDay() {
+  const clouds = Array.from({ length: 5 }, (_, i) => ({
+    top: `${5 + i * 15}%`,
+    delay: `${i * 7}s`,
+    dur: `${60 + i * 12}s`,
+    size: 60 + (i % 3) * 30,
+  }));
+  return (
+    <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
+      {clouds.map((c, i) => (
+        <div key={i} style={{
+          position: 'absolute', top: c.top, left: '-15%', fontSize: c.size, opacity: 0.14,
+          animation: `aul-drift ${c.dur} linear ${c.delay} infinite`,
+        }}>☁️</div>
+      ))}
+    </div>
+  );
+}
+
+function AmbientVoting() {
+  return (
+    <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
+      {Array.from({ length: 12 }, (_, i) => (
+        <div key={i} style={{
+          position: 'absolute', left: `${(i * 83) % 100}%`, top: -50,
+          fontSize: 22 + (i % 3) * 8, opacity: 0.3,
+          animation: `aul-ballot ${6 + (i % 5) * 1.5}s linear ${i * 0.8}s infinite`,
+        }}>{i % 2 ? '🗳' : '✉️'}</div>
+      ))}
+    </div>
+  );
+}
+
+function VillageSilhouette({ tint }: { tint: string }) {
+  return (
+    <div style={{
+      position: 'fixed', left: 0, right: 0, bottom: 0, height: 150, zIndex: 0,
+      pointerEvents: 'none', opacity: 0.5,
+      background: 'linear-gradient(to top, rgba(7,9,18,0.95), transparent)',
+      clipPath: 'polygon(0% 100%, 0% 55%, 6% 40%, 11% 62%, 18% 30%, 24% 55%, 31% 22%, 38% 58%, 45% 35%, 52% 65%, 60% 28%, 67% 52%, 74% 38%, 81% 60%, 88% 32%, 94% 55%, 100% 45%, 100% 100%)',
+    }}>
+      <div style={{
+        position: 'absolute', left: 0, right: 0, bottom: 0, height: '100%',
+        background: `linear-gradient(to top, ${tint}18, transparent)`,
+      }} />
+    </div>
+  );
+}
+
+function Confetti() {
+  const pieces = useMemo(() => Array.from({ length: 46 }, (_, i) => ({
+    left: `${(i * 97) % 100}%`,
+    delay: `${(i % 10) * 0.16}s`,
+    dur: `${2.4 + (i % 5) * 0.4}s`,
+    emoji: ['🎉', '🎊', '✨', '🧡', '💛'][i % 5],
+  })), []);
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1 }}>
+      {pieces.map((p, i) => (
+        <div key={i} style={{
+          position: 'absolute', left: p.left, top: -60, fontSize: 26,
+          animation: `aul-confetti ${p.dur} linear ${p.delay} infinite`,
+        }}>{p.emoji}</div>
+      ))}
+    </div>
+  );
+}
+
+function DarkRain() {
+  const drops = useMemo(() => Array.from({ length: 36 }, (_, i) => ({
+    left: `${(i * 101) % 100}%`,
+    delay: `${(i % 12) * 0.22}s`,
+    dur: `${1.6 + (i % 4) * 0.4}s`,
+  })), []);
+  return (
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1 }}>
+      {drops.map((d, i) => (
+        <div key={i} style={{
+          position: 'absolute', left: d.left, top: -40,
+          width: 2, height: 46,
+          background: 'linear-gradient(to bottom, transparent, rgba(248,113,113,0.7))',
+          animation: `aul-rain ${d.dur} linear ${d.delay} infinite`,
+        }} />
+      ))}
+      {/* молнии */}
+      <div style={{ position: 'absolute', inset: 0, background: 'rgba(239,68,68,0.14)', animation: 'aul-lightning 6s ease-in-out infinite' }} />
     </div>
   );
 }
@@ -478,45 +950,47 @@ function phaseDayLabel(e: any): string {
   return '🎭';
 }
 
-function AmbientNight() {
-  const stars = Array.from({ length: 26 }, (_, i) => ({
-    left: `${(i * 37) % 100}%`,
-    top: `${(i * 53) % 70}%`,
-    delay: `${(i % 7) * 0.4}s`,
-    size: 10 + (i % 3) * 6,
-  }));
-  return (
-    <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0 }}>
-      {stars.map((s, i) => (
-        <div key={i} style={{
-          position: 'absolute', left: s.left, top: s.top, fontSize: s.size,
-          animation: `aul-star ${2 + (i % 5) * 0.6}s ease-in-out ${s.delay} infinite`,
-        }}>✦</div>
-      ))}
-      <div style={{
-        position: 'absolute', right: 70, top: 50, fontSize: 120,
-        animation: 'aul-moon-float 6s ease-in-out infinite',
-        filter: 'drop-shadow(0 0 40px rgba(165,180,252,0.6))',
-      }}>🌙</div>
-    </div>
-  );
-}
-
-function Confetti() {
-  const pieces = Array.from({ length: 40 }, (_, i) => ({
-    left: `${(i * 97) % 100}%`,
-    delay: `${(i % 10) * 0.18}s`,
-    dur: `${2.4 + (i % 5) * 0.4}s`,
-    emoji: ['🎉', '🎊', '✨', '🧡'][i % 4],
-  }));
-  return (
-    <>
-      {pieces.map((p, i) => (
-        <div key={i} style={{
-          position: 'absolute', left: p.left, top: -60, fontSize: 26,
-          animation: `aul-confetti ${p.dur} linear ${p.delay} infinite`,
-        }}>{p.emoji}</div>
-      ))}
-    </>
-  );
-}
+// ============================================================
+//  Все CSS-анимации ТВ-экрана
+// ============================================================
+const GLOBAL_CSS = `
+  @keyframes aul-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+  @keyframes aul-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(248,113,113,0.55); } 50% { box-shadow: 0 0 60px 12px rgba(248,113,113,0.55); } }
+  @keyframes aul-pulse-soft { 0%, 100% { opacity: 0.6; transform: scale(1); } 50% { opacity: 1; transform: scale(1.06); } }
+  @keyframes aul-rise { from { opacity: 0; transform: translateY(26px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes aul-row { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes aul-dead-in { 0% { opacity: 0; transform: scale(0.85); filter: grayscale(0); } 100% { opacity: 1; transform: scale(1); filter: grayscale(1); } }
+  @keyframes aul-vote-pop { 0% { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.25); } 100% { transform: scale(1); opacity: 1; } }
+  @keyframes aul-winner { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+  @keyframes aul-confetti { 0% { transform: translateY(-40px) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0.3; } }
+  @keyframes aul-glow { 0%, 100% { filter: drop-shadow(0 0 30px currentColor); } 50% { filter: drop-shadow(0 0 60px currentColor); } }
+  @keyframes aul-heartbeat { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.06); } 24% { transform: scale(1); } 36% { transform: scale(1.05); } 48% { transform: scale(1); } }
+  @keyframes aul-float-soft { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+  @keyframes aul-moon-float { 0%, 100% { transform: translateY(0) rotate(-8deg); } 50% { transform: translateY(-16px) rotate(6deg); } }
+  @keyframes aul-sun-rise { 0% { transform: translateY(60px) scale(0.8); opacity: 0; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
+  @keyframes aul-star { 0%, 100% { opacity: 0.15; } 50% { opacity: 0.9; } }
+  @keyframes aul-drift { from { transform: translateX(0); } to { transform: translateX(130vw); } }
+  @keyframes aul-firefly { 0%, 100% { transform: translate(0, 0); opacity: 0.2; } 25% { transform: translate(14px, -18px); opacity: 1; } 50% { transform: translate(-10px, -34px); opacity: 0.4; } 75% { transform: translate(18px, -10px); opacity: 0.9; } }
+  @keyframes aul-rays { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes aul-ballot { 0% { transform: translateY(-50px) rotate(0deg); opacity: 0; } 10% { opacity: 0.35; } 90% { opacity: 0.3; } 100% { transform: translateY(110vh) rotate(340deg); opacity: 0; } }
+  @keyframes aul-rain { 0% { transform: translateY(-60px); opacity: 0; } 15% { opacity: 0.8; } 100% { transform: translateY(110vh); opacity: 0.2; } }
+  @keyframes aul-lightning { 0%, 92%, 100% { opacity: 0; } 94% { opacity: 1; } 95% { opacity: 0; } 97% { opacity: 0.8; } 98% { opacity: 0; } }
+  @keyframes aul-ripple { 0% { transform: scale(0.8); opacity: 0.9; } 100% { transform: scale(1.5); opacity: 0; } }
+  /* стили баннера фраз */
+  @keyframes aul-fog { 0% { opacity: 0; transform: translateY(18px); filter: blur(6px); } 55% { opacity: 1; filter: blur(0); } 100% { opacity: 1; transform: translateY(0); } }
+  @keyframes aul-spot { 0% { opacity: 0; transform: scale(0.92); box-shadow: 0 0 0 rgba(0,0,0,0); } 60% { opacity: 1; transform: scale(1.02); } 100% { opacity: 1; transform: scale(1); } }
+  @keyframes aul-shake { 0% { opacity: 0; transform: translateX(0) scale(0.95); } 15% { transform: translateX(-12px); } 30% { transform: translateX(10px); } 45% { transform: translateX(-7px); } 60% { transform: translateX(5px); opacity: 1; } 100% { transform: translateX(0); opacity: 1; } }
+  @keyframes aul-doom { 0% { opacity: 0; transform: scale(1.04); background-color: rgba(120,0,0,0.85); } 100% { opacity: 1; transform: scale(1); } }
+  @keyframes aul-sunburst { 0% { opacity: 0; transform: scale(0.9); box-shadow: 0 0 0 rgba(251,191,36,0); } 55% { opacity: 1; box-shadow: 0 0 90px rgba(251,191,36,0.5); } 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 40px rgba(251,191,36,0.25); } }
+  @keyframes aul-heal { 0% { opacity: 0; transform: translateY(14px) scale(0.96); filter: brightness(1.8); } 100% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1); } }
+  @keyframes aul-flash { 0% { opacity: 0; filter: brightness(2.4); } 25% { opacity: 1; filter: brightness(1.6); } 45% { filter: brightness(1); } 100% { opacity: 1; } }
+  @keyframes aul-votepulse { 0% { opacity: 0; transform: scale(0.94); } 45% { transform: scale(1.03); } 100% { opacity: 1; transform: scale(1); } }
+  @keyframes aul-shimmer { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+  /* переходы фаз */
+  @keyframes aul-tr-night { 0% { opacity: 0; } 25% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes aul-tr-morning { 0% { opacity: 0; filter: brightness(2.2); } 20% { opacity: 1; filter: brightness(1.4); } 70% { opacity: 1; filter: brightness(1); } 100% { opacity: 0; } }
+  @keyframes aul-tr-day { 0% { opacity: 0; } 20% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes aul-tr-voting { 0% { opacity: 0; transform: scale(1.1); } 25% { opacity: 1; transform: scale(1); } 70% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes aul-tr-icon { 0% { transform: scale(0.3) rotate(-30deg); opacity: 0; } 35% { transform: scale(1.2) rotate(6deg); opacity: 1; } 55% { transform: scale(1) rotate(0deg); } 85% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+  .aul-anim-row { animation: aul-row 0.4s ease-out both; }
+`;

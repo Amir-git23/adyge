@@ -186,6 +186,9 @@ interface AulState {
   finished: boolean;
   usedPhrases: Record<string, string[]>;
   currentPhrase: string;
+  currentPhraseCategory: string;
+  phraseSeq: number; // растёт при каждой новой фразе — ТВ перезапускает анимацию
+  lastCallKey: string; // последнее ночное предупреждение (чтобы не повторять)
   lastAction: { type: string; text: string } | null;
   stats: Record<number, PlayerStats>;
   log: LogEntry[];
@@ -217,6 +220,8 @@ function pushLog(state: AulState, phase: string, text: string) {
 function setPhrase(state: AulState, category: string, vars: Record<string, any> = {}): string {
   const phrase = pickPhrase(category, state.usedPhrases, vars);
   state.currentPhrase = phrase;
+  state.currentPhraseCategory = category;
+  state.phraseSeq += 1;
   pushLog(state, state.phase, phrase);
   return phrase;
 }
@@ -457,7 +462,10 @@ function nextSpeech(state: AulState, events: GameEvent[]) {
   state.speechIndex = idx;
   state.phaseEndsAt = Date.now() + state.settings.speechSeconds * 1000;
   const speaker = playerById(state, state.speechOrder[idx])!;
-  const phrase = setPhrase(state, 'speech_next', { name: speaker.nickname });
+  const prevId = state.speechOrder[idx - 1];
+  const prev = prevId !== undefined ? (playerById(state, prevId)?.nickname || '') : '';
+  const isLast = idx === state.speechOrder.length - 1;
+  const phrase = setPhrase(state, isLast ? 'speech_last' : 'speech_next', { name: speaker.nickname, prev });
   state.lastAction = { type: 'speeches', text: phrase };
   events.push({
     type: 'speech_start',
@@ -591,7 +599,7 @@ function checkAndFinish(state: AulState, events: GameEvent[]): boolean {
 const game: GameModule = {
   id: 'mountain_aul',
   name: 'Тайна горного аула',
-  version: '1.5.0',
+  version: '1.5.1',
   minPlayers: 3,
   maxPlayers: 50,
   settingsSchema: {
@@ -651,6 +659,9 @@ const game: GameModule = {
       finished: false,
       usedPhrases: {},
       currentPhrase: '',
+      currentPhraseCategory: 'reveal_start',
+      phraseSeq: 0,
+      lastCallKey: '',
       lastAction: null,
       stats: {},
       log: [],
@@ -765,6 +776,28 @@ const game: GameModule = {
 
   onTick(state: AulState, now: number): { state: AulState; events: GameEvent[] } {
     if (state.finished) return { state, events: [] };
+
+    // Ночное предупреждение за 5 секунд до конца хода, если есть отставшие
+    if (state.phase === 'night' && now < state.phaseEndsAt) {
+      const lcEvents: GameEvent[] = [];
+      const lcRole = state.nightStageOrder[state.nightStageIndex];
+      if (lcRole) {
+        const lcActs = state.nightActions[lcRole as keyof typeof state.nightActions];
+        const pending = stageMembers(state, lcRole).filter(uid => lcActs[uid] === null || lcActs[uid] === undefined);
+        const secLeft = Math.ceil((state.phaseEndsAt - now) / 1000);
+        const key = `${state.dayNumber}|${state.nightStageIndex}|${lcRole}`;
+        if (pending.length > 0 && secLeft <= 5 && secLeft > 0 && state.lastCallKey !== key) {
+          state.lastCallKey = key;
+          const names = pending.map(uid => playerById(state, uid)!.nickname).join(', ');
+          const phrase = setPhrase(state, 'night_last_call', { names });
+          state.lastAction = { type: 'night_last_call', text: phrase };
+          lcEvents.push({ type: 'night_last_call', data: { pending: pending.length, phrase } });
+          return { state, events: lcEvents };
+        }
+      }
+      return { state, events: [] };
+    }
+
     if (now < state.phaseEndsAt) return { state, events: [] };
 
     const events: GameEvent[] = [];
@@ -883,9 +916,14 @@ const game: GameModule = {
       dead: state.deaths.map(d => ({
         userId: d.userId, nickname: d.nickname, cause: d.cause, dayNumber: d.dayNumber,
         role: d.role,
+        roleName: ROLES[d.role].name,
+        roleEmoji: ROLES[d.role].emoji,
+        isMafia: ROLES[d.role].team === 'mafia',
       })),
       winner: state.winner,
       phrase: state.currentPhrase,
+      phraseCategory: state.currentPhraseCategory,
+      phraseSeq: state.phraseSeq,
       lastAction: state.lastAction,
       lastVote: state.phase === 'vote_result' ? state.lastVote : null,
       log: state.log.slice(-12).reverse(),

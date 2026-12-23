@@ -137,7 +137,7 @@ await test('computeRolesPreview: корректно для всех размер
 await test('модуль: maxPlayers = 50', () => {
   assert.equal(game.maxPlayers, 50);
   assert.equal(game.minPlayers, 3);
-  assert.equal(game.version, '1.5.0');
+  assert.equal(game.version, '1.5.1');
 });
 
 // ===== 2. Фразы =====
