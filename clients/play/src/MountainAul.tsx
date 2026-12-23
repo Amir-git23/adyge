@@ -421,6 +421,13 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
 function NightView({
   priv, myUserId, selectedTarget, setSelectedTarget, onAction,
 }: any) {
+  // При изменении выбора чужаками подставляем текущую цель в селектор
+  useEffect(() => {
+    if (priv?.nightAction?.submitted && priv?.canChangeNightAction && selectedTarget === null) {
+      setSelectedTarget(priv.nightAction.targetId ?? null);
+    }
+  }, [priv?.nightAction?.submitted, priv?.canChangeNightAction]);
+
   if (!priv.isAlive) return <DeadView priv={priv} phase="night" />;
 
   const hasActionRole = ['mafia', 'doctor', 'commissar', 'mistress'].includes(priv.myRole);
@@ -507,7 +514,7 @@ function NightView({
   };
   const cfg = roleConfig[priv.myRole] || roleConfig.mafia;
 
-  if (submitted && targetPlayer) {
+  if (submitted && targetPlayer && !(cfg.title.startsWith('🌑') && priv.canChangeNightAction && (priv.mafiaPicks?.length ?? 0) > 1)) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
         <div className="ap-pop" style={{
@@ -531,6 +538,11 @@ function NightView({
     );
   }
 
+  // Совместное решение чужаков: кто кого выбрал сейчас + статус согласия
+  const showJointMafia = cfg.title.startsWith('🌑')
+    && (priv.mafiaPicks?.length ?? 0) > 1
+    && priv.stageRole === 'mafia';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
       <div className={`ap-in ${priv.myTurn ? 'ap-glow' : ''}`} style={{
@@ -538,9 +550,17 @@ function NightView({
         background: `linear-gradient(145deg, ${cfg.color}22, rgba(0,0,0,0.5))`,
         border: `1px solid ${cfg.color}88`,
       }}>
-        <div style={{ fontSize: 20, fontWeight: 800 }}>{cfg.title}</div>
-        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6, lineHeight: 1.5 }}>{cfg.hint}</div>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>
+          {submitted && priv.canChangeNightAction ? '🌑 Измени свой выбор' : cfg.title}
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6, lineHeight: 1.5 }}>
+          {showJointMafia
+            ? 'Вы выбираете жертву СОВМЕСТНО: договоритесь и выберите одну и ту же цель — стадия закончится досрочно. Выбор можно менять до конца хода.'
+            : cfg.hint}
+        </div>
       </div>
+
+      {showJointMafia && <MafiaPicks priv={priv} myUserId={myUserId} />}
 
       <div style={{ fontSize: 12, opacity: 0.65, letterSpacing: 1, textTransform: 'uppercase', marginTop: 4 }}>
         Выбери игрока
@@ -596,6 +616,19 @@ function NightView({
                     }}>ты</span>
                   )}
                   {isSel && <span style={{ fontSize: 20, color: cfg.color }}>●</span>}
+                  {showJointMafia && (() => {
+                    const pickers = priv.mafiaPicks.filter((m: any) => m.targetId === p.userId);
+                    if (!pickers.length) return null;
+                    return (
+                      <span style={{
+                        fontSize: 10, padding: '2px 8px', borderRadius: 6,
+                        background: 'rgba(239,68,68,0.22)', border: '1px solid rgba(239,68,68,0.5)',
+                        color: '#fca5a5', fontWeight: 700,
+                      }}>
+                        ✗ {pickers.map((m: any) => m.nickname).join(', ')}
+                      </span>
+                    );
+                  })()}
                 </div>
               </button>
             );
@@ -621,13 +654,65 @@ function NightView({
           }}
         >
           {selectedTarget
-            ? `Подтвердить: ${cfg.verb}`
+            ? (submitted && priv.canChangeNightAction
+              ? '✓ Изменить выбор'
+              : `Подтвердить: ${cfg.verb}`)
             : 'Сначала выбери игрока'}
         </button>
       </div>
 
       {priv.myRole === 'commissar' && priv.checkResults?.length > 0 && (
         <CheckResults priv={priv} />
+      )}
+    </div>
+  );
+}
+
+/** Совместное решение чужаков: кто какую цель выбрал прямо сейчас */
+function MafiaPicks({ priv, myUserId }: any) {
+  const picks: any[] = priv.mafiaPicks || [];
+  const withTarget = picks.filter((m: any) => m.targetId !== null);
+  const targets = new Map<number, string[]>();
+  for (const m of picks) {
+    if (m.targetId === null) continue;
+    const arr = targets.get(m.targetId) || [];
+    arr.push(m.nickname);
+    targets.set(m.targetId, arr);
+  }
+  const unanimous = withTarget.length === picks.length && targets.size === 1;
+  const nameOf = (uid: number) =>
+    priv.alivePlayers.find((p: any) => p.userId === uid)?.nickname || `#${uid}`;
+
+  return (
+    <div className="ap-in" style={{
+      padding: 12, borderRadius: 14,
+      background: unanimous ? 'rgba(22,101,52,0.25)' : 'rgba(0,0,0,0.4)',
+      border: unanimous ? '1px solid rgba(74,222,128,0.6)' : '1px solid rgba(239,68,68,0.35)',
+    }}>
+      <div style={{
+        fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8,
+        color: unanimous ? '#4ade80' : '#fca5a5', fontWeight: 800,
+      }}>
+        {unanimous
+          ? '✓ Договорились! Стадия завершится досрочно'
+          : `⚠ Выбираете вместе: выбрали ${withTarget.length} из ${picks.length}`}
+      </div>
+      {[...targets.entries()].map(([uid, names]) => (
+        <div key={uid} style={{
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+          padding: '6px 10px', borderRadius: 10, marginBottom: 6,
+          background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.3)',
+          fontSize: 13,
+        }}>
+          <span style={{ fontWeight: 700 }}>{nameOf(uid)}</span>
+          <span style={{ opacity: 0.8 }}>{names.join(', ')}</span>
+        </div>
+      ))}
+      {picks.filter((m: any) => m.targetId === null).length > 0 && (
+        <div style={{ fontSize: 12, opacity: 0.6 }}>
+          Ещё не выбрали: {picks.filter((m: any) => m.targetId === null).map((m: any) =>
+            m.userId === myUserId ? 'ты' : m.nickname).join(', ')}
+        </div>
       )}
     </div>
   );
@@ -970,8 +1055,9 @@ function VotingView({
           .filter((p: any) => p.userId !== myUserId)
           .map((p: any) => {
             const isSel = voteTarget === p.userId;
-            const votes = priv.liveVotes ? (priv.liveVotes[p.userId] || 0) : 0;
-            const leader = votes > 0 && votes === Math.max(0, ...Object.values(priv.liveVotes || {}));
+            const lv = (priv.liveVotes || {}) as Record<number, number>;
+            const votes = priv.liveVotes ? (lv[p.userId] || 0) : 0;
+            const leader = votes > 0 && votes === Math.max(0, ...Object.values(lv));
             return (
               <button
                 key={p.userId}

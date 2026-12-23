@@ -925,6 +925,77 @@ await test('фразы выступлений: категории на мест�
   }
 });
 
+// ===== 9. Совместное решение чужаков =====
+
+await test('чужаки: совместное решение — можно менять выбор, стадия ждёт согласия', () => {
+  const state = game.createState(mkPlayers(7), { mafiaCount: 2, doctorCount: 0, commissarCount: 0, mistressCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  const mafiaIds = rolesOf(state, 'mafia');
+  const targets = players.filter((u) => !mafiaIds.includes(u));
+  for (const uid of players) act(state, uid, 'acknowledge');
+  assert.equal(state.phase, 'night');
+
+  // оба чужака выбрали, но разные цели
+  act(state, mafiaIds[0], 'night_action', { targetId: targets[0] });
+  act(state, mafiaIds[1], 'night_action', { targetId: targets[1] });
+  const pub = game.getPublicView(state);
+  assert.equal(pub.nightStage.joint.total, 2, 'joint.total = число чужаков');
+  assert.equal(pub.nightStage.joint.picked, 2);
+  assert.equal(pub.nightStage.joint.agreement, 1);
+  assert.equal(pub.nightStage.joint.unanimous, false);
+  assert.equal(state.phase, 'night', 'стадия не закрывается без единого решения');
+
+  // приватный вид: чужаки видят выбор друг друга и могут менять
+  const pv = game.getPrivateView(state, mafiaIds[0]);
+  assert.ok(pv.mafiaPicks && pv.mafiaPicks.length === 2, 'mafiaPicks содержит команду');
+  assert.equal(pv.nightAction.canChange, true, 'выбор можно менять всю стадию');
+  const teammatePick = pv.mafiaPicks.find((m: any) => m.userId === mafiaIds[1]);
+  assert.equal(teammatePick.targetId, targets[1], 'видно выбор напарника');
+
+  // напарник меняет выбор → единогласие
+  act(state, mafiaIds[1], 'night_action', { targetId: targets[0] });
+  assert.equal(state.phase, 'morning', 'при единогласии ночь завершается досрочно');
+  assert.equal(state.nightActions.mafia[mafiaIds[0]], targets[0], 'выбор первого чужака');
+  assert.equal(state.nightActions.mafia[mafiaIds[1]], targets[0], 'второй согласился — решения совпали');
+  assert.equal(state.deaths.length, 1, 'жертва выбрана совместно');
+  assert.equal(state.deaths[0].userId, targets[0]);
+});
+
+await test('чужаки: без согласия по таймеру побеждает большинство', () => {
+  const state = game.createState(mkPlayers(8), { mafiaCount: 3, doctorCount: 0, commissarCount: 0, mistressCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  const mafiaIds = rolesOf(state, 'mafia');
+  const targets = players.filter((u) => !mafiaIds.includes(u));
+  for (const uid of players) act(state, uid, 'acknowledge');
+
+  act(state, mafiaIds[0], 'night_action', { targetId: targets[0] });
+  act(state, mafiaIds[1], 'night_action', { targetId: targets[0] });
+  act(state, mafiaIds[2], 'night_action', { targetId: targets[1] });
+  assert.equal(state.phase, 'night', 'без единогласия стадия ждёт таймера');
+
+  tickPast(state);
+  assert.equal(state.phase, 'morning', 'ночь резолвится по таймеру');
+  assert.equal(state.deaths.length, 1);
+  assert.equal(state.deaths[0].userId, targets[0], 'большинство (2 из 3) решило исход');
+});
+
+await test('одиночный чужак: стадия закрывается сразу после выбора', () => {
+  const state = game.createState(mkPlayers(6), { mafiaCount: 1, doctorCount: 0, commissarCount: 0, mistressCount: 0 });
+  const players = state.players.map((p: Slot) => p.userId);
+  const mafiaId = rolesOf(state, 'mafia')[0];
+  const target = players.find((u) => u !== mafiaId)!;
+  for (const uid of players) act(state, uid, 'acknowledge');
+  act(state, mafiaId, 'night_action', { targetId: target });
+  assert.equal(state.phase, 'morning', 'одиночный чужак закрывает стадию сразу');
+  assert.equal(state.deaths[0].userId, target);
+});
+
+await test('фразы совместного решения: категории на месте', () => {
+  for (const cat of ['stage_mafia_agree', 'night_joint_warn']) {
+    assert.ok(Array.isArray(PHRASES[cat]) && PHRASES[cat].length >= 3, `категория ${cat} непустая`);
+  }
+});
+
 // ===== Итог =====
 
 console.log('\n========================================');

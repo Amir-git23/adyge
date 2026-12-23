@@ -188,6 +188,11 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
         )}
       </div>
 
+      {/* ===== Горящий шнур времени ===== */}
+      {game.phase !== 'finished' && (
+        <TimeFuse pct={timePct} color={danger ? '#f87171' : pm.color} danger={danger} />
+      )}
+
       {/* ===== Статистика ===== */}
       <div style={{ display: 'flex', gap: 12, zIndex: 2, flexWrap: 'wrap' }}>
         <StatChip color="#4ade80" icon="🟢" label="Живых" value={game.aliveCount} pulse />
@@ -315,27 +320,138 @@ function StatChip({ icon, label, value, color, pulse }: any) {
   );
 }
 
-/** Таймер — круговой индикатор с цифрами */
+/** Таймер v2 — круговой индикатор с градиентом, вращающейся ободкой и свечением */
 function TimerRing({ timeStr, pct, color, danger }: { timeStr: string; pct: number; color: string; danger: boolean }) {
-  const R = 52;
+  const R = 50;
   const C = 2 * Math.PI * R;
+  const uid = 'tg';
   return (
-    <div className={danger ? 'aul-heartbeat' : ''} style={{ position: 'relative', width: 136, height: 136, zIndex: 2 }}>
-      <svg width={136} height={136} style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx={68} cy={68} r={R} fill="rgba(0,0,0,0.45)" stroke="rgba(255,255,255,0.12)" strokeWidth={9} />
+    <div className={danger ? 'aul-heartbeat' : ''} style={{ position: 'relative', width: 148, height: 148, zIndex: 2 }}>
+      {/* вращающаяся пунктирная внешняя ободка */}
+      <svg width={148} height={148} style={{
+        position: 'absolute', inset: 0,
+        animation: `aul-ring-spin ${danger ? 6 : 14}s linear infinite`,
+      }}>
+        <circle cx={74} cy={74} r={66} fill="none" stroke={`${color}44`} strokeWidth={2}
+          strokeDasharray="4 9" strokeLinecap="round" />
+      </svg>
+      <svg width={148} height={148} style={{ transform: 'rotate(-90deg)', position: 'absolute', inset: 0 }}>
+        <defs>
+          <linearGradient id={`${uid}-grad`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={color} />
+            <stop offset="100%" stopColor={danger ? '#fbbf24' : '#ffffff88'} />
+          </linearGradient>
+        </defs>
+        <circle cx={74} cy={74} r={R} fill="rgba(0,0,0,0.5)" stroke="rgba(255,255,255,0.1)" strokeWidth={11} />
+        {/* фоновая дуга-хвостик */}
+        <circle cx={74} cy={74} r={R} fill="none" stroke={`${color}22`} strokeWidth={11} strokeLinecap="round"
+          strokeDasharray={C} strokeDashoffset={C * (1 - 0.999)} />
         <circle
-          cx={68} cy={68} r={R} fill="none"
-          stroke={color} strokeWidth={9} strokeLinecap="round"
+          cx={74} cy={74} r={R} fill="none"
+          stroke={`url(#${uid}-grad)`} strokeWidth={11} strokeLinecap="round"
           strokeDasharray={C}
           strokeDashoffset={C * (1 - pct)}
-          style={{ transition: 'stroke-dashoffset 0.4s linear, stroke 0.4s', filter: `drop-shadow(0 0 8px ${color})` }}
+          style={{
+            transition: 'stroke-dashoffset 0.4s linear, stroke 0.4s',
+            filter: `drop-shadow(0 0 ${danger ? 16 : 9}px ${color})`,
+          }}
+        />
+        {/* светящийся «кончик» дуги */}
+        <circle
+          cx={74 + R * Math.cos(2 * Math.PI * (1 - pct))}
+          cy={74 + R * Math.sin(2 * Math.PI * (1 - pct))}
+          r={danger ? 8 : 5.5}
+          fill="#fff"
+          opacity={pct > 0.01 ? 0.95 : 0}
+          style={{
+            filter: `drop-shadow(0 0 ${danger ? 14 : 8}px ${color})`,
+            transition: 'cx 0.4s linear, cy 0.4s linear, r 0.3s',
+          }}
         />
       </svg>
+      {/* внутреннее пульсирующее свечение */}
       <div style={{
-        position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 34, fontWeight: 900, color, fontVariantNumeric: 'tabular-nums',
-        textShadow: `0 0 20px ${color}`,
-      }}>{timeStr}</div>
+        position: 'absolute', inset: 22, borderRadius: '50%',
+        background: `radial-gradient(circle, ${color}33, transparent 70%)`,
+        animation: danger ? 'aul-glow 1.2s ease-in-out infinite' : 'aul-glow 3s ease-in-out infinite',
+      }} />
+      <div style={{
+        position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
+      }}>
+        <div style={{
+          fontSize: 36, fontWeight: 900, color, fontVariantNumeric: 'tabular-nums',
+          textShadow: `0 0 22px ${color}`, lineHeight: 1,
+        }}>{timeStr}</div>
+        <div style={{ fontSize: 10, letterSpacing: 3, color: `${color}bb`, fontWeight: 700 }}>
+          {Math.round(pct * 100)}%
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Горящий шнур времени — полноширинная полоса под шапкой: 
+ *  догорает к нулю, на конце — углёк с искрами, деления — четверти фазы */
+function TimeFuse({ pct, color, danger }: { pct: number; color: string; danger: boolean }) {
+  const head = pct * 100; // позиция уголька (полоса сокращается слева направо)
+  return (
+    <div style={{ position: 'relative', zIndex: 2, padding: '4px 2px 2px' }}>
+      <div style={{
+        position: 'relative', height: danger ? 16 : 12, borderRadius: 8,
+        background: 'rgba(0,0,0,0.55)', border: `1px solid ${color}33`,
+        boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.6)',
+        overflow: 'visible',
+      }}>
+        {/* несгоревшая часть */}
+        <div style={{
+          position: 'absolute', left: 0, top: 0, bottom: 0,
+          width: `${head}%`,
+          borderRadius: 8, overflow: 'hidden',
+          transition: 'width 0.4s linear',
+        }}>
+          <div style={{
+            position: 'absolute', inset: 0,
+            background: danger
+              ? `linear-gradient(90deg, ${color}, #fbbf24, ${color})`
+              : `linear-gradient(90deg, ${color}88, ${color})`,
+            boxShadow: `0 0 ${danger ? 22 : 10}px ${color}aa`,
+          }} />
+          {/* бегущий блик */}
+          <div style={{
+            position: 'absolute', inset: 0,
+            background: 'linear-gradient(90deg, transparent 30%, rgba(255,255,255,0.5) 50%, transparent 70%)',
+            backgroundSize: '200% 100%',
+            animation: 'aul-shine-move 2.2s linear infinite',
+          }} />
+        </div>
+        {/* деления-четверти */}
+        {[25, 50, 75].map(q => (
+          <div key={q} style={{
+            position: 'absolute', left: `${q}%`, top: 2, bottom: 2, width: 2,
+            borderRadius: 1, background: 'rgba(255,255,255,0.22)',
+          }} />
+        ))}
+        {/* углёк на конце */}
+        {pct > 0.005 && (
+          <div style={{
+            position: 'absolute', left: `calc(${head}% - ${danger ? 9 : 6}px)`, top: '50%',
+            width: danger ? 18 : 12, height: danger ? 18 : 12, borderRadius: '50%',
+            transform: 'translateY(-50%)',
+            background: 'radial-gradient(circle, #fff7e0 0%, #fbbf24 45%, #f97316 80%, transparent 100%)',
+            boxShadow: `0 0 ${danger ? 26 : 12}px ${danger ? 10 : 5}px ${color}`,            animation: danger ? 'aul-ember-throb 0.7s ease-in-out infinite' : 'aul-ember-throb 1.6s ease-in-out infinite',
+            transition: 'left 0.4s linear',
+          }} />
+        )}
+      </div>
+      {/* искры над угльком */}
+      {pct > 0.005 && [0, 1, 2].map(i => (
+        <div key={i} style={{
+          position: 'absolute', left: `calc(${head}% - 2px)`, top: -2,
+          width: 4, height: 4, borderRadius: '50%', background: '#fde68a',
+          boxShadow: '0 0 6px #fbbf24', opacity: 0,
+          animation: `aul-spark ${0.9 + i * 0.35}s ease-out ${i * 0.3}s infinite`,
+        }} />
+      ))}
     </div>
   );
 }
@@ -462,6 +578,41 @@ function NightPanel({ game }: any) {
               </span>
             )}
           </div>
+          {/* Совместное решение чужаков — прогресс согласия */}
+          {st.joint && (
+            <div style={{ marginTop: 12, maxWidth: 520 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+                <span style={{
+                  fontSize: 15, fontWeight: 800,
+                  color: st.joint.unanimous ? '#4ade80' : '#fbbf24',
+                }}>
+                  {st.joint.unanimous
+                    ? '✓ Договорились — решение единое!'
+                    : `🤝 Совместное решение: выбрали ${st.joint.picked} из ${st.joint.total} · макс. согласие: ${st.joint.agreement}`}
+                </span>
+              </div>
+              <div style={{
+                height: 10, borderRadius: 5, background: 'rgba(0,0,0,0.5)',
+                border: `1px solid ${style.border}55`, overflow: 'hidden',
+              }}>
+                <div style={{
+                  height: '100%',
+                  width: `${st.joint.total ? (st.joint.agreement / st.joint.total) * 100 : 0}%`,
+                  borderRadius: 5,
+                  background: st.joint.unanimous
+                    ? 'linear-gradient(90deg,#22c55e,#4ade80)'
+                    : 'linear-gradient(90deg,#f59e0b,#fbbf24)',
+                  boxShadow: st.joint.unanimous ? '0 0 12px #4ade80' : '0 0 10px #fbbf24',
+                  transition: 'width 0.4s ease',
+                }} />
+              </div>
+              {!st.joint.unanimous && (
+                <div style={{ fontSize: 13, opacity: 0.7, marginTop: 5 }}>
+                  Чужаки выбирают вместе: выбор можно менять до конца хода. Договоритесь — и стадия завершится досрочно.
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
       {st.pending.length > 0 && (
@@ -964,6 +1115,10 @@ const GLOBAL_CSS = `
   @keyframes aul-winner { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
   @keyframes aul-confetti { 0% { transform: translateY(-40px) rotate(0deg); opacity: 1; } 100% { transform: translateY(110vh) rotate(720deg); opacity: 0.3; } }
   @keyframes aul-glow { 0%, 100% { filter: drop-shadow(0 0 30px currentColor); } 50% { filter: drop-shadow(0 0 60px currentColor); } }
+  @keyframes aul-ring-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes aul-shine-move { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes aul-ember-throb { 0%, 100% { transform: translateY(-50%) scale(1); opacity: 0.9; } 50% { transform: translateY(-50%) scale(1.3); opacity: 1; } }
+  @keyframes aul-spark { 0% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(-14px, -26px); opacity: 0; } }
   @keyframes aul-heartbeat { 0%, 100% { transform: scale(1); } 12% { transform: scale(1.06); } 24% { transform: scale(1); } 36% { transform: scale(1.05); } 48% { transform: scale(1); } }
   @keyframes aul-float-soft { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
   @keyframes aul-moon-float { 0%, 100% { transform: translateY(0) rotate(-8deg); } 50% { transform: translateY(-16px) rotate(6deg); } }

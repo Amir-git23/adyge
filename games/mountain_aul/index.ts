@@ -724,10 +724,23 @@ const game: GameModule = {
 
         events.push({ type: 'night_action_submitted', data: { userId: playerId } });
 
-        // Все живые участники стадии выбрали — сразу переходим к следующей стадии
+        // Все живые участники стадии выбрали — сразу переходим к следующей стадии.
+        // Исключение — чужаки: если их несколько, они приходят к СОВМЕСТНОМУ решению:
+        // выбор можно менять до конца стадии, досрочно — только при полном согласии.
         const acts = state.nightActions[stageRole as keyof typeof state.nightActions];
-        const allDone = stageMembers(state, stageRole).every(uid => acts[uid] !== null && acts[uid] !== undefined);
-        if (allDone) startNextStage(state, events);
+        const members = stageMembers(state, stageRole);
+        const allDone = members.every(uid => acts[uid] !== null && acts[uid] !== undefined);
+        const isJointMafia = stageRole === 'mafia' && members.length > 1;
+        const unanimous = isJointMafia && allDone
+          && members.every(uid => acts[uid] === acts[members[0]]);
+        if (allDone && (!isJointMafia || unanimous)) {
+          if (unanimous) {
+            const agreePhrase = setPhrase(state, 'stage_mafia_agree');
+            state.lastAction = { type: 'night_stage_agree', text: agreePhrase };
+            events.push({ type: 'night_stage_agree', data: { phrase: agreePhrase } });
+          }
+          startNextStage(state, events);
+        }
         return { state, events };
       }
       throw new Error('Недопустимое действие ночью');
@@ -783,13 +796,21 @@ const game: GameModule = {
       const lcRole = state.nightStageOrder[state.nightStageIndex];
       if (lcRole) {
         const lcActs = state.nightActions[lcRole as keyof typeof state.nightActions];
-        const pending = stageMembers(state, lcRole).filter(uid => lcActs[uid] === null || lcActs[uid] === undefined);
+        const lcMembers = stageMembers(state, lcRole);
+        const pending = lcMembers.filter(uid => lcActs[uid] === null || lcActs[uid] === undefined);
         const secLeft = Math.ceil((state.phaseEndsAt - now) / 1000);
         const key = `${state.dayNumber}|${state.nightStageIndex}|${lcRole}`;
-        if (pending.length > 0 && secLeft <= 5 && secLeft > 0 && state.lastCallKey !== key) {
+        // Для чужаков: предупреждение также, когда все выбрали, но без единого решения
+        const jointDisagree = lcRole === 'mafia' && lcMembers.length > 1
+          && pending.length === 0
+          && !lcMembers.every(uid => lcActs[uid] === lcActs[lcMembers[0]]);
+        if ((pending.length > 0 || jointDisagree) && secLeft <= 5 && secLeft > 0 && state.lastCallKey !== key) {
           state.lastCallKey = key;
-          const names = pending.map(uid => playerById(state, uid)!.nickname).join(', ');
-          const phrase = setPhrase(state, 'night_last_call', { names });
+          const names = (pending.length > 0 ? pending : lcMembers)
+            .map(uid => playerById(state, uid)!.nickname).join(', ');
+          const phrase = jointDisagree
+            ? setPhrase(state, 'night_joint_warn', { names })
+            : setPhrase(state, 'night_last_call', { names });
           state.lastAction = { type: 'night_last_call', text: phrase };
           lcEvents.push({ type: 'night_last_call', data: { pending: pending.length, phrase } });
           return { state, events: lcEvents };
@@ -860,12 +881,32 @@ const game: GameModule = {
     const stageRole = state.phase === 'night' && state.nightStageIndex >= 0
       ? state.nightStageOrder[state.nightStageIndex]
       : null;
+    let joint: any = null;
+    if (stageRole) {
+      const members = stageMembers(state, stageRole);
+      if (stageRole === 'mafia' && members.length > 1) {
+        // Совместное решение чужаков: показываем прогресс согласия (без имён целей)
+        const acts = state.nightActions.mafia;
+        const picks = members.map(uid => acts[uid] ?? null);
+        const picked = picks.filter(t => t !== null).length;
+        const counts: Record<number, number> = {};
+        for (const t of picks) if (t !== null) counts[t] = (counts[t] || 0) + 1;
+        const agreement = Object.values(counts).reduce((a, b) => Math.max(a, b), 0);
+        joint = {
+          total: members.length,
+          picked,
+          agreement,
+          unanimous: picked === members.length && agreement === picked,
+        };
+      }
+    }
     const nightStage = stageRole ? {
       role: stageRole,
       roleName: ROLES[stageRole].name,
       emoji: ROLES[stageRole].emoji,
       stageNumber: state.nightStageIndex + 1,
       totalStages: state.nightStageOrder.length,
+      joint,
       pending: stageMembers(state, stageRole)
         .filter(uid => {
           const t = state.nightActions[stageRole as keyof typeof state.nightActions][uid];
@@ -966,14 +1007,20 @@ const game: GameModule = {
       return { userId: uid, nickname: pl.nickname };
     });
 
-    let myNightAction: { targetId: number | null; submitted: boolean } | null = null;
+    let myNightAction: { targetId: number | null; submitted: boolean; canChange: boolean } | null = null;
+    const curStageRole = state.phase === 'night' && state.nightStageIndex >= 0
+      ? state.nightStageOrder[state.nightStageIndex]
+      : null;
     if (state.phase === 'night' && roleDef.nightAction) {
       const acts = state.nightActions[role as keyof typeof state.nightActions];
       const t = acts?.[playerId] ?? null;
-      myNightAction = { targetId: t, submitted: t !== null };
+      // Чужаки могут менять выбор всю свою стадию — совместное решение
+      const canChange = curStageRole === role &&
+        (role !== 'mafia' || stageMembers(state, 'mafia').length <= 1 ? t === null : true);
+      myNightAction = { targetId: t, submitted: t !== null, canChange };
     }
 
-    // Команда чужаков видит друг друга
+    // Команда чужаков видит друг друга и — на своей стадии — выбор каждого
     const mafiaTeammates = role === 'mafia'
       ? aliveIds(state)
           .filter(uid => uid !== playerId && state.assignments[uid] === 'mafia')
@@ -982,6 +1029,18 @@ const game: GameModule = {
             return { userId: uid, nickname: pl.nickname };
           })
       : [];
+    let mafiaPicks: Array<{ userId: number; nickname: string; targetId: number | null }> | null = null;
+    if (state.phase === 'night' && curStageRole === 'mafia' && role === 'mafia') {
+      const me = playerById(state, playerId)!;
+      const teammates = mafiaTeammates;
+      mafiaPicks = [
+        { userId: playerId, nickname: me.nickname, targetId: state.nightActions.mafia[playerId] ?? null },
+        ...teammates.map(t => ({
+          userId: t.userId, nickname: t.nickname,
+          targetId: state.nightActions.mafia[t.userId] ?? null,
+        })),
+      ];
+    }
 
     // Ограничения прошлой ночи и вес голоса
     const lastHealTarget = role === 'doctor' ? (state.lastHeal[playerId] ?? null) : null;
@@ -1041,6 +1100,7 @@ const game: GameModule = {
       myTurn,
       nightAction: myNightAction,
       mafiaTeammates,
+      mafiaPicks,
       speech: {
         active: state.phase === 'speeches',
         isMyTurn: speechSpeakerId === playerId,
