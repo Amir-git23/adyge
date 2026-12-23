@@ -25,6 +25,10 @@ interface AchPopup {
   id: number; nickname: string; name: string;
   rarityName: string; rarityColor: string; icon: string | null; currency: number;
 }
+interface AwardsInfo {
+  awards: Array<{ type: string; title: string; userId: number; nickname: string; description: string; prize: number }>;
+  mvpVoting: any | null;
+}
 
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
   const loc = window.location;
@@ -193,6 +197,8 @@ function App() {
   const [emotes, setEmotes] = useState<EmotePopup[]>([]);
   const [banners, setBanners] = useState<EventBanner[]>([]);
   const [achPopups, setAchPopups] = useState<AchPopup[]>([]);
+  const [awardsInfo, setAwardsInfo] = useState<AwardsInfo | null>(null);
+  const [mvpResult, setMvpResult] = useState<any>(null);
   const [lanIps, setLanIps] = useState<string[]>([]);
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
@@ -309,6 +315,45 @@ function App() {
     });
 
     s.on('tournament:update', () => loadLiveBoard());
+
+    // ==================== Награды партии (MVP + номинации) ====================
+    s.on('match:awards', (d: any) => {
+      const info: AwardsInfo = { awards: d.awards || [], mvpVoting: d.mvpVoting || null };
+      setAwardsInfo(info);
+      setTimeout(() => setAwardsInfo(prev => (prev === info ? null : prev)), 12000);
+      if (info.awards.length) {
+        const txt = info.awards.map(a => `${a.title} — ${a.nickname}`).join('. ');
+        speak(`Награды партии! ${txt}.`, { interrupt: false });
+      }
+    });
+    s.on('match:awards:update', (v: any) => {
+      setAwardsInfo(prev => (prev ? { ...prev, mvpVoting: v } : { awards: [], mvpVoting: v }));
+    });
+    s.on('match:mvp-result', (d: any) => {
+      setAwardsInfo(null);
+      setMvpResult(d);
+      setTimeout(() => setMvpResult(prev => (prev === d ? null : prev)), 12000);
+      if (d.mvp) {
+        speak(`MVP партии по голосам горцев — ${d.mvp.nickname}! ${d.mvp.votes} голосов. Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
+      }
+    });
+
+    // ==================== Ставки наблюдателей ====================
+    s.on('bet:placed', (b: any) => {
+      pushBanner(`Ставка: ${b.nickname} ставит ${b.stake} на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}`, 'info', 3600);
+      speak(`${b.nickname} ставит ${b.stake} жыгъе на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}.`, { interrupt: false });
+    });
+    s.on('bet:settled', (d: any) => {
+      const winners = (d.bets || []).filter((b: any) => b.won);
+      if (winners.length) {
+        const txt = winners.map((w: any) => `${w.nickname} +${w.prize}`).join(', ');
+        pushBanner(`Ставки: угадали ${winners.length} — ${txt}`, 'finish', 5200);
+        speak(`Ставки рассчитаны. Удачные прогнозы: ${winners.map((w: any) => `${w.nickname}, плюс ${w.prize} жыгъе`).join('. ')}.`, { interrupt: false });
+      } else if ((d.bets || []).length) {
+        pushBanner('Ставки рассчитаны: никто не угадал', 'info', 4200);
+        speak('Ставки рассчитаны. В этот раз никто не угадал.', { interrupt: false });
+      }
+    });
 
     // Дев-проверка анимации: откройте ТВ с #ach-test в адресе
     if (window.location.hash === '#ach-test') {
@@ -448,14 +493,17 @@ function App() {
           </div>
         )}
 
+        {awardsInfo && <AwardsOverlay info={awardsInfo} />}
+        {mvpResult && <MvpOverlay data={mvpResult} />}
+
         {!room ? (
-          <WaitingScreen />
+          <WaitingScreen playUrl={playLink?.url} />
         ) : room.status === 'playing' && gamePublic ? (
           room.gameModuleId === 'mountain_aul'
             ? <MountainAulGameScreen room={room} game={gamePublic} />
             : <GameScreen room={room} game={gamePublic} />
         ) : (
-          <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} />
+          <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} />
         )}
       </div>
 
@@ -611,7 +659,7 @@ function SideCard({ title, accent, children }: { title: string; accent: string; 
   );
 }
 
-function WaitingScreen() {
+function WaitingScreen({ playUrl }: { playUrl?: string }) {
   const tips = [
     'Подключайтесь с телефона — код появится на экране.',
     'Каждый горец получает скрытую роль. Никому не показывайте карту!',
@@ -621,10 +669,33 @@ function WaitingScreen() {
     'Коллективные кейсы открываются ключами всей команды.',
   ];
   const [tipIdx, setTipIdx] = useState(0);
+  const [guide, setGuide] = useState<any>(null);
+  const [slide, setSlide] = useState(0);
+
+  // Гайд по игре — idle-слайд «Как играть» с QR на телефон
   useEffect(() => {
-    const t = setInterval(() => setTipIdx(i => (i + 1) % tips.length), 5200);
-    return () => clearInterval(t);
+    fetch(`${SERVER_URL}/api/guides?game=mountain_aul&kind=game`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => setGuide(d.guides?.[0] || null))
+      .catch(() => {});
   }, []);
+
+  const slides: Array<{ title: string; text: string }> = guide
+    ? [
+        ...(guide.phases || []).map((p: any) => ({ title: p.title, text: p.text })),
+        ...(guide.tips || []).slice(0, 4).map((t: string, i: number) => ({ title: `Совет ${i + 1}`, text: t })),
+      ]
+    : tips.map(t => ({ title: 'Совет', text: t }));
+
+  useEffect(() => {
+    if (slides.length === 0) return;
+    const t = setInterval(() => setSlide(i => (i + 1) % slides.length), 6200);
+    return () => clearInterval(t);
+  }, [slides.length]);
+
+  const cur = slides.length ? slides[slide % slides.length] : null;
+  const guidesUrl = playUrl ? `${playUrl}${playUrl.includes('?') ? '&' : '?'}open=guides` : '';
+  const iconKey: any = guide?.icon || 'mountain';
 
   return (
     <div style={{
@@ -646,15 +717,61 @@ function WaitingScreen() {
       <div className="tv-anim" style={{ fontSize: 22, opacity: 0.75, animationDelay: '0.25s' }}>
         Нет активной комнаты
       </div>
-      <div key={tipIdx} style={{
-        fontSize: 17, opacity: 0.62, animation: 'tv-in-rise 0.8s ease-out both',
-        padding: '10px 26px', borderRadius: 14,
-        border: '1px dashed var(--tv-border)', background: 'var(--tv-card)',
-        display: 'flex', alignItems: 'center', gap: 10,
-      }}>
-        <Icon name="flame" size={18} color="#facc15" />
-        <span>{tips[tipIdx]}</span>
-      </div>
+
+      {/* Idle-слайд: правила игры + QR «открыть правила на телефоне» */}
+      {guide && cur && (
+        <div key={slide} className="tv-anim" style={{
+          maxWidth: 860, display: 'flex', gap: 20, alignItems: 'stretch',
+          animation: 'tv-in-rise 0.8s ease-out both',
+        }}>
+          <div style={{
+            flex: 1, padding: '18px 26px', borderRadius: 16,
+            border: `1px solid ${guide.color || 'var(--tv-accent)'}55`,
+            background: 'var(--tv-card)', boxShadow: '0 0 24px var(--tv-glow)',
+          }}>
+            <div style={{ fontSize: 12, letterSpacing: 2, opacity: 0.6, marginBottom: 6 }}>
+              КАК ИГРАТЬ · {guide.title.toUpperCase()}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+              <Icon name={iconKey} size={26} color={guide.color || 'var(--tv-accent)'} />
+              <div style={{ fontSize: 24, fontWeight: 900 }}>{cur.title}</div>
+            </div>
+            <div style={{ fontSize: 17, lineHeight: 1.55, opacity: 0.85 }}>{cur.text}</div>
+            <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
+              {slides.map((_: any, i: number) => (
+                <div key={i} style={{
+                  height: 4, flex: 1, borderRadius: 2,
+                  background: i === slide % slides.length ? (guide.color || 'var(--tv-accent)') : 'var(--tv-border)',
+                }} />
+              ))}
+            </div>
+          </div>
+          {guidesUrl && (
+            <div style={{
+              padding: 14, borderRadius: 16, textAlign: 'center',
+              background: 'var(--tv-card)', border: '1px solid var(--tv-border)',
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8,
+            }}>
+              <div style={{ background: '#fff', padding: 8, borderRadius: 10, display: 'inline-block' }}>
+                <QRCodeCanvas value={guidesUrl} size={120} />
+              </div>
+              <div style={{ fontSize: 12, opacity: 0.75 }}>Правила на телефоне</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!guide && (
+        <div key={tipIdx} style={{
+          fontSize: 17, opacity: 0.62, animation: 'tv-in-rise 0.8s ease-out both',
+          padding: '10px 26px', borderRadius: 14,
+          border: '1px dashed var(--tv-border)', background: 'var(--tv-card)',
+          display: 'flex', alignItems: 'center', gap: 10,
+        }}>
+          <Icon name="flame" size={18} color="#facc15" />
+          <span>{tips[tipIdx]}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -762,7 +879,7 @@ function PlayerCard({ p }: { p: any }) {
 
 // ─── Лобби — главное «игровое поле» ──────────────────────────────────────────
 
-function LobbyScreen({ room, lanIps, collectiveCase }: any) {
+function LobbyScreen({ room, lanIps, collectiveCase, playUrl }: any) {
   const links = buildPlayUrls(lanIps, room.joinCode);
   const isAul = room.gameModuleId === 'mountain_aul';
   const rolesPreview = isAul ? previewAulRoles(room.players.length, room.settings) : null;
@@ -770,6 +887,16 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
   const s = room.settings || {};
   const readyCount = (room.players || []).filter((p: any) => p.ready).length;
   const onlineCount = (room.players || []).filter((p: any) => p.online).length;
+
+  // Слайд правил в лобби (между партиями) + QR на телефон
+  const [rulesGuide, setRulesGuide] = useState<any>(null);
+  useEffect(() => {
+    fetch(`${SERVER_URL}/api/guides?game=${room.gameModuleId}&kind=game`, { credentials: 'include' })
+      .then(r => r.json())
+      .then(d => setRulesGuide(d.guides?.[0] || null))
+      .catch(() => {});
+  }, [room.gameModuleId]);
+  const guidesUrl = playUrl ? `${playUrl}${playUrl.includes('?') ? '&' : '?'}open=guides` : '';
 
   return (
     <div style={{ padding: 36, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -847,6 +974,39 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
               или введите код <b style={{ color: '#facc15', letterSpacing: 2 }}>{room.joinCode}</b>
             </div>
           </div>
+
+          {/* Правила игры: слайд «как играть» + QR на телефон (не спойлерит) */}
+          {rulesGuide && (
+            <div style={{
+              padding: 16,
+              background: 'linear-gradient(145deg, var(--tv-card), color-mix(in srgb, var(--tv-card) 85%, var(--tv-gradient)))',
+              borderRadius: 'var(--tv-radius)', border: `1px solid ${rulesGuide.color || 'var(--tv-accent)'}55`,
+              boxShadow: '0 0 24px var(--tv-glow)',
+              display: 'flex', gap: 14, alignItems: 'center',
+            }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: rulesGuide.color || 'var(--tv-accent)', letterSpacing: 1, marginBottom: 6 }}>
+                  КАК ИГРАТЬ
+                </div>
+                <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.55 }}>
+                  {rulesGuide.goal}
+                </div>
+                {(rulesGuide.tips || []).length > 0 && (
+                  <div style={{ fontSize: 11, opacity: 0.6, marginTop: 8, lineHeight: 1.5 }}>
+                    Совет: {rulesGuide.tips[0]}
+                  </div>
+                )}
+              </div>
+              {guidesUrl && (
+                <div style={{ textAlign: 'center', flexShrink: 0 }}>
+                  <div style={{ background: '#fff', padding: 6, borderRadius: 8, display: 'inline-block' }}>
+                    <QRCodeCanvas value={guidesUrl} size={84} />
+                  </div>
+                  <div style={{ fontSize: 10, opacity: 0.65, marginTop: 4 }}>Правила<br />на телефоне</div>
+                </div>
+              )}
+            </div>
+          )}
 
           {isAul && (
             <div style={{
@@ -1361,6 +1521,165 @@ function AchievementPopup({ a }: { a: AchPopup }) {
           +{a.currency} жьгъе
         </div>
       )}
+    </div>
+  );
+}
+
+// ─── Оверлей наград партии («Лучший детектив», «Лучший лжец», …) ─────────────
+
+const AWARD_META: Record<string, { icon: string; color: string }> = {
+  best_detective: { icon: 'eagle', color: '#60a5fa' },
+  best_liar: { icon: 'dagger', color: '#ef4444' },
+  most_suspicious: { icon: 'scales', color: '#facc15' },
+  mvp: { icon: 'medal', color: '#4ade80' },
+};
+
+function AwardsOverlay({ info }: { info: AwardsInfo }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, []);
+
+  const v = info.mvpVoting;
+  const secLeft = v ? Math.max(0, Math.ceil((v.endsAt - now) / 1000)) : 0;
+
+  return (
+    <div style={{
+      position: 'fixed', top: 90, left: 0, right: 340, zIndex: 28000,
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, pointerEvents: 'none',
+    }}>
+      <div style={{
+        padding: '10px 40px', borderRadius: 16,
+        background: 'linear-gradient(135deg, #7c3aed, #312e81)',
+        border: '2px solid #facc1588', fontSize: 26, fontWeight: 900, letterSpacing: 2,
+        boxShadow: '0 14px 44px rgba(0,0,0,0.6)', color: '#facc15',
+        animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
+      }}>
+        Награды партии
+      </div>
+
+      {info.awards.map((a, i) => {
+        const meta = AWARD_META[a.type] || { icon: 'medal', color: '#4ade80' };
+        return (
+          <div key={a.type + i} style={{
+            minWidth: 460, padding: '16px 28px', borderRadius: 18,
+            background: 'var(--tv-card)', border: `2px solid ${meta.color}77`,
+            display: 'flex', alignItems: 'center', gap: 18,
+            boxShadow: `0 12px 36px rgba(0,0,0,0.55), 0 0 24px ${meta.color}44`,
+            animation: `tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) ${i * 0.25}s both`,
+          }}>
+            <div style={{ filter: `drop-shadow(0 0 12px ${meta.color})` }}>
+              <Icon name={meta.icon as any} size={44} color={meta.color} />
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 15, letterSpacing: 1, color: meta.color, fontWeight: 800 }}>{a.title.toUpperCase()}</div>
+              <div style={{ fontSize: 30, fontWeight: 900 }}>{a.nickname}</div>
+              <div style={{ fontSize: 13, opacity: 0.65, marginTop: 2 }}>{a.description}</div>
+            </div>
+            {a.prize > 0 && (
+              <div style={{
+                padding: '8px 16px', borderRadius: 12, fontSize: 18, fontWeight: 800,
+                background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
+              }}>+{a.prize}</div>
+            )}
+          </div>
+        );
+      })}
+
+      {/* Голосование за MVP */}
+      {v && (
+        <div style={{
+          minWidth: 460, padding: '16px 28px', borderRadius: 18,
+          background: 'var(--tv-card)', border: '2px solid #4ade8077',
+          boxShadow: '0 12px 36px rgba(0,0,0,0.55), 0 0 24px rgba(74,222,128,0.3)',
+          animation: 'tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) 0.4s both',
+        }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <div style={{ fontSize: 17, fontWeight: 900, color: '#4ade80', letterSpacing: 1 }}>
+              КТО MVP ПАРТИИ? Голосуй на телефоне
+            </div>
+            <div style={{
+              padding: '5px 14px', borderRadius: 10, background: 'rgba(0,0,0,0.5)',
+              border: '1px solid #4ade8066', color: '#4ade80', fontWeight: 900, fontSize: 18,
+              fontVariantNumeric: 'tabular-nums',
+            }}>{Math.floor(secLeft / 60)}:{String(secLeft % 60).padStart(2, '0')}</div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {(v.candidates || []).map((c: any) => {
+              const cnt = v.counts?.[c.userId] || 0;
+              return (
+                <div key={c.userId} style={{
+                  padding: '6px 14px', borderRadius: 10, fontSize: 15, fontWeight: 700,
+                  background: cnt > 0 ? 'rgba(74,222,128,0.14)' : 'rgba(0,0,0,0.35)',
+                  border: cnt > 0 ? '1px solid #4ade8077' : '1px solid var(--tv-border)',
+                }}>
+                  {c.nickname}{cnt > 0 && <span style={{ color: '#4ade80', marginLeft: 8 }}>{cnt}</span>}
+                </div>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 8 }}>
+            Проголосовали: {v.votedCount || 0} / {v.totalVoters || 0}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Оверлей «MVP партии» по итогам голосования ──────────────────────────────
+
+function MvpOverlay({ data }: { data: any }) {
+  const mvp = data.mvp;
+  if (!mvp) {
+    return (
+      <div style={{
+        position: 'fixed', top: 90, left: 0, right: 340, zIndex: 28000,
+        display: 'flex', justifyContent: 'center', pointerEvents: 'none',
+      }}>
+        <div style={{
+          padding: '18px 44px', borderRadius: 18, background: 'var(--tv-card)',
+          border: '2px solid var(--tv-border)', fontSize: 22, fontWeight: 800, opacity: 0.9,
+          animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
+        }}>
+          {data.message || 'MVP не присуждён'}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 28000,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+    }}>
+      <div style={{
+        textAlign: 'center', padding: '40px 70px', borderRadius: 26,
+        background: 'linear-gradient(150deg, rgba(20,83,45,0.95), rgba(15,10,31,0.97))',
+        border: '3px solid #4ade80', boxShadow: '0 0 80px rgba(74,222,128,0.4)',
+        animation: 'tv-banner-in 0.7s cubic-bezier(0.2, 1.3, 0.4, 1) both',
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'center', animation: 'tv-float 4s ease-in-out infinite' }}>
+          <Icon name="medal" size={92} color="#4ade80" />
+        </div>
+        <div style={{ fontSize: 15, letterSpacing: 4, color: '#4ade80', marginTop: 12, fontWeight: 800 }}>
+          MVP ПАРТИИ
+        </div>
+        <div style={{ fontSize: 56, fontWeight: 900, margin: '8px 0', color: '#f2f4fb' }}>{mvp.nickname}</div>
+        <div style={{ fontSize: 18, opacity: 0.8 }}>
+          {mvp.votes} голосов горцев
+        </div>
+        {mvp.prize > 0 && (
+          <div style={{
+            marginTop: 14, display: 'inline-flex', alignItems: 'center', gap: 8,
+            padding: '9px 22px', borderRadius: 14, fontSize: 22, fontWeight: 900,
+            background: 'rgba(34,211,238,0.14)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
+          }}>
+            <Icon name="flame" size={18} color="#22d3ee" />
+            +{mvp.prize} жьгъе
+          </div>
+        )}
+      </div>
     </div>
   );
 }

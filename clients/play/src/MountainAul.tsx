@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { api } from './api';
 import { Icon, RoleIcon } from './icons';
 
 interface PhaseMeta {
@@ -73,12 +74,16 @@ const ANIM_CSS = `
 `;
 
 export function MountainAulPhone({
-  room, priv, myUserId, onAction,
-}: { room: any; priv: any; myUserId: number; onAction: (a: string, d: any) => void }) {
+  room, priv, myUserId, onAction, onBet, balance,
+}: { room: any; priv: any; myUserId: number; onAction: (a: string, d: any) => void; onBet?: (prediction: string, stake: number, ack: (res: any) => void) => void; balance?: number }) {
   const [now, setNow] = useState(Date.now());
   const [selectedTarget, setSelectedTarget] = useState<number | null>(null);
   const [voteTarget, setVoteTarget] = useState<number | null>(null);
   const [showConfirmVote, setShowConfirmVote] = useState<number | null>(null);
+  // Гайды: карточка роли при первом входе + «?» поверх партии
+  const [roleGuide, setRoleGuide] = useState<any>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [roleCardOpen, setRoleCardOpen] = useState(priv?.phase === 'reveal');
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -90,6 +95,17 @@ export function MountainAulPhone({
     setVoteTarget(null);
     setShowConfirmVote(null);
   }, [priv?.phase, priv?.dayNumber]);
+
+  // Гайд по моей роли (для модалки первого входа и кнопки «?»)
+  useEffect(() => {
+    if (!priv?.myRole) return;
+    api('/api/guides?game=mountain_aul&kind=role')
+      .then(d => {
+        const g = (d.guides || []).find((x: any) => x.roleCode === priv.myRole);
+        setRoleGuide(g || null);
+      })
+      .catch(() => {});
+  }, [priv?.myRole]);
 
   if (!priv) {
     return (
@@ -113,6 +129,9 @@ export function MountainAulPhone({
   if (phase === 'finished') {
     return <FinishedView priv={priv} />;
   }
+
+  const isMafiaTeam = priv.myTeam === 'mafia';
+  const teamColor = isMafiaTeam ? '#ef4444' : '#60a5fa';
 
   return (
     <div style={{
@@ -155,6 +174,19 @@ export function MountainAulPhone({
           minWidth: 76, textAlign: 'center',
           animation: secondsLeft <= 10 ? 'ap-blink 1s infinite' : undefined,
         }}>{timeStr}</div>
+        {/* Кнопка «?» — полный гайд по моей роли поверх партии */}
+        {phase !== 'reveal' && (
+          <button
+            onClick={() => setGuideOpen(true)}
+            title="Гайд по моей роли"
+            style={{
+              width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
+              background: 'rgba(0,0,0,0.55)', color: '#e8ecf5',
+              border: `1px solid ${teamColor}77`, fontSize: 19, fontWeight: 900,
+              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            }}
+          >?</button>
+        )}
       </div>
 
       {/* Прогресс-бар фазы */}
@@ -188,11 +220,13 @@ export function MountainAulPhone({
           selectedTarget={selectedTarget}
           setSelectedTarget={setSelectedTarget}
           onAction={onAction}
+          onBet={onBet}
+          balance={balance}
         />
       )}
       {phase === 'morning' && <MorningView priv={priv} />}
       {phase === 'speeches' && (
-        <SpeechesView priv={priv} myUserId={myUserId} onAction={onAction} />
+        <SpeechesView priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} balance={balance} />
       )}
       {phase === 'day' && <DayView priv={priv} />}
       {phase === 'voting' && (
@@ -204,9 +238,28 @@ export function MountainAulPhone({
           showConfirmVote={showConfirmVote}
           setShowConfirmVote={setShowConfirmVote}
           onAction={onAction}
+          onBet={onBet}
+          balance={balance}
         />
       )}
       {phase === 'vote_result' && <VoteResultView priv={priv} />}
+
+      {/* Модалка карточки роли при первом входе в игру */}
+      {roleCardOpen && phase === 'reveal' && (
+        <RoleGuideModal
+          priv={priv} guide={roleGuide} teamColor={isMafiaTeam ? '#ef4444' : '#60a5fa'}
+          firstEntry
+          onClose={() => setRoleCardOpen(false)}
+        />
+      )}
+
+      {/* «?» поверх партии — гайд роли, игра не останавливается */}
+      {guideOpen && (
+        <RoleGuideModal
+          priv={priv} guide={roleGuide} teamColor={isMafiaTeam ? '#ef4444' : '#60a5fa'}
+          onClose={() => setGuideOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -297,7 +350,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
             <style>{`
               @keyframes aul-flip-in { 0% { transform: rotateY(90deg) scale(0.9); opacity: 0; } 60% { transform: rotateY(-8deg) scale(1.02); opacity: 1; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
             `}</style>
-            <div style={{ lineHeight: 1 }}><RoleIcon role={priv.myRole} size={84} color={isMafia ? '#fca5a5' : '#93c5fd'} strokeWidth={1.4} /></div>
+            <div style={{ lineHeight: 1 }}><RoleIcon role={priv.myRole} size={84} color={isMafia ? '#fca5a5' : '#93c5fd'} /></div>
             <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 1 }}>
               {priv.myRoleName}
             </div>
@@ -420,7 +473,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
 /* ==================== NIGHT ==================== */
 
 function NightView({
-  priv, myUserId, selectedTarget, setSelectedTarget, onAction,
+  priv, myUserId, selectedTarget, setSelectedTarget, onAction, onBet, balance,
 }: any) {
   // При изменении выбора чужаками подставляем текущую цель в селектор
   useEffect(() => {
@@ -429,7 +482,7 @@ function NightView({
     }
   }, [priv?.nightAction?.submitted, priv?.canChangeNightAction]);
 
-  if (!priv.isAlive) return <DeadView priv={priv} phase="night" />;
+  if (!priv.isAlive) return <DeadView priv={priv} phase="night" onBet={onBet} balance={balance} />;
 
   const hasActionRole = ['mafia', 'doctor', 'commissar', 'mistress'].includes(priv.myRole);
 
@@ -785,8 +838,8 @@ function MorningView({ priv }: { priv: any }) {
 
 /* ==================== SPEECHES ==================== */
 
-function SpeechesView({ priv, myUserId, onAction }: { priv: any; myUserId: number; onAction: (a: string, d?: any) => void }) {
-  if (!priv.isAlive) return <DeadView priv={priv} phase="speeches" />;
+function SpeechesView({ priv, myUserId, onAction, onBet, balance }: { priv: any; myUserId: number; onAction: (a: string, d?: any) => void; onBet?: any; balance?: number }) {
+  if (!priv.isAlive) return <DeadView priv={priv} phase="speeches" onBet={onBet} balance={balance} />;
 
   const sp = priv.speech || {};
   const isMyTurn = !!sp.isMyTurn;
@@ -929,9 +982,9 @@ function DayView({ priv }: { priv: any }) {
 /* ==================== VOTING ==================== */
 
 function VotingView({
-  priv, myUserId, voteTarget, setVoteTarget, showConfirmVote, setShowConfirmVote, onAction,
+  priv, myUserId, voteTarget, setVoteTarget, showConfirmVote, setShowConfirmVote, onAction, onBet, balance,
 }: any) {
-  if (!priv.isAlive) return <DeadView priv={priv} phase="voting" />;
+  if (!priv.isAlive) return <DeadView priv={priv} phase="voting" onBet={onBet} balance={balance} />;
 
   const hasVoted = priv.myVote !== null && priv.myVote !== undefined;
 
@@ -947,7 +1000,7 @@ function VotingView({
           border: '2px solid #ec489988',
           boxShadow: '0 0 32px rgba(236,72,153,0.3)',
         }}>
-          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="trophy" size={54} color={cfg.color} /></div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="trophy" size={54} color="#ec4899" /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#ec4899' }}>
             Голос учтён
           </div>
@@ -1155,29 +1208,156 @@ function VoteResultView({ priv }: { priv: any }) {
   );
 }
 
-/* ==================== DEAD ==================== */
+/* ==================== DEAD + СТАВКА НАБЛЮДАТЕЛЯ ==================== */
 
-function DeadView({ priv, phase }: { priv: any; phase: string }) {
+function DeadView({ priv, phase, onBet, balance }: { priv: any; phase: string; onBet?: any; balance?: number }) {
+  const [cfg, setCfg] = useState<any>(null);
+  const [myBet, setMyBet] = useState<any>(null);
+  const [pred, setPred] = useState<'town' | 'mafia'>('town');
+  const [stake, setStake] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    api('/api/bets/config').then(setCfg).catch(() => {});
+    api('/api/bets/my')
+      .then((d: any) => { if (d.bet) setMyBet(d.bet); })
+      .catch(() => {});
+  }, []);
+
+  function placeBet() {
+    if (!onBet || busy) return;
+    const s = parseInt(stake, 10) || 0;
+    setBusy(true); setErr('');
+    onBet(pred, s, (res: any) => {
+      setBusy(false);
+      if (res?.ok) setMyBet(res.bet);
+      else setErr(res?.error?.message || 'Не удалось сделать ставку');
+    });
+  }
+
+  const minStake = cfg?.minStake ?? 10;
+  const maxStake = Math.min(cfg?.maxStake ?? 200, Math.max(0, (balance ?? 0)));
+  const stakeNum = parseInt(stake, 10) || 0;
+  const canBet = cfg?.enabled && !myBet && stakeNum >= minStake && stakeNum <= maxStake;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
       <div className="ap-shake" style={{
-        padding: 36, borderRadius: 20, textAlign: 'center',
+        padding: 30, borderRadius: 20, textAlign: 'center',
         background: 'rgba(0,0,0,0.55)',
         border: '1px solid rgba(248,113,113,0.35)',
       }}>
-        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="person" size={70} color="#f87171" strokeWidth={1.4} /></div>
+        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="person" size={64} color="#f87171" strokeWidth={1.4} /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#f87171' }}>
           Ты мёртв
         </div>
         <div style={{ fontSize: 13, opacity: 0.75, marginTop: 8, lineHeight: 1.5 }}>
           {phase === 'night' && 'Ночь. Аул спит. Ты наблюдаешь с небес.'}
           {phase === 'voting' && 'Голосование идёт без тебя. Смотри на ТВ.'}
-          {phase === 'day' && 'Общее обсуждение идёт без тебя.'}
+          {phase === 'day' && 'Обсуждение идёт без тебя.'}
           {phase === 'speeches' && 'Выступления идут. Ты можешь только наблюдать.'}
           {phase === 'morning' && 'Утро. Смотри новости на ТВ.'}
         </div>
       </div>
-      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
+
+      {/* Ставка наблюдателя: прогноз на исход за жьгъэ */}
+      {cfg?.enabled && (
+        <div className="ap-in" style={{
+          padding: 16, borderRadius: 16,
+          background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.4)',
+        }}>
+          <div style={{ fontSize: 12, fontWeight: 800, color: '#22d3ee', letterSpacing: 1, marginBottom: 6 }}>
+            СТАВКА НАБЛЮДАТЕЛЯ
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.7, lineHeight: 1.5, marginBottom: 12 }}>
+            Кто победит в этой партии? Угадаешь — вернёшь ставку ×{cfg.multiplier} жьгъэ.
+          </div>
+
+          {myBet ? (
+            <div style={{
+              padding: 12, borderRadius: 12, textAlign: 'center', fontSize: 14, fontWeight: 700,
+              background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.4)',
+            }}>
+              Ставка принята: <b>{myBet.stake} жьгъэ</b> на{' '}
+              <b style={{ color: myBet.prediction === 'mafia' ? '#f87171' : '#4ade80' }}>
+                {myBet.prediction === 'mafia' ? 'чужаков' : 'аул'}
+              </b>
+              <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
+                Итоги будут объявлены на ТВ в конце партии.
+              </div>
+            </div>
+          ) : (
+            <>
+              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                <button
+                  onClick={() => setPred('town')}
+                  style={{
+                    flex: 1, padding: 14, borderRadius: 12, fontSize: 14, fontWeight: 800,
+                    background: pred === 'town' ? 'rgba(74,222,128,0.18)' : 'rgba(255,255,255,0.05)',
+                    border: pred === 'town' ? '2px solid #4ade80' : '1px solid rgba(255,255,255,0.15)',
+                    color: '#f1f5f9', cursor: 'pointer',
+                  }}
+                >
+                  Аул (мирные)
+                </button>
+                <button
+                  onClick={() => setPred('mafia')}
+                  style={{
+                    flex: 1, padding: 14, borderRadius: 12, fontSize: 14, fontWeight: 800,
+                    background: pred === 'mafia' ? 'rgba(239,68,68,0.18)' : 'rgba(255,255,255,0.05)',
+                    border: pred === 'mafia' ? '2px solid #ef4444' : '1px solid rgba(255,255,255,0.15)',
+                    color: '#f1f5f9', cursor: 'pointer',
+                  }}
+                >
+                  Чужаки
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+                <input
+                  value={stake}
+                  onChange={e => setStake(e.target.value.replace(/\D/g, ''))}
+                  placeholder={`Ставка (${minStake}–${cfg.maxStake})`}
+                  inputMode="numeric"
+                  style={{
+                    flex: 1, padding: '12px 14px', fontSize: 15, fontWeight: 700,
+                    background: 'rgba(0,0,0,0.4)', color: '#f1f5f9',
+                    border: '1px solid rgba(255,255,255,0.18)', borderRadius: 12, outline: 'none',
+                  }}
+                />
+                {[minStake, 50, 100].filter((v, i, a) => v >= minStake && v <= cfg.maxStake && a.indexOf(v) === i).map(v => (
+                  <button key={v} onClick={() => setStake(String(v))} style={{
+                    padding: '8px 12px', borderRadius: 10, fontSize: 12, fontWeight: 800,
+                    background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.4)',
+                    color: '#22d3ee', cursor: 'pointer', flexShrink: 0,
+                  }}>{v}</button>
+                ))}
+              </div>
+
+              {err && <div style={{ fontSize: 12, color: '#f87171', marginBottom: 8 }}>{err}</div>}
+
+              <button
+                disabled={!canBet || busy}
+                onClick={placeBet}
+                style={{
+                  width: '100%', padding: 15, fontSize: 16, fontWeight: 800,
+                  background: canBet ? 'linear-gradient(90deg, #22d3ee, #0e7490)' : 'rgba(255,255,255,0.08)',
+                  color: canBet ? '#04252b' : '#7c86a6',
+                  border: 'none', borderRadius: 14, cursor: canBet ? 'pointer' : 'not-allowed',
+                }}
+              >
+                {busy ? 'Ставим…' : `Поставить ${stakeNum || minStake} жьгъэ на ${pred === 'mafia' ? 'чужаков' : 'аул'}`}
+              </button>
+              <div style={{ fontSize: 11, opacity: 0.55, marginTop: 8, textAlign: 'center' }}>
+                Баланс: {balance ?? 0} жьгъэ · одна ставка на партию, изменить нельзя
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center', marginTop: 'auto' }}>
         Твоя роль была: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
       </div>
     </div>
@@ -1275,5 +1455,136 @@ function StatChip({ color, label }: { color: string; label: string }) {
       padding: '4px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700,
       background: `${color}22`, border: `1px solid ${color}66`, color,
     }}>{label}</span>
+  );
+}
+
+/* ==================== ГАЙД РОЛИ (модалка) ==================== */
+
+/**
+ * Модалка с гайдом по моей роли:
+ *  - при первом входе в игру (фаза раздачи) — «Понятно, играем»;
+ *  - по кнопке «?» во время партии — игра не останавливается.
+ */
+function RoleGuideModal({ priv, guide, teamColor, onClose, firstEntry }: {
+  priv: any;
+  guide: any;
+  teamColor: string;
+  onClose: () => void;
+  firstEntry?: boolean;
+}) {
+  const isMafia = priv.myTeam === 'mafia';
+  const tips = guide?.tips || [];
+
+  return (
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 11000,
+      background: 'rgba(3,5,12,0.85)', backdropFilter: 'blur(6px)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18,
+      animation: 'ap-fade-up 0.3s ease-out both',
+    }} onClick={firstEntry ? undefined : onClose}>
+      <div style={{
+        width: '100%', maxWidth: 420, maxHeight: '86vh', overflowY: 'auto',
+        borderRadius: 20, padding: 22,
+        background: isMafia
+          ? 'linear-gradient(160deg, #2a0a0a, #0f0a1f)'
+          : 'linear-gradient(160deg, #0a1a3a, #0f0a1f)',
+        border: `2px solid ${teamColor}`,
+        boxShadow: `0 0 60px ${teamColor}55`,
+        animation: 'ap-pop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both',
+      }} onClick={(e: any) => e.stopPropagation()}>
+        {/* Иконка и название роли */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12 }}>
+          <div style={{
+            width: 58, height: 58, borderRadius: 16, flexShrink: 0,
+            background: `${teamColor}22`, border: `1px solid ${teamColor}77`,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+          }}>
+            <RoleIcon role={priv.myRole} size={34} color={teamColor} />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 21, fontWeight: 900, lineHeight: 1.15 }}>{priv.myRoleName}</div>
+            {guide?.subtitle && (
+              <div style={{ fontSize: 12, opacity: 0.65, marginTop: 3 }}>{guide.subtitle}</div>
+            )}
+          </div>
+        </div>
+
+        <div style={{
+          display: 'inline-block', padding: '4px 12px', borderRadius: 9,
+          background: `${teamColor}22`, border: `1px solid ${teamColor}66`,
+          fontSize: 10, fontWeight: 800, letterSpacing: 1, color: teamColor,
+          marginBottom: 12,
+        }}>
+          {isMafia ? 'КОМАНДА ЧУЖАКОВ' : 'КОМАНДА АУЛА'}
+        </div>
+
+        {/* Короткий текст: кто ты */}
+        <div style={{
+          padding: 12, borderRadius: 12, fontSize: 13, lineHeight: 1.55,
+          background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)',
+          marginBottom: 12,
+        }}>
+          {priv.myRoleDescription}
+        </div>
+
+        {/* Цель из гайда */}
+        {guide?.goal && (
+          <div style={{
+            padding: 12, borderRadius: 12, fontSize: 13, lineHeight: 1.55,
+            background: `${teamColor}14`, border: `1px solid ${teamColor}44`,
+            marginBottom: 12,
+          }}>
+            <b style={{ color: teamColor }}>Твоя цель:</b> {guide.goal}
+          </div>
+        )}
+
+        {/* Фазы */}
+        {(guide?.phases || []).map((p: any, i: number) => (
+          <div key={i} style={{
+            padding: '9px 12px', marginBottom: 6, borderRadius: 10,
+            fontSize: 12.5, lineHeight: 1.5,
+            background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)',
+          }}>
+            <b style={{ color: teamColor }}>{p.title}.</b> {p.text}
+          </div>
+        ))}
+
+        {/* Советы */}
+        {tips.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 }}>
+              Советы
+            </div>
+            {tips.slice(0, 3).map((t: string, i: number) => (
+              <div key={i} style={{ fontSize: 12.5, lineHeight: 1.5, padding: '4px 0 4px 16px', position: 'relative', opacity: 0.85 }}>
+                <span style={{ position: 'absolute', left: 0, color: teamColor }}>•</span>{t}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Частая ошибка */}
+        {(guide?.mistakes || []).length > 0 && (
+          <div style={{
+            marginTop: 10, padding: 12, borderRadius: 12, fontSize: 12.5, lineHeight: 1.5,
+            background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.35)',
+          }}>
+            <b style={{ color: '#f87171' }}>Не делай так:</b> {guide.mistakes[0]}
+          </div>
+        )}
+
+        <button
+          onClick={onClose}
+          style={{
+            marginTop: 16, width: '100%', padding: 15, fontSize: 16, fontWeight: 900,
+            background: `linear-gradient(90deg, ${teamColor}, ${isMafia ? '#b91c1c' : '#2563eb'})`,
+            color: '#fff', border: 'none', borderRadius: 14, cursor: 'pointer',
+            boxShadow: `0 6px 24px ${teamColor}55`,
+          }}
+        >
+          {firstEntry ? 'Понятно, играем' : 'Закрыть гайд'}
+        </button>
+      </div>
+    </div>
   );
 }

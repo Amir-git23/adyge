@@ -16,6 +16,15 @@ type PhraseStyle = {
   icon: string; // ключ SVG-иконки из icons.tsx
 };
 
+/** Русское склонение: 1 голос, 2 голоса, 5 голосов */
+function pluralVotes(n: number): string {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return 'голос';
+  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return 'голоса';
+  return 'голосов';
+}
+
 // Уникальная анимация и стиль баннера под каждую категорию фразы
 const PHRASE_STYLES: Record<string, PhraseStyle> = {
   reveal_start: { color: '#c4b5fd', border: '#a855f7', bg: 'rgba(46,16,101,0.55)', anim: 'aul-rise', icon: 'cards' },
@@ -95,6 +104,28 @@ export function MountainAulGameScreen({ room, game }: { room: any; game: any }) 
     spokenRef.current = game.phrase;
     speak(game.phrase, { interrupt: true });
   }, [game?.phrase, game?.settings?.voiceEnabled]);
+
+  // ===== Диктор: итоги голосования — называем число голосов против изгнанного =====
+  const voteAnnKey =
+    game?.phase === 'vote_result' && game?.lastVote
+      ? `voteAnn|${game.dayNumber}|${game.lastVote.eliminated ?? 'none'}`
+      : null;
+  const voteAnnouncedRef = useRef<string>('');
+  useEffect(() => {
+    if (!voteAnnKey) return;
+    if (!game?.settings?.voiceEnabled) return;
+    if (voteAnnouncedRef.current === voteAnnKey) return;
+    voteAnnouncedRef.current = voteAnnKey;
+    const lv = game.lastVote;
+    if (!lv || lv.eliminated === null || lv.eliminated === undefined) return; // фраза уже сказала про ничью/молчание
+    const votes = lv.votesByTarget?.[lv.eliminated] ?? 0;
+    const word = pluralVotes(votes);
+    // даём основной фразе договорить, затем добавляем счёт
+    const t = setTimeout(() => {
+      speak(`За него отдали ${votes} ${word}.`, { interrupt: false });
+    }, 3400);
+    return () => clearTimeout(t);
+  }, [voteAnnKey, game?.settings?.voiceEnabled]);
 
   const countdownKey =
     game?.phase === 'night' && game?.nightStage && game.nightStage.pending.length > 0 && secondsLeft <= 10 && secondsLeft > 0
@@ -559,7 +590,7 @@ function NightPanel({ game }: any) {
     }}>
       <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 8, background: style.border, boxShadow: `0 0 24px ${style.border}` }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 22 }}>
-        <span style={{ animation: 'aul-float-soft 3.5s ease-in-out infinite', filter: `drop-shadow(0 0 24px ${style.border})` }}><RoleIcon role={st.role} size={66} color={style.color} strokeWidth={1.5} /></span>
+        <span style={{ animation: 'aul-float-soft 3.5s ease-in-out infinite', filter: `drop-shadow(0 0 24px ${style.border})` }}><RoleIcon role={st.role} size={66} color={style.color} /></span>
         <div>
           <div style={{ fontSize: 40, fontWeight: 900, color: style.color }}>
             Ходит: {st.roleName}

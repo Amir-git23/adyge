@@ -606,6 +606,66 @@ CREATE TABLE IF NOT EXISTS collective_case_contributions (
   contribution_type TEXT NOT NULL DEFAULT 'key',
   created_at INTEGER NOT NULL
 );
+
+-- ===================== ГАЙДЫ (роли и игры) =====================
+
+CREATE TABLE IF NOT EXISTS guides (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL DEFAULT 'role',           -- 'game' | 'role'
+  game_module_id TEXT,                          -- null = для всей платформы
+  role_code TEXT,                               -- для kind='role'
+  language TEXT NOT NULL DEFAULT 'ru',
+  title TEXT NOT NULL,
+  subtitle TEXT,
+  goal TEXT,
+  phases_json TEXT,                             -- [{title, text}]
+  tips_json TEXT,                               -- string[]
+  mistakes_json TEXT,                           -- string[]
+  icon TEXT,
+  color TEXT,
+  image_url TEXT,
+  video_url TEXT,
+  sort_order INTEGER NOT NULL DEFAULT 100,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_guides_game ON guides(game_module_id, kind, role_code);
+
+-- ===================== НАГРАДЫ ПАРТИИ (MVP и номинации) =====================
+
+CREATE TABLE IF NOT EXISTS match_awards (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL REFERENCES matches(id),
+  room_id INTEGER,
+  type TEXT NOT NULL,            -- 'best_detective' | 'best_liar' | 'most_suspicious' | 'mvp'
+  title TEXT NOT NULL,
+  user_id INTEGER REFERENCES users(id),
+  votes INTEGER,                 -- для MVP — число голосов
+  prize INTEGER NOT NULL DEFAULT 0,
+  auto INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_match_awards_match ON match_awards(match_id);
+
+-- ===================== СТАВКИ НАБЛЮДАТЕЛЕЙ (выбывшие) =====================
+
+CREATE TABLE IF NOT EXISTS match_bets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL REFERENCES matches(id),
+  room_id INTEGER,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  prediction TEXT NOT NULL,      -- 'town' | 'mafia'
+  stake INTEGER NOT NULL,
+  payout INTEGER NOT NULL DEFAULT 0,
+  settled INTEGER NOT NULL DEFAULT 0,
+  won INTEGER,                   -- 1/0/null (матч не завершён)
+  created_at INTEGER NOT NULL,
+  settled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_match_bets_match ON match_bets(match_id);
+CREATE INDEX IF NOT EXISTS idx_match_bets_user ON match_bets(user_id, created_at);
 `;
 
 /**

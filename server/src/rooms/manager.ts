@@ -8,6 +8,8 @@ import { evaluateMatchAchievements, type MatchAchievementUnlock } from '../achie
 import { getBalance } from '../economy/wallet.ts';
 import { handleRoomFinished } from '../tournaments/hooks.ts';
 import { recordMatchStarted, recordMatchFinished, recordChronicleEvent } from '../chronicle/index.ts';
+import { computeAutoAwards, startMvpVoting, type AutoAward } from '../awards/index.ts';
+import { settleBets } from '../bets/index.ts';
 
 export interface RoomRow {
   id: number;
@@ -66,6 +68,12 @@ export interface MatchEndInfo {
   achievements: Array<{ userId: number; achievements: UnlockedAchievement[] }>;
   /** Триггерные достижения за один матч (с редкостью — для ТВ-анимации) */
   matchAchievements: MatchAchievementUnlock[];
+  /** Награды партии: «Лучший детектив», «Лучший лжец», «Самый подозрительный» */
+  awards: AutoAward[];
+  /** Итоги ставок наблюдателей */
+  bets: Array<{ userId: number; nickname: string; prediction: string; stake: number; prize: number; won: boolean | null }>;
+  /** Голосование за MVP (если запущено) */
+  mvpVoting: any | null;
 }
 
 export const onlineUsers = new Map<number, Set<string>>();
@@ -95,6 +103,12 @@ export function createRoom(gameModuleId: string, settings: Record<string, any>, 
     VALUES (?, ?, 'lobby', ?, 0, ?, ?)
   `).run(code, gameModuleId, JSON.stringify(settings || {}), createdBy, ts);
   return db.prepare('SELECT * FROM rooms WHERE id = ?').get(Number(info.lastInsertRowid)) as RoomRow;
+}
+
+export function emitToRoom(roomId: number, event: string, data: any): void {
+  const io = (globalThis as any).__io;
+  if (!io) return;
+  io.to(`room:${roomId}`).emit(event, data);
 }
 
 export function getRoomByCode(code: string): RoomRow | undefined {
@@ -401,10 +415,11 @@ export function finishMatch(
 
   // Триггерные достижения за один матч (скрытые условия, редкости, жьгъе)
   let matchAchievements: MatchAchievementUnlock[] = [];
+  let matchCtx: any = null;
   try {
     if (typeof mod.getMatchContext === 'function') {
-      const ctx = mod.getMatchContext(match.state);
-      matchAchievements = evaluateMatchAchievements(match.moduleId, ctx, match.matchId);
+      matchCtx = mod.getMatchContext(match.state);
+      matchAchievements = evaluateMatchAchievements(match.moduleId, matchCtx, match.matchId);
       for (const u of matchAchievements) {
         const existing = achievements.find(x => x.userId === u.userId);
         const item: UnlockedAchievement = {
@@ -431,7 +446,38 @@ export function finishMatch(
   db.prepare("UPDATE rooms SET status = 'finished', finished_at = ? WHERE id = ?").run(ts, roomId);
   activeMatches.delete(roomId);
 
-  return { results, rewards, achievements, matchAchievements };
+  // Награды партии: «Лучший детектив», «Лучший лжец», «Самый подозрительный»
+  let awards: AutoAward[] = [];
+  try {
+    awards = computeAutoAwards(match.moduleId, match.matchId, roomId, results, matchCtx);
+  } catch (e) { console.error('[awards]', e); }
+
+  // Ставки наблюдателей: расчёт по итогу матча
+  let betResults: Array<{ userId: number; nickname: string; prediction: string; stake: number; prize: number; won: boolean | null }> = [];
+  try {
+    const winner: 'town' | 'mafia' | null = match.state?.winner ?? null;
+    betResults = settleBets(match.matchId, roomId, winner);
+  } catch (e) { console.error('[bets]', e); }
+
+  // Голосование за MVP (только если участников достаточно)
+  let mvpVoting: any = null;
+  try {
+    const participants = db.prepare(`
+      SELECT mp.user_id, u.nickname FROM match_players mp
+      JOIN users u ON u.id = mp.user_id
+      WHERE mp.match_id = ? ORDER BY mp.user_id ASC
+    `).all(match.matchId) as Array<{ user_id: number; nickname: string }>;
+    const mvpCandidates = participants.map(p => ({ userId: p.user_id, nickname: p.nickname }));
+    if (mvpCandidates.length >= 4) {
+      const session = startMvpVoting(roomId, match.matchId, match.moduleId, mvpCandidates, (event, data) => emitToRoom(roomId, event, data));
+      mvpVoting = session ? {
+        endsAt: session.endsAt,
+        candidates: session.candidates,
+      } : null;
+    }
+  } catch (e) { console.error('[mvp]', e); }
+
+  return { results, rewards, achievements, matchAchievements, awards, bets: betResults, mvpVoting };
 }
 
 export function broadcastGameState(roomId: number, io: any): void {
@@ -473,6 +519,21 @@ export function broadcastMatchUpdate(
   if (ended) {
     io.to(`room:${roomId}`).emit('game:finished', { results: ended.results });
 
+    // Награды партии + голосование за MVP
+    if ((ended.awards && ended.awards.length) || ended.mvpVoting) {
+      io.to(`room:${roomId}`).emit('match:awards', {
+        roomId,
+        matchId: ended.mvpVoting?.matchId ?? null,
+        awards: ended.awards || [],
+        mvpVoting: ended.mvpVoting,
+      });
+    }
+
+    // Итоги ставок наблюдателей
+    if (ended.bets && ended.bets.length) {
+      io.to(`room:${roomId}`).emit('bet:settled', { roomId, bets: ended.bets });
+    }
+
     for (const rw of ended.rewards) {
       const balance = getBalance(rw.userId);
       io.to(`user:${rw.userId}`).emit('balance:update', { balance });
@@ -490,6 +551,15 @@ export function broadcastMatchUpdate(
           type: 'achievement', text: `Достижение: ${ach.name}`, achievement: ach,
         });
       }
+    }
+
+    // Обновить балансы получившим награды и выигрыши ставок
+    const balanceUsers = new Set<number>([
+      ...(ended.awards || []).map(a => a.userId),
+      ...(ended.bets || []).map(b => b.userId),
+    ]);
+    for (const uid of balanceUsers) {
+      io.to(`user:${uid}`).emit('balance:update', { balance: getBalance(uid) });
     }
 
     // Красивый анонс на ТВ и всем в комнате: кто выбил достижение

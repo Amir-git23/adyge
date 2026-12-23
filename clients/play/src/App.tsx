@@ -9,11 +9,13 @@ import { PlayerProfileScreen } from './screens/PlayerProfileScreen';
 import { CollectiveCaseBar } from './components/CollectiveCaseBar';
 import { AreaChart, MiniBarChart, Sparkline } from './components/charts';
 import { MountainAulPhone } from './MountainAul';
+import { GuidesScreen } from './screens/GuidesScreen';
+import { MatchAwardsModal } from './components/MatchAwards';
 import { Icon } from './icons';
 import { roleLabel } from './screens/ui';
 
-type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished' | 'chronicle' | 'player';
-type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments';
+type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished' | 'chronicle' | 'player' | 'guides';
+type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments' | 'guides';
 
 interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achievement' | 'error' | 'emote'; }
 
@@ -64,7 +66,10 @@ export default function App() {
   userRef.current = user;
   const [balance, setBalance] = useState(0);
   const [screen, setScreen] = useState<Screen>('auth');
-  const [tab, setTab] = useState<Tab>('home');
+  // Глубокая ссылка с ТВ (?open=guides): сразу открываем справочник правил
+  const [tab, setTab] = useState<Tab>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('open') === 'guides'
+      ? 'guides' : 'home');
   const [room, setRoom] = useState<any>(null);
   const [gamePrivate, setGamePrivate] = useState<any>(null);
   const [results, setResults] = useState<any>(null);
@@ -72,6 +77,8 @@ export default function App() {
   const [achUnlock, setAchUnlock] = useState<any>(null);
   const [connLost, setConnLost] = useState(false);
   const [playerProfileId, setPlayerProfileId] = useState<number | null>(null);
+  const [awards, setAwards] = useState<{ awards: any[]; mvpVoting: any } | null>(null);
+  const [mvpResult, setMvpResult] = useState<any>(null);
   const prevScreenRef = useRef<Screen>('main');
   const socketRef = useRef<Socket | null>(null);
 
@@ -147,6 +154,38 @@ export default function App() {
       if (ev.type === 'paused') addToast('Матч на паузе', 'info');
       else if (ev.type === 'resumed') addToast('Матч продолжен', 'info');
       else if (ev.type === 'timer_extended') addToast(`Таймер +${ev.data?.seconds} сек`, 'info');
+    });
+
+    // ==================== Награды партии (MVP + номинации) ====================
+    s.on('match:awards', (d: any) => {
+      setMvpResult(null);
+      setAwards({ awards: d.awards || [], mvpVoting: d.mvpVoting || null });
+    });
+    s.on('match:awards:update', (v: any) => {
+      setAwards(prev => (prev ? { ...prev, mvpVoting: v } : { awards: [], mvpVoting: v }));
+    });
+    s.on('match:mvp-result', (d: any) => {
+      setAwards(null);
+      setMvpResult(d);
+      if (d.mvp && userRef.current?.id === d.mvp.userId) {
+        addToast(`Ты — MVP партии! +${d.mvp.prize} жьгъе`, 'reward');
+      }
+    });
+
+    // ==================== Ставки наблюдателей ====================
+    s.on('bet:placed', (b: any) => {
+      if (b.userId === userRef.current?.id) {
+        addToast(`Ставка принята: ${b.stake} жьгъе на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}`, 'info');
+      }
+    });
+    s.on('bet:settled', (d: any) => {
+      const mine = (d.bets || []).find((b: any) => b.userId === userRef.current?.id);
+      if (mine) {
+        addToast(
+          mine.won ? `Прогноз верный! +${mine.prize} жьгъе` : 'Ставка не сыграла',
+          mine.won ? 'reward' : 'info',
+        );
+      }
     });
   }
 
@@ -229,6 +268,26 @@ export default function App() {
     </div>
   );
 
+  const AwardsLayer = (
+    <>
+      {awards && (
+        <MatchAwardsModal
+          awards={awards.awards} mvpVoting={awards.mvpVoting} mvpResult={null}
+          myUserId={user.id}
+          onVote={(targetUserId: number) => {
+            socketRef.current?.emit('awards:vote', { targetUserId }, (res: any) => {
+              if (!res?.ok) addToast(res?.error?.message || 'Ошибка голосования', 'error');
+            });
+          }}
+          onClose={() => setAwards(null)} />
+      )}
+      {mvpResult && (
+        <MatchAwardsModal awards={[]} mvpVoting={null} mvpResult={mvpResult} myUserId={user.id}
+          onVote={() => {}} onClose={() => setMvpResult(null)} />
+      )}
+    </>
+  );
+
   if (screen === 'change-pin' && user) {
     return (
       <div style={rootStyle}>
@@ -262,32 +321,40 @@ export default function App() {
   if (screen === 'lobby' && room) return (
     <div style={rootStyle}>
       {ToastLayer}
+      {AwardsLayer}
       <LobbyScreen room={room} emojis={emojis}
         onLeave={async () => {
           socketRef.current?.emit('room:leave', {});
           await api('/api/rooms/leave', { method: 'POST' });
           setRoom(null); setScreen('main');
         }}
-        onEmote={sendEmote} />
+        onEmote={sendEmote}
+        onOpenGuides={() => { prevScreenRef.current = 'lobby'; setScreen('guides'); }} />
     </div>
   );
 
   if (screen === 'game' && room) return (
     <div style={rootStyle}>
       {ToastLayer}
+      {AwardsLayer}
       <GameScreen room={room} priv={gamePrivate} myUserId={user.id} emojis={emojis}
         onAction={(action: string, data: any) => {
           socketRef.current?.emit('game:action', { action, data }, (res: any) => {
             if (!res?.ok) addToast(res?.error?.message || 'Ошибка хода', 'error');
           });
         }}
-        onMod={sendMod} onEmote={sendEmote} />
+        onMod={sendMod} onEmote={sendEmote}
+        onBet={(prediction: string, stake: number, ack: any) => {
+          socketRef.current?.emit('bet:place', { prediction, stake }, ack);
+        }}
+        balance={balance} />
     </div>
   );
 
   if (screen === 'finished') return (
     <div style={rootStyle}>
       {ToastLayer}
+      {AwardsLayer}
       <FinishedScreen results={results} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }} />
     </div>
   );
@@ -305,6 +372,7 @@ export default function App() {
   if (screen === 'player' && playerProfileId !== null) return (
     <div style={rootStyle}>
       {ToastLayer}
+      {AwardsLayer}
       <PlayerProfileScreen
         userId={playerProfileId}
         onBack={() => setScreen(prevScreenRef.current)}
@@ -312,9 +380,20 @@ export default function App() {
     </div>
   );
 
+  if (screen === 'guides') return (
+    <div style={rootStyle}>
+      {ToastLayer}
+      {AwardsLayer}
+      <GuidesScreen
+        onBack={() => setScreen(prevScreenRef.current || 'lobby')}
+        myRole={gamePrivate?.myRole || null} />
+    </div>
+  );
+
   return (
     <div style={rootStyle}>
       {ToastLayer}
+      {AwardsLayer}
       {achUnlock && (
         <AchievementUnlockOverlay a={achUnlock} onClose={() => setAchUnlock(null)} />
       )}
@@ -337,6 +416,7 @@ export default function App() {
         {tab === 'achievements' && <AchievementsTab />}
         {tab === 'profile' && <ProfileTab user={user} balance={balance} avatar={avatar} theme={theme} onLogout={logout} refreshBalance={refreshMe} onOpenChronicle={openChronicle} />}
         {tab === 'tournaments' && <TournamentScreen onBack={() => setTab('home')} onOpenPlayer={openPlayerProfile} myUserId={user.id} />}
+        {tab === 'guides' && <GuidesScreen myRole={gamePrivate?.myRole || null} />}
       </div>
       <BottomNav tab={tab} setTab={setTab} accent={theme.accent} />
     </div>
@@ -346,6 +426,7 @@ export default function App() {
 function BottomNav({ tab, setTab, accent }: { tab: Tab; setTab: (t: Tab) => void; accent: string }) {
   const items: Array<{ id: Tab; label: string; icon: string }> = [
     { id: 'home', label: 'Главная', icon: '🏠' },
+    { id: 'guides', label: 'Правила', icon: '📖' },
     { id: 'inventory', label: 'Инвентарь', icon: '🎒' },
     { id: 'shop', label: 'Магазин', icon: '🛍' },
     { id: 'achievements', label: 'Награды', icon: '🏆' },
@@ -1173,7 +1254,7 @@ function EmoteBar({ onEmote, emojis }: { onEmote: (e: string) => void; emojis: s
   );
 }
 
-function LobbyScreen({ room, onLeave, onEmote, emojis }: any) {
+function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
   const [showEmotes, setShowEmotes] = useState(false);
   const isAul = room.gameModuleId === 'mountain_aul';
 
@@ -1256,13 +1337,26 @@ function LobbyScreen({ room, onLeave, onEmote, emojis }: any) {
         <div style={{ fontSize: 15, fontWeight: 700 }}>Ожидание старта матча…</div>
         <div style={{ fontSize: 12, opacity: 0.6, marginTop: 6 }}>Старт — из админки</div>
       </div>
+
+      {/* Как играть? — гайд по текущей игре */}
+      <button
+        onClick={onOpenGuides}
+        style={{
+          width: '100%', padding: 16, fontSize: 15, fontWeight: 800,
+          background: 'linear-gradient(90deg, #8b5cf6, #6d28d9)', color: '#fff',
+          border: 'none', borderRadius: 14, cursor: 'pointer',
+          boxShadow: '0 6px 20px rgba(139,92,246,0.35)',
+        }}
+      >
+        📖 Как играть? Правила и роли
+      </button>
     </div>
   );
 }
 
-function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis }: any) {
+function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, onBet, balance }: any) {
   if (room.gameModuleId === 'mountain_aul') {
-    return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} />;
+    return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} balance={balance} />;
   }
 
   const [showMod, setShowMod] = useState(false);

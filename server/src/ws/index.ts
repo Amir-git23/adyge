@@ -5,9 +5,12 @@ import { db } from '../db/db.ts';
 import {
   joinRoom, leaveRoom, setRoomReady, getRoomPublicState, getUserActiveRoom,
   onlineUsers, handleGameAction, activeMatches, gameModules,
+  broadcastMatchUpdate, emitToRoom,
 } from '../rooms/manager.ts';
 import { performModAction, type ModAction } from '../rooms/moderation.ts';
 import { getBalance } from '../economy/wallet.ts';
+import { placeBet } from '../bets/index.ts';
+import { castMvpVote, mvpSessions, mvpView, type MvpSession } from '../awards/index.ts';
 import { AppError } from '../utils/errors.ts';
 import { isAllowedOrigin } from '../net.ts';
 
@@ -108,63 +111,60 @@ export function setupWS(httpServer: HttpServer) {
         const res = handleGameAction(room.id, userId, payload.action, payload.data);
         const mod = gameModules.get(room.game_module_id)!;
 
-        io.to(`room:${room.id}`).emit('game:public', mod.getPublicView(res.state));
-
-        for (const p of db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(room.id) as { user_id: number }[]) {
-          io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(res.state, p.user_id));
-        }
-
-        for (const ev of res.events) {
-          io.to(`room:${room.id}`).emit('game:event', ev);
-        }
-
-        if (res.ended) {
-          io.to(`room:${room.id}`).emit('game:finished', { results: res.ended.results });
-
-          for (const rw of res.ended.rewards) {
-            const balance = getBalance(rw.userId);
-            io.to(`user:${rw.userId}`).emit('balance:update', { balance });
-            if (rw.currency > 0) {
-              io.to(`user:${rw.userId}`).emit('notification', {
-                type: 'reward', amount: rw.currency,
-                text: `+${rw.currency} жьгъе за матч`, breakdown: rw.breakdown,
-              });
-            }
-          }
-
-          for (const ua of res.ended.achievements) {
-            for (const ach of ua.achievements) {
-              io.to(`user:${ua.userId}`).emit('notification', {
-                type: 'achievement', text: `Достижение: ${ach.name}`, achievement: ach,
-              });
-            }
-          }
-
-          // Анонс выбитого достижения на ТВ и всем в комнате
-          for (const ma of res.ended.matchAchievements || []) {
-            const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(ma.userId) as any)?.nickname || '?';
-            io.to(`room:${room.id}`).emit('achievement:unlocked', {
-              userId: ma.userId,
-              nickname: nick,
-              code: ma.code,
-              name: ma.name,
-              rarity: ma.rarity,
-              rarityName: ma.rarityName,
-              rarityColor: ma.rarityColor,
-              icon: ma.icon,
-              currency: ma.currency,
-              matchId: ma.matchId,
-            });
-          }
-
-          const roomState = getRoomPublicState(room.id);
-          if (roomState) io.to(`room:${room.id}`).emit('room:state', roomState);
-        }
+        // Единая рассылка состояния, событий и итогов (награды, ставки, MVP)
+        broadcastMatchUpdate(room.id, room.game_module_id, res.state, res.events, res.ended);
 
         ack?.({ ok: true });
       } catch (e) {
         ack?.({ ok: false, error: errPayload(e) });
       }
+    });
+
+    // ==================== СТАВКИ НАБЛЮДАТЕЛЕЙ ====================
+    socket.on('bet:place', (payload: { prediction: string; stake: number }, ack?: (r: any) => void) => {
+      if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });
+      const room = getUserActiveRoom(userId);
+      if (!room || room.status !== 'playing') {
+        return ack?.({ ok: false, error: { code: 'ROOM_STATUS_INVALID', message: 'Матч не активен' } });
+      }
+      const match = activeMatches.get(room.id);
+      if (!match) return ack?.({ ok: false, error: { code: 'ROOM_STATUS_INVALID', message: 'Матч не активен' } });
+
+      try {
+        const prediction = payload?.prediction === 'mafia' ? 'mafia' : 'town';
+        const bet = placeBet(room.id, userId, prediction, Number(payload?.stake) || 0, match);
+        const balance = getBalance(userId);
+        io.to(`user:${userId}`).emit('balance:update', { balance });
+        const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as any)?.nickname || '?';
+        io.to(`room:${room.id}`).emit('bet:placed', {
+          roomId: room.id,
+          matchId: match.matchId,
+          userId,
+          nickname: nick,
+          prediction: bet.prediction,
+          stake: bet.stake,
+        });
+        ack?.({ ok: true, bet });
+      } catch (e) {
+        ack?.({ ok: false, error: errPayload(e) });
+      }
+    });
+
+    // ==================== ГОЛОСОВАНИЕ ЗА MVP ====================
+    socket.on('awards:vote', (payload: { targetUserId: number }, ack?: (r: any) => void) => {
+      if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });
+      // Комната не важна — сессия MVP ищется по участникам (матч уже завершён)
+      let session: MvpSession | null = null;
+      for (const s of mvpSessions.values()) {
+        if (s.candidates.some(c => c.userId === userId)) { session = s; break; }
+      }
+      if (!session) return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Голосование за MVP не активно' } });
+
+      const res = castMvpVote(session.roomId, userId, Number(payload?.targetUserId));
+      if (!res.ok) return ack?.({ ok: false, error: { code: 'VALIDATION', message: res.error } });
+
+      emitToRoom(session.roomId, 'match:awards:update', mvpView(session));
+      ack?.({ ok: true });
     });
 
     socket.on('emote:send', (payload: { emoteId: string }, ack?: (r: any) => void) => {

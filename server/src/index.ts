@@ -19,11 +19,14 @@ import { bazaarRouter } from './bazaar/routes.ts';
 import { tournamentsRouter } from './tournaments/routes.ts';
 import { collectiveCasesRouter } from './collective-cases/routes.ts';
 import { chronicleRouter } from './chronicle/routes.ts';
+import { guidesRouter } from './guides/routes.ts';
+import { betsRouter } from './bets/routes.ts';
 import { usersRouter } from './users/routes.ts';
 import { setupWS } from './ws/index.ts';
 import { loadGameModules } from './games/loader.ts';
 import { ensureDefaultRules } from './economy/rules.ts';
 import { ensureAchievementsSeed } from './achievements/seed.ts';
+import { ensureGuidesSeed } from './guides/index.ts';
 import { AppError } from './utils/errors.ts';
 import { isAllowedOrigin, getLanIps } from './net.ts';
 import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActiveMatches, } from './rooms/manager.ts';
@@ -33,6 +36,7 @@ async function main() {
   ensureDefaultSettings();
   ensureDefaultRules();
   ensureAchievementsSeed();
+  ensureGuidesSeed();
   await ensureRolesAndAdmin();
   await loadGameModules();
 
@@ -69,6 +73,8 @@ async function main() {
   app.use('/api/tournaments', tournamentsRouter);
   app.use('/api/collective-cases', collectiveCasesRouter);
   app.use('/api/chronicle', chronicleRouter);
+  app.use('/api/guides', guidesRouter);
+  app.use('/api/bets', betsRouter);
   app.use('/api/users', usersRouter);
 
   app.get('/api/tv/active', (_req, res) => {
