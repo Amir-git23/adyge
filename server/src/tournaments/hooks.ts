@@ -1,6 +1,12 @@
 import { db, now, tx } from '../db/db.ts';
 import { pointsFromPlace } from './manager.ts';
 
+function livesForFormat(format: string | null | undefined): number {
+  if (format === 'single_elim') return 1;
+  if (format === 'double_elim') return 2;
+  return 999;
+}
+
 export function handleRoomFinished(
   roomId: number,
   results: Array<{ userId: number; place: number; score?: number }>,
@@ -13,6 +19,10 @@ export function handleRoomFinished(
   if (!round) return;
 
   const tournamentId = round.tournament_id;
+  const tournament = db.prepare('SELECT * FROM tournaments WHERE id = ?').get(tournamentId) as any;
+  const format: string = tournament?.format || 'rounds';
+  const lives = livesForFormat(format);
+  const isElim = lives < 999;
   const ts = now();
 
   tx(() => {
@@ -27,9 +37,24 @@ export function handleRoomFinished(
         UPDATE tournament_participants
         SET points = points + ?,
             wins = wins + ?,
-            total_score = total_score + ?
+            total_score = total_score + ?,
+            losses = losses + ?
         WHERE tournament_id = ? AND user_id = ?
-      `).run(pts, r.place === 1 ? 1 : 0, r.score || 0, tournamentId, r.userId);
+      `).run(pts, r.place === 1 ? 1 : 0, r.score || 0, r.place === 1 ? 0 : 1, tournamentId, r.userId);
+
+      // Сетка на выбывание: игрок потерял жизнь; если жизней больше нет — выбыл
+      if (isElim && r.place !== 1) {
+        const p = db.prepare(
+          'SELECT losses FROM tournament_participants WHERE tournament_id = ? AND user_id = ?',
+        ).get(tournamentId, r.userId) as { losses: number } | undefined;
+        if (p && p.losses >= lives) {
+          db.prepare(`
+            UPDATE tournament_participants
+            SET eliminated = 1, eliminated_round = ?
+            WHERE tournament_id = ? AND user_id = ?
+          `).run(round.round_number, tournamentId, r.userId);
+        }
+      }
     }
 
     db.prepare("UPDATE tournament_tables SET status = 'finished' WHERE id = ?").run(tbl.id);

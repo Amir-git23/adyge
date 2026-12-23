@@ -207,6 +207,78 @@ export function WaveChart({ data, color = '#22d3ee', height = 70 }: { data: numb
   );
 }
 
+// Цветовая шкала теплокарты: прозрачный → cyan #22d3ee → violet #8b5cf6
+function heatColor(v: number, max: number): string {
+  if (max <= 0 || v <= 0) return 'rgba(34,211,238,0.05)';
+  const t = Math.min(1, v / max);
+  // интерполяция cyan (34,211,238) → violet (139,92,246)
+  const r = Math.round(34 + (139 - 34) * t);
+  const g = Math.round(211 + (92 - 211) * t);
+  const b = Math.round(238 + (246 - 238) * t);
+  const a = 0.15 + 0.85 * t;
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+export function HeatMap({ matrix, rowLabels, colLabels, cellSize = 22, gap = 3, emptyLabel = 'нет данных' }: {
+  matrix: number[][];
+  rowLabels: string[];
+  colLabels?: string[];
+  cellSize?: number;
+  gap?: number;
+  emptyLabel?: string;
+}) {
+  const rows = matrix.length ? matrix : [[]];
+  const cols = Math.max(...rows.map(r => r.length), 1);
+  const max = Math.max(...rows.flat(), 0);
+  // подписи колонок: показываем каждую 2-ю, чтобы уместить 24 часа
+  const showCol = (i: number) => i % 2 === 0;
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <div style={{ display: 'inline-block', minWidth: '100%' }}>
+        {/* шапка с колонками */}
+        <div style={{ display: 'flex', alignItems: 'flex-end', marginLeft: 46 }}>
+          {Array.from({ length: cols }).map((_, c) => (
+            <div key={c} style={{
+              width: cellSize, marginRight: gap, fontSize: 9, opacity: 0.55,
+              textAlign: 'center', whiteSpace: 'nowrap',
+            }}>{colLabels && colLabels[c] !== undefined && showCol(c) ? colLabels[c] : ''}</div>
+          ))}
+        </div>
+        {rows.map((row, ri) => (
+          <div key={ri} style={{ display: 'flex', alignItems: 'center', marginTop: gap }}>
+            <div style={{ width: 42, marginRight: 4, fontSize: 11, opacity: 0.7, textAlign: 'right' }}>
+              {rowLabels[ri] ?? ''}
+            </div>
+            {Array.from({ length: cols }).map((_, ci) => {
+              const v = row[ci] ?? 0;
+              return (
+                <div key={ci} title={`${rowLabels[ri] ?? ''} ${colLabels?.[ci] ?? ci}:00 — ${v}`}
+                  style={{
+                    width: cellSize, height: cellSize, marginRight: gap, borderRadius: 5,
+                    background: heatColor(v, max), border: v > 0 ? '1px solid rgba(34,211,238,0.25)' : '1px solid #1a2040',
+                    cursor: 'default',
+                  }} />
+              );
+            })}
+          </div>
+        ))}
+        {/* легенда */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 10, opacity: 0.6 }}>
+          <span>{emptyLabel}</span>
+          {[0.05, 0.3, 0.5, 0.75, 1].map((t, i) => (
+            <div key={i} style={{
+              width: 14, height: 14, borderRadius: 4,
+              background: t === 0.05 ? 'rgba(34,211,238,0.05)' : heatColor(t, 1),
+              border: '1px solid #1a2040',
+            }} />
+          ))}
+          <span>пик: {max}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export const cardStyle: CSSProperties = {
   background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
   border: '1px solid #1f2544',

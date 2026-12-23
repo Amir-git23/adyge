@@ -34,6 +34,8 @@ import { adminBazaarRouter } from './bazaar.ts';
 import { adminTournamentsRouter } from './tournaments.ts';
 import { adminCollectiveCasesRouter } from './collective-cases.ts';
 import { adminAchievementsRouter } from './achievements.ts';
+import { adminAnalyticsRouter } from '../analytics/routes.ts';
+import { queryChronicle } from '../chronicle/index.ts';
 
 export const adminRouter = Router();
 
@@ -48,6 +50,7 @@ adminRouter.use('/bazaar', adminBazaarRouter);
 adminRouter.use('/tournaments', adminTournamentsRouter);
 adminRouter.use('/collective-cases', adminCollectiveCasesRouter);
 adminRouter.use('/achievements', adminAchievementsRouter);
+adminRouter.use('/analytics', adminAnalyticsRouter);
 adminRouter.use('/reverts', revertsRouter);
 adminRouter.use('/settings/auth', authSettingsRouter);
 adminRouter.use('/blocks', blocksRouter);
@@ -449,6 +452,20 @@ adminRouter.get('/history/transactions', requireAdmin, (req, res) => {
       note: r.note, createdAt: r.created_at,
     })),
   });
+});
+
+adminRouter.get('/history/chronicle', requireAdmin, (req, res) => {
+  const playerId = req.query.playerId ? Number(req.query.playerId) : null;
+  res.json(queryChronicle({
+    from: req.query.from ? Number(req.query.from) : null,
+    to: req.query.to ? Number(req.query.to) : null,
+    game: req.query.game ? String(req.query.game) : null,
+    type: req.query.type ? String(req.query.type) : null,
+    playerId,
+    q: req.query.q ? String(req.query.q) : null,
+    limit: Number(req.query.limit || 60),
+    offset: Number(req.query.offset || 0),
+  }));
 });
 
 adminRouter.use('/history', historyExtraRouter);

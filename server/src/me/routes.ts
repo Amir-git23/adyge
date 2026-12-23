@@ -216,6 +216,86 @@ meRouter.get('/nickname/request', requireAuth, (req, res) => {
   });
 });
 
+/**
+ * Детальная личная статистика для графиков:
+ * тренд винрейта, тренд рейтинга, средняя длительность, любимые роли,
+ * активность по часам (личная тепловая карта).
+ */
+meRouter.get('/stats-detail', requireAuth, (req, res) => {
+  const userId = req.user!.userId;
+  const game = req.query.game ? String(req.query.game) : null;
+
+  const gameFilter = game ? 'AND m.game_module_id = ?' : '';
+  const params: any[] = game ? [userId, game] : [userId];
+
+  const rows = db.prepare(`
+    SELECT m.id, m.game_module_id, m.started_at, m.finished_at,
+           mp.place, mp.score, mp.stats_json
+    FROM match_players mp
+    JOIN matches m ON m.id = mp.match_id
+    WHERE mp.user_id = ? AND m.finished_at IS NOT NULL ${gameFilter}
+    ORDER BY m.started_at ASC
+    LIMIT 300
+  `).all(...params) as any[];
+
+  // Тренд винрейта (кумулятивный) + длительности
+  const winrateTrend: Array<{ ts: number; matchId: number; place: number; winrate: number; won: boolean }> = [];
+  const durations: Array<{ matchId: number; ts: number; durationMin: number }> = [];
+  const hourActivity = Array.from({ length: 24 }, () => 0);
+  const roleCounts = new Map<string, number>();
+  let wins = 0;
+
+  for (const r of rows) {
+    const won = r.place === 1;
+    if (won) wins++;
+    winrateTrend.push({
+      ts: r.started_at, matchId: r.id, place: r.place,
+      winrate: wins / winrateTrend.length, won,
+    });
+    if (r.finished_at) {
+      durations.push({
+        matchId: r.id, ts: r.started_at,
+        durationMin: Math.max(1, Math.round((r.finished_at - r.started_at) / 60000)),
+      });
+    }
+    const d = new Date(r.started_at);
+    hourActivity[d.getHours()]++;
+    try {
+      const st = r.stats_json ? JSON.parse(r.stats_json) : null;
+      if (st?.role) roleCounts.set(st.role, (roleCounts.get(st.role) || 0) + 1);
+    } catch {}
+  }
+
+  const avgDurationMin = durations.length
+    ? durations.reduce((s, d) => s + d.durationMin, 0) / durations.length
+    : null;
+
+  // Тренд рейтинга ELO
+  const ratingParams: any[] = [userId];
+  let ratingWhere = 'user_id = ?';
+  if (game) { ratingWhere += ' AND game_module_id = ?'; ratingParams.push(game); }
+  const ratingRows = db.prepare(`
+    SELECT rating, delta, recorded_at FROM rating_history
+    WHERE ${ratingWhere} ORDER BY recorded_at ASC LIMIT 300
+  `).all(...ratingParams) as any[];
+
+  res.json({
+    game: game || 'all',
+    totalMatches: rows.length,
+    wins,
+    winrate: rows.length ? wins / rows.length : 0,
+    avgDurationMin,
+    medianDurationMin: durations.length
+      ? [...durations.map(d => d.durationMin)].sort((a, b) => a - b)[Math.floor(durations.length / 2)]
+      : null,
+    winrateTrend: winrateTrend.slice(-100),
+    ratingTrend: ratingRows.map(r => ({ ts: r.recorded_at, rating: r.rating, delta: r.delta })),
+    durations: durations.slice(-50),
+    favoriteRoles: [...roleCounts.entries()].sort((a, b) => b[1] - a[1]).map(([role, count]) => ({ role, count })),
+    activityByHour: hourActivity,
+  });
+});
+
 meRouter.get('/rating-history', requireAuth, (req, res) => {
   const game = req.query.game ? String(req.query.game) : null;
   const limit = Math.min(Number(req.query.limit || 100), 300);

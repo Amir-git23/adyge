@@ -18,6 +18,8 @@ import { promoRouter } from './promo/routes.ts';
 import { bazaarRouter } from './bazaar/routes.ts';
 import { tournamentsRouter } from './tournaments/routes.ts';
 import { collectiveCasesRouter } from './collective-cases/routes.ts';
+import { chronicleRouter } from './chronicle/routes.ts';
+import { usersRouter } from './users/routes.ts';
 import { setupWS } from './ws/index.ts';
 import { loadGameModules } from './games/loader.ts';
 import { ensureDefaultRules } from './economy/rules.ts';
@@ -66,6 +68,8 @@ async function main() {
   app.use('/api/bazaar', bazaarRouter);
   app.use('/api/tournaments', tournamentsRouter);
   app.use('/api/collective-cases', collectiveCasesRouter);
+  app.use('/api/chronicle', chronicleRouter);
+  app.use('/api/users', usersRouter);
 
   app.get('/api/tv/active', (_req, res) => {
     const room = getActiveRoom();

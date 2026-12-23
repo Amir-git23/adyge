@@ -561,6 +561,25 @@ CREATE TABLE IF NOT EXISTS tournament_table_players (
   PRIMARY KEY (table_id, user_id)
 );
 
+-- ===================== ХРОНИКА АУЛА (лента событий) =====================
+
+CREATE TABLE IF NOT EXISTS chronicle_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  game_module_id TEXT,
+  room_id INTEGER,
+  match_id INTEGER,
+  tournament_id INTEGER,
+  actor_user_id INTEGER REFERENCES users(id),
+  target_user_id INTEGER REFERENCES users(id),
+  title TEXT NOT NULL,
+  payload_json TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_chronicle_ts ON chronicle_events(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_chronicle_type ON chronicle_events(type, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_chronicle_actor ON chronicle_events(actor_user_id, ts DESC);
+
 -- ===================== КОЛЛЕКТИВНЫЕ КЕЙСЫ =====================
 
 CREATE TABLE IF NOT EXISTS collective_cases (
@@ -630,5 +649,30 @@ export function ensureAlterMigrations(db: any): void {
   }
   if (!hasCol('user_achievements', 'match_id')) {
     db.exec(`ALTER TABLE user_achievements ADD COLUMN match_id INTEGER`);
+  }
+
+  // Турниры: формат (rounds | swiss | single_elim | double_elim)
+  if (!hasCol('tournaments', 'format')) {
+    db.exec(`ALTER TABLE tournaments ADD COLUMN format TEXT NOT NULL DEFAULT 'rounds'`);
+  }
+
+  // Участники турнира: поражения (для сеток на выбывание), флаг выбытия, место выбытия
+  if (!hasCol('tournament_participants', 'losses')) {
+    db.exec(`ALTER TABLE tournament_participants ADD COLUMN losses INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol('tournament_participants', 'eliminated')) {
+    db.exec(`ALTER TABLE tournament_participants ADD COLUMN eliminated INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol('tournament_participants', 'out_place')) {
+    db.exec(`ALTER TABLE tournament_participants ADD COLUMN out_place INTEGER`);
+  }
+  // Раунд, в котором участник выбыл (для итоговой расстановки мест в сетке)
+  if (!hasCol('tournament_participants', 'eliminated_round')) {
+    db.exec(`ALTER TABLE tournament_participants ADD COLUMN eliminated_round INTEGER`);
+  }
+
+  // Матчи: количество игроков (для аналитики)
+  if (!hasCol('matches', 'player_count')) {
+    db.exec(`ALTER TABLE matches ADD COLUMN player_count INTEGER`);
   }
 }

@@ -6,6 +6,8 @@ import { distributeMatchRewards, type RewardResult } from '../economy/rewards.ts
 import { checkAchievements, type UnlockedAchievement } from '../achievements/check.ts';
 import { evaluateMatchAchievements, type MatchAchievementUnlock } from '../achievements/match.ts';
 import { getBalance } from '../economy/wallet.ts';
+import { handleRoomFinished } from '../tournaments/hooks.ts';
+import { recordMatchStarted, recordMatchFinished, recordChronicleEvent } from '../chronicle/index.ts';
 
 export interface RoomRow {
   id: number;
@@ -316,13 +318,16 @@ export function startMatch(roomId: number): void {
     room.settings_json ? JSON.parse(room.settings_json) : {},
   );
 
-  const info = db.prepare('INSERT INTO matches (room_id, game_module_id, started_at) VALUES (?, ?, ?)')
-    .run(roomId, room.game_module_id, ts);
+  const info = db.prepare('INSERT INTO matches (room_id, game_module_id, started_at, player_count) VALUES (?, ?, ?, ?)')
+    .run(roomId, room.game_module_id, ts, players.length);
   const matchId = Number(info.lastInsertRowid);
 
   for (const p of players) {
     db.prepare('INSERT INTO match_players (match_id, user_id) VALUES (?, ?)').run(matchId, p.user_id);
   }
+
+  // Хроника аула: старт матча
+  recordMatchStarted(matchId, roomId, room.game_module_id, players.length, ts);
 
   db.prepare("UPDATE rooms SET status = 'playing', started_at = ? WHERE id = ?").run(ts, roomId);
   activeMatches.set(roomId, { moduleId: room.game_module_id, state, matchId, paused: false });
@@ -360,6 +365,8 @@ export function finishMatch(
   const results = mod.getResults(match.state);
   const ts = now();
 
+  const matchRow = db.prepare('SELECT started_at FROM matches WHERE id = ?').get(match.matchId) as { started_at: number } | undefined;
+
   db.prepare('UPDATE matches SET finished_at = ?, result_json = ? WHERE id = ?')
     .run(ts, JSON.stringify(results), match.matchId);
 
@@ -368,8 +375,17 @@ export function finishMatch(
       .run(r.place, r.score || 0, JSON.stringify(r.stats || {}), match.matchId, r.userId);
   }
 
+  // Хроника аула: итог матча
+  if (matchRow) {
+    recordMatchFinished(match.matchId, roomId, match.moduleId, results, matchRow.started_at, ts);
+  }
+
   try { updateStatsAfterMatch(match.matchId, match.moduleId, results); }
   catch (e) { console.error('[stats]', e); }
+
+  // Турниры: запись результата стола (очки, выбывания, авто-продвижение)
+  try { handleRoomFinished(roomId, results); }
+  catch (e) { console.error('[tournament-hook]', e); }
 
   let rewards: RewardResult[] = [];
   try { rewards = distributeMatchRewards(match.matchId, match.moduleId, results); }
@@ -397,6 +413,17 @@ export function finishMatch(
         };
         if (existing) existing.achievements.push(item);
         else achievements.push({ userId: u.userId, achievements: [item] });
+
+        // Хроника: выбитое достижение
+        recordChronicleEvent({
+          type: 'achievement',
+          title: `Достижение «${u.name}» — ${u.rarityName || u.rarity || 'common'}`,
+          gameModuleId: match.moduleId,
+          roomId,
+          matchId: match.matchId,
+          actorUserId: u.userId,
+          payload: { code: u.code, rarity: u.rarity || null, rarityName: u.rarityName || null, currency: u.currency },
+        });
       }
     }
   } catch (e) { console.error('[match-achievements]', e); }

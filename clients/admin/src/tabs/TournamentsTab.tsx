@@ -54,10 +54,30 @@ export function TournamentsTab() {
   );
 }
 
+const FORMAT_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
+  { value: 'rounds', label: 'Турнирная таблица', hint: 'классика — раунды и общая таблица очков' },
+  { value: 'swiss', label: 'Швейцарская система', hint: 'швейцарка для 50+ игроков' },
+  { value: 'single_elim', label: 'Сетка на вылет', hint: 'сетки для 1на1 и столов' },
+  { value: 'double_elim', label: 'Двойное выбывание', hint: 'проигравшие попадают в нижнюю сетку' },
+];
+
+function FormatSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const opt = FORMAT_OPTIONS.find(o => o.value === value);
+  return (
+    <div>
+      <select value={value} onChange={e => onChange(e.target.value)} style={inp()}>
+        {FORMAT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      {opt && <div style={{ fontSize: 11, opacity: 0.55, marginTop: 5 }}>{opt.hint}</div>}
+    </div>
+  );
+}
+
 function NewTournament({ modules, onCreated }: any) {
   const [name, setName] = useState('');
   const [moduleId, setModuleId] = useState('');
   const [rounds, setRounds] = useState('3');
+  const [format, setFormat] = useState('rounds');
 
   useEffect(() => { if (modules[0]) setModuleId(modules[0].id); }, [modules]);
 
@@ -66,7 +86,11 @@ function NewTournament({ modules, onCreated }: any) {
     try {
       const r = await api('/api/admin/tournaments', {
         method: 'POST',
-        body: JSON.stringify({ name: name.trim(), gameModuleId: moduleId, roundsPlanned: parseInt(rounds, 10) || 3 }),
+        body: JSON.stringify({
+          name: name.trim(), gameModuleId: moduleId,
+          roundsPlanned: parseInt(rounds, 10) || 3,
+          format,
+        }),
       });
       alert(`Турнир создан (#${r.id})`);
       onCreated();
@@ -76,12 +100,13 @@ function NewTournament({ modules, onCreated }: any) {
   return (
     <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid #22d3ee55' }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>Новый турнир</div>
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr', gap: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr 1.4fr', gap: 8, alignItems: 'start' }}>
         <input placeholder="Название (Вечерний турнир)" value={name} onChange={e => setName(e.target.value)} style={inp()} />
         <select value={moduleId} onChange={e => setModuleId(e.target.value)} style={inp()}>
           {modules.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
         <input placeholder="Раундов" type="number" value={rounds} onChange={e => setRounds(e.target.value)} style={inp()} />
+        <FormatSelect value={format} onChange={setFormat} />
       </div>
       <button onClick={create} style={{ ...btn, marginTop: 12 }}>Создать</button>
     </div>
@@ -137,9 +162,19 @@ function TournamentDetail({ id, onBack }: any) {
   return (
     <div>
       <button onClick={onBack} style={{ padding: '8px 14px', background: 'transparent', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 10, cursor: 'pointer', marginBottom: 16 }}>← Назад</button>
-      <h1 style={{ fontSize: 26, marginBottom: 4 }}>{t.name}</h1>
-      <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 20 }}>
-        {t.gameName} · раунд {t.currentRound} / {t.roundsPlanned} · <StatusBadge status={t.status} />
+      <h1 style={{ fontSize: 26, marginBottom: 8 }}>{t.name}</h1>
+      <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <span>{t.gameName}</span>
+        <span>раунд {t.currentRound} / {t.roundsPlanned}</span>
+        <FormatBadge format={t.format} label={t.formatLabel} />
+        {t.lives != null && (
+          <span style={{
+            padding: '2px 8px', fontSize: 10, fontWeight: 700,
+            background: 'rgba(245,158,11,0.15)', color: '#f59e0b',
+            borderRadius: 6, border: '1px solid rgba(245,158,11,0.45)',
+          }}>жизней: {t.lives}</span>
+        )}
+        <StatusBadge status={t.status} />
       </div>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
@@ -182,27 +217,170 @@ function TournamentDetail({ id, onBack }: any) {
         ))}
       </div>
 
-      {t.rounds.map((r: any) => (
-        <div key={r.roundNumber} style={{ ...cardStyle, marginTop: 16 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>
-            Раунд {r.roundNumber} <span style={{ fontSize: 11, opacity: 0.6, fontWeight: 400 }}>({r.status})</span>
-          </div>
-          {r.tables.map((tb: any) => (
-            <div key={tb.id} style={{ padding: 10, marginBottom: 8, background: '#0a0e1f', borderRadius: 8, fontSize: 12 }}>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                Стол #{tb.tableNumber} · {tb.status}
-                {tb.joinCode && <> · код <b style={{ color: '#facc15' }}>{tb.joinCode}</b></>}
-              </div>
-              {tb.players.map((p: any) => (
-                <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{p.nickname}</span>
-                  <span style={{ opacity: 0.7 }}>место: {p.place ?? '—'} · {p.points} очк.</span>
-                </div>
+      {t.status !== 'draft' && <ProgressSection tournament={t} />}
+    </div>
+  );
+}
+
+// ==================== ПРОГРЕСС ТУРНИРА ====================
+
+function FormatBadge({ format, label }: { format?: string; label?: string }) {
+  const color = format === 'swiss' ? '#8b5cf6' : format === 'single_elim' ? '#f59e0b'
+    : format === 'double_elim' ? '#ec4899' : '#22d3ee';
+  return (
+    <span style={{
+      padding: '2px 8px', fontSize: 10, fontWeight: 700,
+      background: `${color}22`, color, borderRadius: 6, border: `1px solid ${color}55`,
+    }}>{label || format || '—'}</span>
+  );
+}
+
+function RoundStatusBadge({ status }: { status: string }) {
+  const colors: Record<string, string> = {
+    pending: '#94a3b8', active: '#4ade80', finished: '#22d3ee', cancelled: '#f87171',
+  };
+  const labels: Record<string, string> = {
+    pending: 'ожидается', active: 'идёт', finished: 'завершён', cancelled: 'отменён',
+  };
+  const c = colors[status] || '#94a3b8';
+  return (
+    <span style={{
+      padding: '2px 8px', fontSize: 10, fontWeight: 700,
+      background: `${c}22`, color: c, borderRadius: 6, border: `1px solid ${c}55`,
+    }}>{labels[status] || status}</span>
+  );
+}
+
+function TableCard({ tb }: { tb: any }) {
+  return (
+    <div style={{
+      padding: 10, background: '#0a0e1f', borderRadius: 10,
+      border: '1px solid #1a2040', minWidth: 180, flex: 1,
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+        <div style={{ fontSize: 12, fontWeight: 700 }}>Стол #{tb.tableNumber}</div>
+        {tb.joinCode && (
+          <span style={{ fontSize: 10, fontWeight: 700, color: '#facc15', background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.4)', borderRadius: 5, padding: '1px 6px' }}>
+            код {tb.joinCode}
+          </span>
+        )}
+      </div>
+      <div style={{ marginBottom: 6 }}><TableStatusBadge status={tb.status} /></div>
+      {tb.players.map((p: any) => (
+        <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, padding: '2px 0', opacity: p.place != null ? 1 : 0.75 }}>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 110 }}>
+            {p.place != null && <b style={{ color: p.place === 1 ? '#4ade80' : '#8b5cf6', marginRight: 4 }}>{p.place}</b>}
+            {p.nickname}
+          </span>
+          <span style={{ color: '#22d3ee', fontWeight: 600, marginLeft: 6 }}>{p.points}</span>
+        </div>
+      ))}
+      {tb.players.length === 0 && <div style={{ fontSize: 11, opacity: 0.45 }}>Стол пуст</div>}
+    </div>
+  );
+}
+
+function TableStatusBadge({ status }: { status: string }) {
+  const colors: Record<string, string> = {
+    waiting: '#94a3b8', active: '#4ade80', playing: '#4ade80', finished: '#22d3ee', cancelled: '#f87171',
+  };
+  const labels: Record<string, string> = {
+    waiting: 'ожидание', active: 'идёт', playing: 'идёт', finished: 'завершён', cancelled: 'отменён',
+  };
+  const c = colors[status] || '#94a3b8';
+  return (
+    <span style={{
+      padding: '1px 7px', fontSize: 9, fontWeight: 700,
+      background: `${c}22`, color: c, borderRadius: 5, border: `1px solid ${c}55`,
+    }}>{labels[status] || status}</span>
+  );
+}
+
+function ProgressSection({ tournament: t }: { tournament: any }) {
+  const isElim = t.format === 'single_elim' || t.format === 'double_elim';
+  return (
+    <div style={{ marginTop: 16 }}>
+      {/* Таблица мест */}
+      <div style={cardStyle}>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Турнирное положение</div>
+        {t.participants.length === 0 ? (
+          <div style={{ opacity: 0.5, fontSize: 13 }}>Нет данных</div>
+        ) : (
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={thead}>
+                <th style={th}>Место</th>
+                <th style={th}>Ник</th>
+                <th style={th}>Очки</th>
+                <th style={th}>Победы</th>
+                <th style={th}>Поражения</th>
+                <th style={th}>Счёт</th>
+                <th style={th}>Рейтинг</th>
+                <th style={th}>Статус</th>
+              </tr>
+            </thead>
+            <tbody>
+              {t.participants.map((p: any, i: number) => (
+                <tr key={p.userId} style={{
+                  ...tbody,
+                  opacity: p.eliminated ? 0.45 : 1,
+                }}>
+                  <td style={{ ...td, fontWeight: 700, color: (p.rank ?? i + 1) === 1 ? '#facc15' : '#e8ecf5' }}>
+                    {p.rank ?? i + 1}
+                  </td>
+                  <td style={td}>
+                    {p.nickname} <span style={{ opacity: 0.5 }}>#{p.userId}</span>
+                  </td>
+                  <td style={{ ...td, color: '#22d3ee', fontWeight: 700 }}>{p.points}</td>
+                  <td style={td}>{p.wins}</td>
+                  <td style={td}>{p.losses}</td>
+                  <td style={td}>{p.totalScore}</td>
+                  <td style={td}>{p.rating}</td>
+                  <td style={td}>
+                    {p.eliminated
+                      ? <span style={{ color: '#f87171', fontSize: 11 }}>выбыл (место {p.outPlace ?? '—'})</span>
+                      : <span style={{ color: '#4ade80', fontSize: 11 }}>в игре</span>}
+                  </td>
+                </tr>
               ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Раунды / сетка */}
+      <div style={{ fontSize: 14, fontWeight: 700, margin: '16px 0 8px' }}>
+        {isElim ? 'Сетка' : 'Раунды'}
+      </div>
+      {t.rounds.length === 0 && (
+        <div style={{ ...cardStyle, opacity: 0.55, fontSize: 13 }}>Сетка ещё не сформирована</div>
+      )}
+      {t.rounds.length > 0 && (
+        <div style={{
+          display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 8,
+          alignItems: isElim ? 'stretch' : 'flex-start',
+        }}>
+          {t.rounds.map((r: any) => (
+            <div key={r.roundNumber} style={{
+              ...cardStyle,
+              minWidth: isElim ? 220 : 320,
+              maxWidth: isElim ? 220 : undefined,
+              flex: isElim ? '0 0 auto' : '1 0 320px',
+              display: 'flex', flexDirection: 'column', gap: 8,
+              borderColor: r.status === 'active' ? 'rgba(74,222,128,0.4)' : '#1f2544',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>
+                  {isElim ? `R${r.roundNumber}` : `Раунд ${r.roundNumber}`}
+                </div>
+                <RoundStatusBadge status={r.status} />
+              </div>
+              {r.tables.map((tb: any) => <TableCard key={tb.id} tb={tb} />)}
+              {r.tables.length === 0 && <div style={{ fontSize: 11, opacity: 0.5 }}>Столов нет</div>}
             </div>
           ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }

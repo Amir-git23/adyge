@@ -9,6 +9,7 @@ import { CollectiveCasesTab } from './tabs/CollectiveCasesTab';
 import { CasesTab } from './tabs/CasesTab';
 import { PromosTab } from './tabs/PromosTab';
 import { HistoryTab } from './tabs/HistoryTab';
+import { AnalyticsTab } from './tabs/AnalyticsTab';
 import { SettingsTab } from './tabs/SettingsTab';
 import { BazaarTab } from './tabs/BazaarTab';
 import { AchievementsTab } from './tabs/AchievementsTab';
@@ -16,7 +17,7 @@ import {
   Sparkline, CircularGauge, MultiRing, MiniBarChart, AreaChart, DotMeter, cardStyle,
 } from './components/charts';
 
-type Tab = 'overview' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'achievements' | 'history' | 'settings';
+type Tab = 'overview' | 'analytics' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'achievements' | 'history' | 'settings';
 
 export default function App() {
   const [admin, setAdmin] = useState<any>(null);
@@ -53,6 +54,7 @@ export default function App() {
           </div>
         </div>
         <NavBtn active={tab === 'overview'} onClick={() => setTab('overview')} icon="📊">Главная</NavBtn>
+        <NavBtn active={tab === 'analytics'} onClick={() => setTab('analytics')} icon="📈">Аналитика</NavBtn>
         <NavBtn active={tab === 'users'} onClick={() => setTab('users')} icon="👥">Пользователи</NavBtn>
         <NavBtn active={tab === 'nickname-requests'} onClick={() => setTab('nickname-requests')} icon="✏️">Заявки на ник</NavBtn>
         <NavBtn active={tab === 'bazaar'} onClick={() => setTab('bazaar')} icon="🏪">Бэзэр</NavBtn>
@@ -81,6 +83,7 @@ export default function App() {
 
       <main style={{ flex: 1, padding: 28, overflow: 'auto' }}>
         {tab === 'overview' && <OverviewTab />}
+        {tab === 'analytics' && <AnalyticsTab />}
         {tab === 'users' && <UsersTab />}
         {tab === 'nickname-requests' && <NicknameRequestsTab />}
         {tab === 'bazaar' && <BazaarTab />}

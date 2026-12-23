@@ -22,6 +22,7 @@ adminTournamentsRouter.post('/', (req, res, next) => {
       name: z.string().min(1).max(120),
       gameModuleId: z.string(),
       roundsPlanned: z.number().int().min(1).max(20).default(3),
+      format: z.enum(['rounds', 'swiss', 'single_elim', 'double_elim']).default('rounds'),
       settings: z.any().optional(),
     }).parse(req.body);
     const r = createTournament({ ...b, createdBy: req.adminUser!.userId });
@@ -40,7 +41,9 @@ adminTournamentsRouter.get('/:id', (req, res, next) => {
 adminTournamentsRouter.patch('/:id', (req, res, next) => {
   try {
     const b = z.object({
-      name: z.string().optional(), roundsPlanned: z.number().int().optional(), settings: z.any().optional(),
+      name: z.string().optional(), roundsPlanned: z.number().int().optional(),
+      format: z.enum(['rounds', 'swiss', 'single_elim', 'double_elim']).optional(),
+      settings: z.any().optional(),
     }).parse(req.body);
     updateTournament(Number(req.params.id), b);
     res.json({ ok: true });

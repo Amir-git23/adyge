@@ -4,11 +4,15 @@ import { api, getDeviceId, WS_URL, resolveAssetUrl } from './api';
 import { InventoryScreen } from './screens/InventoryScreen';
 import { ShopScreen } from './screens/ShopScreen';
 import { TournamentScreen } from './screens/TournamentScreen';
+import { ChronicleScreen } from './screens/ChronicleScreen';
+import { PlayerProfileScreen } from './screens/PlayerProfileScreen';
 import { CollectiveCaseBar } from './components/CollectiveCaseBar';
+import { AreaChart, MiniBarChart, Sparkline } from './components/charts';
 import { MountainAulPhone } from './MountainAul';
 import { Icon } from './icons';
+import { roleLabel } from './screens/ui';
 
-type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished';
+type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished' | 'chronicle' | 'player';
 type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments';
 
 interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achievement' | 'error' | 'emote'; }
@@ -67,6 +71,8 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [achUnlock, setAchUnlock] = useState<any>(null);
   const [connLost, setConnLost] = useState(false);
+  const [playerProfileId, setPlayerProfileId] = useState<number | null>(null);
+  const prevScreenRef = useRef<Screen>('main');
   const socketRef = useRef<Socket | null>(null);
 
   const ed = user?.equippedDetails || {};
@@ -158,6 +164,17 @@ export default function App() {
     setUser(null); setRoom(null); setGamePrivate(null);
     setScreen('auth'); setTab('home');
   }
+
+  const openChronicle = useCallback(() => {
+    prevScreenRef.current = screen;
+    setScreen('chronicle');
+  }, [screen]);
+
+  const openPlayerProfile = useCallback((userId: number) => {
+    prevScreenRef.current = screen;
+    setPlayerProfileId(userId);
+    setScreen('player');
+  }, [screen]);
 
   const sendMod = (type: string, data?: any) => {
     socketRef.current?.emit('mod:action', { type, data }, (res: any) => {
@@ -275,6 +292,26 @@ export default function App() {
     </div>
   );
 
+  if (screen === 'chronicle') return (
+    <div style={rootStyle}>
+      {ToastLayer}
+      <ChronicleScreen
+        myUserId={user.id}
+        onBack={() => setScreen(prevScreenRef.current)}
+        onOpenPlayer={openPlayerProfile} />
+    </div>
+  );
+
+  if (screen === 'player' && playerProfileId !== null) return (
+    <div style={rootStyle}>
+      {ToastLayer}
+      <PlayerProfileScreen
+        userId={playerProfileId}
+        onBack={() => setScreen(prevScreenRef.current)}
+        onOpenPlayer={openPlayerProfile} />
+    </div>
+  );
+
   return (
     <div style={rootStyle}>
       {ToastLayer}
@@ -298,8 +335,8 @@ export default function App() {
         {tab === 'inventory' && <InventoryScreen />}
         {tab === 'shop' && <ShopScreen />}
         {tab === 'achievements' && <AchievementsTab />}
-        {tab === 'profile' && <ProfileTab user={user} balance={balance} avatar={avatar} theme={theme} onLogout={logout} refreshBalance={refreshMe} />}
-        {tab === 'tournaments' && <TournamentScreen onBack={() => setTab('home')} />}
+        {tab === 'profile' && <ProfileTab user={user} balance={balance} avatar={avatar} theme={theme} onLogout={logout} refreshBalance={refreshMe} onOpenChronicle={openChronicle} />}
+        {tab === 'tournaments' && <TournamentScreen onBack={() => setTab('home')} onOpenPlayer={openPlayerProfile} myUserId={user.id} />}
       </div>
       <BottomNav tab={tab} setTab={setTab} accent={theme.accent} />
     </div>
@@ -834,7 +871,7 @@ function AchievementUnlockOverlay({ a, onClose }: { a: any; onClose: () => void 
   );
 }
 
-function ProfileTab({ user, balance, avatar, theme, onLogout }: any) {
+function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }: any) {
   const [stats, setStats] = useState<any[]>([]);
   const [txs, setTxs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -905,6 +942,8 @@ function ProfileTab({ user, balance, avatar, theme, onLogout }: any) {
         </div>
       )}
 
+      <PersonalStatsSection onOpenChronicle={onOpenChronicle} />
+
       {gameStats.length > 0 && (
         <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>По играм</div>
@@ -951,6 +990,133 @@ function StatBox({ label, value }: any) {
     <div>
       <div style={{ fontSize: 10, opacity: 0.6 }}>{label}</div>
       <div style={{ fontSize: 17, fontWeight: 700, color: 'var(--accent)' }}>{value}</div>
+    </div>
+  );
+}
+
+// ─── Личная статистика (stats-detail) ────────────────────────────────────────
+
+function PersonalStatsSection({ onOpenChronicle }: { onOpenChronicle?: () => void }) {
+  const [game, setGame] = useState<'all' | 'mountain_aul'>('all');
+  const [d, setD] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    api('/api/me/stats-detail' + (game === 'all' ? '' : `?game=${game}`))
+      .then((data: any) => { if (!cancelled) setD(data); })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [game]);
+
+  const winrateTrend: number[] = (d?.winrateTrend || []).map((x: any) => Math.round((x.winrate ?? 0) * 1000) / 10);
+  const ratingTrend: number[] = (d?.ratingTrend || []).map((x: any) => x.rating ?? 0);
+  const roles = d?.favoriteRoles || [];
+  const activity: number[] = d?.activityByHour || [];
+  const hourLabels = activity.map((_: number, i: number) => (i % 3 === 0 ? String(i) : ''));
+  const maxRoleCount = Math.max(1, ...roles.map((r: any) => r.count || 0));
+  const hasData = (d?.totalMatches ?? 0) > 0;
+
+  return (
+    <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+        <div style={{ fontSize: 13, fontWeight: 700 }}>Личная статистика</div>
+        {onOpenChronicle && (
+          <button onClick={onOpenChronicle} style={{
+            padding: '7px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer',
+            background: 'rgba(139,92,246,0.16)', color: '#c4b5fd',
+            border: '1px solid rgba(139,92,246,0.55)', borderRadius: 10, whiteSpace: 'nowrap',
+          }}>Хроника аула</button>
+        )}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+        <ChipSmall active={game === 'all'} onClick={() => setGame('all')}>Все игры</ChipSmall>
+        <ChipSmall active={game === 'mountain_aul'} onClick={() => setGame('mountain_aul')}>Горный аул</ChipSmall>
+      </div>
+
+      {loading && <div style={{ opacity: 0.6, fontSize: 12 }}>Загрузка…</div>}
+
+      {!loading && d && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+            <StatTileSm label="Средняя длительность" value={d.avgDurationMin != null ? `${d.avgDurationMin} мин` : '—'} />
+            <StatTileSm label="Медиана" value={d.medianDurationMin != null ? `${d.medianDurationMin} мин` : '—'} />
+            <StatTileSm label="Всего матчей" value={d.totalMatches ?? 0} />
+            <StatTileSm label="Винрейт" value={Math.round((d.winrate ?? 0) * 100) + '%'} color="#4ade80" />
+          </div>
+
+          {!hasData && <div style={{ fontSize: 12, opacity: 0.6 }}>Пока нет матчей — тренды появятся после игр.</div>}
+
+          {hasData && winrateTrend.length >= 2 && (
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Винрейт по матчам, %</div>
+              <AreaChart data={winrateTrend} color="#4ade80" height={110} />
+            </div>
+          )}
+
+          {hasData && ratingTrend.length >= 2 && (
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Рейтинг</div>
+              <Sparkline data={ratingTrend} color="#f59e0b" height={64} />
+            </div>
+          )}
+
+          {roles.length > 0 && (
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8 }}>Любимые роли</div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {roles.map((r: any, i: number) => {
+                  const pct = Math.round(((r.count || 0) / maxRoleCount) * 100);
+                  return (
+                    <div key={`${r.role}-${i}`} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, width: 96, flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {roleLabel(r.role)}
+                      </span>
+                      <div style={{ flex: 1, height: 10, borderRadius: 999, background: 'rgba(0,0,0,0.3)', overflow: 'hidden' }}>
+                        <div style={{
+                          height: '100%', width: `${Math.max(6, pct)}%`, borderRadius: 999,
+                          background: 'linear-gradient(90deg, var(--accent, #22d3ee), var(--gradient, #8b5cf6))',
+                        }} />
+                      </div>
+                      <span style={{ fontSize: 12, opacity: 0.6, width: 24, textAlign: 'right' }}>{r.count}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {hasData && activity.some(v => v > 0) && (
+            <div>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Активность по часам</div>
+              <MiniBarChart data={activity} labels={hourLabels} color="#22d3ee" height={80} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChipSmall({ active, onClick, children }: { active?: boolean; onClick?: () => void; children: any }) {
+  return (
+    <button onClick={onClick} style={{
+      padding: '6px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+      background: active ? 'linear-gradient(90deg, var(--accent, #22d3ee), var(--gradient, #8b5cf6))' : 'rgba(0,0,0,0.25)',
+      color: active ? '#fff' : '#a9b2cc',
+      border: `1px solid ${active ? 'transparent' : 'var(--card-border)'}`,
+    }}>{children}</button>
+  );
+}
+
+function StatTileSm({ label, value, color }: { label: string; value: any; color?: string }) {
+  return (
+    <div style={{ padding: '9px 12px', background: 'rgba(0,0,0,0.22)', borderRadius: 12, border: '1px solid var(--card-border)' }}>
+      <div style={{ fontSize: 10, opacity: 0.6 }}>{label}</div>
+      <div style={{ fontSize: 16, fontWeight: 800, color: color || 'var(--accent)', marginTop: 3 }}>{value}</div>
     </div>
   );
 }

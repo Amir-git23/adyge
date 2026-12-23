@@ -14,7 +14,7 @@ tournamentsRouter.get('/', requireAuth, (_req, res) => {
 
 tournamentsRouter.get('/:id', requireAuth, (req, res, next) => {
   try {
-    const d = getTournamentDetails(Number(req.params.id));
+    const d = getTournamentDetails(Number(req.params.id), req.user!.userId);
     if (!d) throw new AppError('NOT_FOUND', 'Турнир не найден', 404);
     res.json({ tournament: d });
   } catch (e) { next(e); }
