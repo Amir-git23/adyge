@@ -614,4 +614,21 @@ export function ensureAlterMigrations(db: any): void {
   if (!hasCol('cases', 'ticket_price')) {
     db.exec(`ALTER TABLE cases ADD COLUMN ticket_price INTEGER`);
   }
+
+  // Достижения: редкость (5 уровней), скрытое условие, иконка, привязка к игре
+  if (!hasCol('achievements', 'rarity')) {
+    db.exec(`ALTER TABLE achievements ADD COLUMN rarity TEXT NOT NULL DEFAULT 'common'`);
+  }
+  if (!hasCol('achievements', 'hidden')) {
+    db.exec(`ALTER TABLE achievements ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol('achievements', 'icon')) {
+    db.exec(`ALTER TABLE achievements ADD COLUMN icon TEXT`);
+  }
+  if (!hasCol('achievements', 'hint')) {
+    db.exec(`ALTER TABLE achievements ADD COLUMN hint TEXT`);
+  }
+  if (!hasCol('user_achievements', 'match_id')) {
+    db.exec(`ALTER TABLE user_achievements ADD COLUMN match_id INTEGER`);
+  }
 }

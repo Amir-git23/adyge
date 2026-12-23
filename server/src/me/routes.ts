@@ -120,7 +120,11 @@ meRouter.get('/achievements', requireAuth, (req, res) => {
     FROM achievements a
     LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.user_id = ?
     WHERE a.active = 1
-    ORDER BY a.id
+    ORDER BY
+      CASE a.rarity
+        WHEN 'mythic' THEN 5 WHEN 'legendary' THEN 4 WHEN 'epic' THEN 3
+        WHEN 'rare' THEN 2 ELSE 1
+      END DESC, a.id
   `).all(req.user!.userId) as any[];
 
   const rewards = db.prepare(`
@@ -140,13 +144,24 @@ meRouter.get('/achievements', requireAuth, (req, res) => {
   }
 
   res.json({
-    achievements: all.map(a => ({
-      id: a.id, code: a.code, name: a.name, description: a.description,
-      conditionType: a.condition_type, conditionValue: a.condition_value,
-      conditionGameModuleId: a.condition_game_module_id,
-      unlocked: !!a.unlocked_at, unlockedAt: a.unlocked_at,
-      rewards: rewardsByAch.get(a.id) || [],
-    })),
+    achievements: all.map(a => {
+      const unlocked = !!a.unlocked_at;
+      const hidden = a.hidden === 1 && !unlocked;
+      return {
+        id: a.id, code: a.code, name: a.name,
+        // скрытое условие: описание показываем только после разблокировки
+        description: hidden ? null : a.description,
+        hint: hidden ? `Подсказка: ${a.hint ?? 'условие скрыто до получения'}` : null,
+        hidden: a.hidden === 1,
+        rarity: a.rarity || 'common',
+        icon: a.icon,
+        conditionType: hidden ? null : a.condition_type,
+        conditionValue: hidden ? null : a.condition_value,
+        gameModuleId: a.condition_game_module_id,
+        unlocked, unlockedAt: a.unlocked_at,
+        rewards: rewardsByAch.get(a.id) || [],
+      };
+    }),
   });
 });
 

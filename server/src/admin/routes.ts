@@ -33,6 +33,7 @@ import { buildAdminOverview } from './overview-rich.ts';
 import { adminBazaarRouter } from './bazaar.ts';
 import { adminTournamentsRouter } from './tournaments.ts';
 import { adminCollectiveCasesRouter } from './collective-cases.ts';
+import { adminAchievementsRouter } from './achievements.ts';
 
 export const adminRouter = Router();
 
@@ -46,6 +47,7 @@ adminRouter.use('/bulk', bulkRouter);
 adminRouter.use('/bazaar', adminBazaarRouter);
 adminRouter.use('/tournaments', adminTournamentsRouter);
 adminRouter.use('/collective-cases', adminCollectiveCasesRouter);
+adminRouter.use('/achievements', adminAchievementsRouter);
 adminRouter.use('/reverts', revertsRouter);
 adminRouter.use('/settings/auth', authSettingsRouter);
 adminRouter.use('/blocks', blocksRouter);

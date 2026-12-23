@@ -176,14 +176,15 @@ export function themeToStyle(t: TvTheme): Record<string, string> {
 }
 
 /** Звания по рейтингу (Elo, старт 1000) */
+// Звания: иконки — ключи SVG из icons.tsx (кавказская тематика)
 export const RANKS: Array<{ min: number; name: string; color: string; icon: string }> = [
-  { min: 1500, name: 'Легенда гор', color: '#f0abfc', icon: '⚡' },
-  { min: 1400, name: 'Пщы', color: '#fbbf24', icon: '👑' },
-  { min: 1300, name: 'Бек', color: '#f97316', icon: '🛡' },
-  { min: 1200, name: 'Горец', color: '#22d3ee', icon: '🏔' },
-  { min: 1100, name: 'Всадник', color: '#4ade80', icon: '🐎' },
-  { min: 1000, name: 'Джигит', color: '#a3e635', icon: '⭐' },
-  { min: 0, name: 'Новичок', color: '#94a3b8', icon: '🌱' },
+  { min: 1500, name: 'Легенда гор', color: '#f0abfc', icon: 'eagle' },
+  { min: 1400, name: 'Пщы', color: '#fbbf24', icon: 'crown' },
+  { min: 1300, name: 'Бек', color: '#f97316', icon: 'saber' },
+  { min: 1200, name: 'Горец', color: '#22d3ee', icon: 'mountain' },
+  { min: 1100, name: 'Всадник', color: '#4ade80', icon: 'horse' },
+  { min: 1000, name: 'Джигит', color: '#a3e635', icon: 'dagger' },
+  { min: 0, name: 'Новичок', color: '#94a3b8', icon: 'path' },
 ];
 
 export function rankOf(rating: number | null | undefined) {

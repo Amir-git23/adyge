@@ -11,11 +11,12 @@ import { PromosTab } from './tabs/PromosTab';
 import { HistoryTab } from './tabs/HistoryTab';
 import { SettingsTab } from './tabs/SettingsTab';
 import { BazaarTab } from './tabs/BazaarTab';
+import { AchievementsTab } from './tabs/AchievementsTab';
 import {
   Sparkline, CircularGauge, MultiRing, MiniBarChart, AreaChart, DotMeter, cardStyle,
 } from './components/charts';
 
-type Tab = 'overview' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'history' | 'settings';
+type Tab = 'overview' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'achievements' | 'history' | 'settings';
 
 export default function App() {
   const [admin, setAdmin] = useState<any>(null);
@@ -62,6 +63,7 @@ export default function App() {
         <NavBtn active={tab === 'items'} onClick={() => setTab('items')} icon="💎">Предметы</NavBtn>
         <NavBtn active={tab === 'cases'} onClick={() => setTab('cases')} icon="🎁">Кейсы</NavBtn>
         <NavBtn active={tab === 'promos'} onClick={() => setTab('promos')} icon="🏷️">Промокоды</NavBtn>
+        <NavBtn active={tab === 'achievements'} onClick={() => setTab('achievements')} icon="🏆">Достижения</NavBtn>
         <NavBtn active={tab === 'history'} onClick={() => setTab('history')} icon="🕘">История</NavBtn>
         <NavBtn active={tab === 'settings'} onClick={() => setTab('settings')} icon="⚙️">Настройки</NavBtn>
         <div style={{ flex: 1 }} />
@@ -89,6 +91,7 @@ export default function App() {
         {tab === 'items' && <ItemsTab />}
         {tab === 'cases' && <CasesTab />}
         {tab === 'promos' && <PromosTab />}
+        {tab === 'achievements' && <AchievementsTab />}
         {tab === 'history' && <HistoryTab />}
         {tab === 'settings' && <SettingsTab />}
       </main>

@@ -101,5 +101,12 @@ export const TV_GLOBAL_CSS = `
 @keyframes tv-float { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-14px) rotate(5deg); } }
 @keyframes tv-glow { 0%, 100% { filter: drop-shadow(0 0 20px rgba(168,85,247,0.5)); } 50% { filter: drop-shadow(0 0 55px rgba(168,85,247,0.9)); } }
 @keyframes tv-fade { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+/* Достижение: появление карточки с разворотом, вращающиеся лучи, блик по тексту */
+@keyframes tv-ach-in { 0% { transform: scale(0.2) rotate(-16deg); opacity: 0; } 45% { transform: scale(1.18) rotate(6deg); opacity: 1; } 62% { transform: scale(0.94) rotate(-3deg); } 78% { transform: scale(1.06) rotate(1.5deg); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes tv-ach-out { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.7) translateY(-60px); opacity: 0; } }
+@keyframes tv-ach-rays { 0% { transform: translate(-50%, -50%) rotate(0); } 100% { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes tv-ach-shine { 0% { background-position: -220% 0; } 100% { background-position: 220% 0; } }
+@keyframes tv-ach-glow { 0%, 100% { box-shadow: 0 0 40px var(--ach-color), 0 18px 60px rgba(0,0,0,0.65); } 50% { box-shadow: 0 0 90px var(--ach-color), 0 18px 60px rgba(0,0,0,0.65); } }
+@keyframes tv-ach-medal { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-10px) scale(1.06); } }
 .tv-anim { animation: tv-fade 0.7s ease-out both; }
 `;

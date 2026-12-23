@@ -140,6 +140,23 @@ export function setupWS(httpServer: HttpServer) {
             }
           }
 
+          // Анонс выбитого достижения на ТВ и всем в комнате
+          for (const ma of res.ended.matchAchievements || []) {
+            const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(ma.userId) as any)?.nickname || '?';
+            io.to(`room:${room.id}`).emit('achievement:unlocked', {
+              userId: ma.userId,
+              nickname: nick,
+              code: ma.code,
+              name: ma.name,
+              rarity: ma.rarity,
+              rarityName: ma.rarityName,
+              rarityColor: ma.rarityColor,
+              icon: ma.icon,
+              currency: ma.currency,
+              matchId: ma.matchId,
+            });
+          }
+
           const roomState = getRoomPublicState(room.id);
           if (roomState) io.to(`room:${room.id}`).emit('room:state', roomState);
         }

@@ -21,6 +21,7 @@ import { collectiveCasesRouter } from './collective-cases/routes.ts';
 import { setupWS } from './ws/index.ts';
 import { loadGameModules } from './games/loader.ts';
 import { ensureDefaultRules } from './economy/rules.ts';
+import { ensureAchievementsSeed } from './achievements/seed.ts';
 import { AppError } from './utils/errors.ts';
 import { isAllowedOrigin, getLanIps } from './net.ts';
 import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActiveMatches, } from './rooms/manager.ts';
@@ -29,6 +30,7 @@ import { buildLiveBoard } from './tv/live-board.ts';
 async function main() {
   ensureDefaultSettings();
   ensureDefaultRules();
+  ensureAchievementsSeed();
   await ensureRolesAndAdmin();
   await loadGameModules();
 

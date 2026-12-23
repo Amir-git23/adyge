@@ -6,6 +6,7 @@ import { ShopScreen } from './screens/ShopScreen';
 import { TournamentScreen } from './screens/TournamentScreen';
 import { CollectiveCaseBar } from './components/CollectiveCaseBar';
 import { MountainAulPhone } from './MountainAul';
+import { Icon } from './icons';
 
 type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished';
 type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments';
@@ -55,6 +56,8 @@ function previewAulRoles(n: number, s: any = {}) {
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
+  const userRef = useRef<any>(null);
+  userRef.current = user;
   const [balance, setBalance] = useState(0);
   const [screen, setScreen] = useState<Screen>('auth');
   const [tab, setTab] = useState<Tab>('home');
@@ -62,6 +65,7 @@ export default function App() {
   const [gamePrivate, setGamePrivate] = useState<any>(null);
   const [results, setResults] = useState<any>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [achUnlock, setAchUnlock] = useState<any>(null);
   const [connLost, setConnLost] = useState(false);
   const socketRef = useRef<Socket | null>(null);
 
@@ -130,6 +134,9 @@ export default function App() {
       else addToast(n.text || 'Уведомление', 'info');
     });
     s.on('emote:show', (e: any) => addToast(`${e.nickname}: ${e.emoteId}`, 'emote'));
+    s.on('achievement:unlocked', (a: any) => {
+      if (userRef.current && a.userId === userRef.current.id) setAchUnlock(a);
+    });
     s.on('game:event', (ev: any) => {
       if (ev.type === 'paused') addToast('Матч на паузе', 'info');
       else if (ev.type === 'resumed') addToast('Матч продолжен', 'info');
@@ -271,6 +278,9 @@ export default function App() {
   return (
     <div style={rootStyle}>
       {ToastLayer}
+      {achUnlock && (
+        <AchievementUnlockOverlay a={achUnlock} onClose={() => setAchUnlock(null)} />
+      )}
       <div style={{ minHeight: '100vh', paddingBottom: 84 }}>
         {tab === 'home' && (
           <HomeTab user={user} balance={balance} avatar={avatar} theme={theme}
@@ -528,34 +538,297 @@ function ChangePinScreen({ forced, onDone, onCancel }: any) {
   );
 }
 
+// ─── Достижения (общая платформа) ────────────────────────────────────────────
+
+const ACH_RARITY: Record<string, { name: string; color: string }> = {
+  common:    { name: 'Тропа новичка',   color: '#94a3b8' },
+  rare:      { name: 'Слава аула',      color: '#60a5fa' },
+  epic:      { name: 'Песня джигита',   color: '#a855f7' },
+  legendary: { name: 'Легенда гор',     color: '#f59e0b' },
+  mythic:    { name: 'Предание нартов', color: '#f0abfc' },
+};
+
+const ACH_CSS = `
+@keyframes ach-card-in { 0% { transform: scale(0.4) rotate(-10deg); opacity: 0; } 55% { transform: scale(1.12) rotate(4deg); opacity: 1; } 75% { transform: scale(0.96) rotate(-2deg); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes ach-burst { 0% { transform: scale(0); opacity: 0.9; } 100% { transform: scale(2.6); opacity: 0; } }
+@keyframes ach-shine { 0% { background-position: -220% 0; } 100% { background-position: 220% 0; } }
+@keyframes ach-glow { 0%, 100% { box-shadow: 0 0 18px var(--ac), 0 10px 40px rgba(0,0,0,0.5); } 50% { box-shadow: 0 0 42px var(--ac), 0 10px 40px rgba(0,0,0,0.5); } }
+@keyframes ach-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes ach-fade-in { from { opacity: 0; } to { opacity: 1; } }
+`;
+
 function AchievementsTab() {
   const [list, setList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  useEffect(() => { api('/api/me/achievements').then(d => setList(d.achievements || [])).finally(() => setLoading(false)); }, []);
+  const [selected, setSelected] = useState<any>(null);
+
+  const load = useCallback(() => {
+    api('/api/me/achievements').then(d => setList(d.achievements || [])).catch(() => {}).finally(() => setLoading(false));
+  }, []);
+  useEffect(() => { load(); }, []);
+
+  // при разблокировке обновить список
+  useEffect(() => {
+    const s = io(WS_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
+    s.on('achievement:unlocked', () => setTimeout(load, 500));
+    return () => { s.disconnect(); };
+  }, [load]);
+
+  const unlockedCount = list.filter(a => a.unlocked).length;
+
   return (
     <div style={{ padding: 16 }}>
-      <h1 style={{ fontSize: 22, marginBottom: 12 }}>Достижения</h1>
+      <style>{ACH_CSS}</style>
+      <h1 style={{ fontSize: 22, margin: '0 0 4px' }}>Достижения</h1>
+      <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 14 }}>
+        Выбито: <b style={{ color: 'var(--accent)' }}>{unlockedCount}</b> из {list.length}
+      </div>
       {loading && <div style={{ opacity: 0.6 }}>Загрузка…</div>}
       {!loading && list.length === 0 && (
-        <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 'var(--radius)', opacity: 0.7, fontSize: 13 }}>Пока нет достижений.</div>
+        <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 'var(--radius)', opacity: 0.7, fontSize: 13 }}>
+          Пока нет достижений.
+        </div>
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {list.map(a => (
-          <div key={a.id} style={{
-            padding: 14, background: 'var(--card-bg)', borderRadius: 12,
-            border: a.unlocked ? '1px solid var(--accent)' : '1px solid var(--card-border)',
-            opacity: a.unlocked ? 1 : 0.7,
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <div style={{ fontSize: 14, fontWeight: 700 }}>{a.unlocked ? '🏆 ' : '🔒 '}{a.name}</div>
-              {a.unlocked && <div style={{ fontSize: 12, color: '#4ade80' }}>✓</div>}
-            </div>
-            {a.description && <div style={{ fontSize: 12, opacity: 0.7, marginTop: 4 }}>{a.description}</div>}
-            <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
-              Условие: {a.conditionType} ≥ {a.conditionValue}
-            </div>
+        {list.map(a => <AchievementCard key={a.id} a={a} onOpen={() => setSelected(a)} />)}
+      </div>
+
+      {selected && (
+        <AchievementDetail a={selected} onClose={() => setSelected(null)} />
+      )}
+    </div>
+  );
+}
+
+function AchievementCard({ a, onOpen }: { a: any; onOpen: () => void }) {
+  const rar = ACH_RARITY[a.rarity] || ACH_RARITY.common;
+  const cur = (a.rewards || []).find((r: any) => r.type === 'currency')?.amount || 0;
+  const dim = !a.unlocked;
+
+  return (
+    <button
+      onClick={onOpen}
+      style={{
+        width: '100%', textAlign: 'left', position: 'relative', overflow: 'hidden',
+        padding: 14, borderRadius: 14, cursor: 'pointer',
+        background: a.unlocked
+          ? `linear-gradient(145deg, var(--card-bg), ${rar.color}14)`
+          : 'var(--card-bg)',
+        border: `1.5px solid ${a.unlocked ? rar.color : 'var(--card-border)'}`,
+        opacity: dim ? 0.82 : 1,
+        color: 'var(--text-color, #e8ecf5)',
+      }}
+    >
+      {a.unlocked && (
+        <div style={{
+          position: 'absolute', top: -30, right: -30, width: 110, height: 110, borderRadius: '50%',
+          background: `radial-gradient(circle, ${rar.color}30, transparent 70%)`, pointerEvents: 'none',
+        }} />
+      )}
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <div style={{
+          width: 52, height: 52, borderRadius: '50%', flexShrink: 0,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: a.unlocked ? `radial-gradient(circle, ${rar.color}30, transparent 75%)` : 'rgba(0,0,0,0.35)',
+          border: `2px solid ${a.unlocked ? rar.color : 'var(--card-border)'}`,
+          boxShadow: a.unlocked ? `0 0 14px ${rar.color}55` : 'none',
+        }}>
+          {a.unlocked
+            ? <Icon name={(a.icon as any) || 'medal'} size={30} color={rar.color} />
+            : <Icon name="medal" size={28} color={`${rar.color}77`} style={{ opacity: 0.7 }} />}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 14.5, fontWeight: 800 }}>{a.name}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+            <span style={{
+              fontSize: 10.5, fontWeight: 800, padding: '2px 8px', borderRadius: 8,
+              background: `${rar.color}1f`, border: `1px solid ${rar.color}55`, color: rar.color,
+            }}>{rar.name}</span>
+            {cur > 0 && (
+              <span style={{ fontSize: 11, color: '#22d3ee', fontWeight: 700 }}>+{cur} жьгъе</span>
+            )}
+            {a.unlocked && <span style={{ fontSize: 11, color: '#4ade80', fontWeight: 700 }}>выбито</span>}
           </div>
+          {!a.unlocked && a.hint && (
+            <div style={{ fontSize: 11, opacity: 0.55, marginTop: 5, fontStyle: 'italic' }}>{a.hint}</div>
+          )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+function AchievementDetail({ a, onClose }: { a: any; onClose: () => void }) {
+  const rar = ACH_RARITY[a.rarity] || ACH_RARITY.common;
+  const cur = (a.rewards || []).find((r: any) => r.type === 'currency')?.amount || 0;
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 5000,
+        background: 'rgba(0,0,0,0.78)', backdropFilter: 'blur(4px)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
+        animation: 'ach-fade-in 0.25s ease-out both',
+      }}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{
+          ['--ac' as any]: `${rar.color}aa`,
+          width: '100%', maxWidth: 420, position: 'relative', overflow: 'hidden',
+          padding: 26, borderRadius: 20, textAlign: 'center',
+          background: `linear-gradient(160deg, var(--card-bg), ${rar.color}18)`,
+          border: `2px solid ${rar.color}`,
+          animation: 'ach-card-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) both, ach-glow 2.4s ease-in-out 0.6s infinite',
+          color: 'var(--text-color, #e8ecf5)',
+        }}
+      >
+        {/* разлетающиеся кольца */}
+        {a.unlocked && [0, 0.25, 0.5].map(d => (
+          <div key={d} style={{
+            position: 'absolute', top: 74, left: '50%', width: 90, height: 90,
+            marginLeft: -45, borderRadius: '50%', border: `2px solid ${rar.color}`,
+            animation: `ach-burst 1.4s ease-out ${d}s both`, pointerEvents: 'none',
+          }} />
         ))}
+
+        <button
+          onClick={onClose}
+          style={{
+            position: 'absolute', top: 10, right: 12, padding: '4px 10px',
+            background: 'rgba(0,0,0,0.35)', color: '#e8ecf5',
+            border: '1px solid rgba(255,255,255,0.25)', borderRadius: 8,
+            cursor: 'pointer', fontSize: 12,
+          }}
+        >
+          Закрыть
+        </button>
+
+        <div style={{ fontSize: 11, letterSpacing: 3, opacity: 0.7, fontWeight: 800 }}>
+          {a.unlocked ? 'ДОСТИЖЕНИЕ ВЫБИТО' : 'ДОСТИЖЕНИЕ'}
+        </div>
+
+        <div style={{
+          margin: '16px auto 10px', width: 92, height: 92, borderRadius: '50%',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: `radial-gradient(circle, ${rar.color}33, transparent 72%)`,
+          border: `2.5px solid ${rar.color}`,
+          boxShadow: `0 0 26px ${rar.color}77`,
+          animation: 'ach-float 2.4s ease-in-out infinite',
+        }}>
+          {a.unlocked
+            ? <Icon name={(a.icon as any) || 'medal'} size={52} color={rar.color} strokeWidth={1.5} />
+            : <Icon name="medal" size={48} color={`${rar.color}66`} style={{ opacity: 0.75 }} />}
+        </div>
+
+        <div style={{
+          fontSize: 22, fontWeight: 900,
+          ...(a.unlocked ? {
+            background: `linear-gradient(90deg, #f2f4fb 30%, ${rar.color} 50%, #f2f4fb 70%)`,
+            backgroundSize: '200% 100%',
+            WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+            animation: 'ach-shine 2.6s linear infinite',
+          } : {}),
+        }}>
+          {a.name}
+        </div>
+
+        <div style={{
+          marginTop: 8, display: 'inline-block', fontSize: 11.5, fontWeight: 800,
+          padding: '3px 12px', borderRadius: 9,
+          background: `${rar.color}1f`, border: `1px solid ${rar.color}66`, color: rar.color,
+        }}>
+          {rar.name}
+        </div>
+
+        <div style={{ marginTop: 14, fontSize: 13.5, lineHeight: 1.6, opacity: 0.9 }}>
+          {a.description || (
+            <>
+              <b style={{ color: rar.color }}>Условие скрыто до получения.</b>
+              {a.hint && <div style={{ marginTop: 6, opacity: 0.7, fontStyle: 'italic', fontSize: 12.5 }}>{a.hint}</div>}
+            </>
+          )}
+        </div>
+
+        {cur > 0 && (
+          <div style={{
+            marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 8,
+            padding: '8px 18px', borderRadius: 12, fontSize: 15, fontWeight: 800,
+            background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.45)', color: '#22d3ee',
+          }}>
+            <Icon name="flame" size={15} color="#22d3ee" />
+            Награда: +{cur} жьгъе
+          </div>
+        )}
+
+        {a.unlockedAt && (
+          <div style={{ marginTop: 12, fontSize: 11, opacity: 0.55 }}>
+            Выбито: {new Date(a.unlockedAt * 1000).toLocaleString('ru-RU')}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* Оверлей разблокировки на весь экран (приходит по сокету в момент матча) */
+function AchievementUnlockOverlay({ a, onClose }: { a: any; onClose: () => void }) {
+  const rar = ACH_RARITY[a.rarity] || ACH_RARITY.legendary;
+  const color = a.rarityColor || rar.color;
+  useEffect(() => {
+    const t = setTimeout(onClose, 6500);
+    return () => clearTimeout(t);
+  }, [onClose]);
+
+  return (
+    <div onClick={onClose} style={{
+      position: 'fixed', inset: 0, zIndex: 6000, pointerEvents: 'auto',
+      background: 'rgba(0,0,0,0.82)', backdropFilter: 'blur(4px)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
+      animation: 'ach-fade-in 0.25s ease-out both',
+    }}>
+      <div style={{
+        ['--ac' as any]: `${color}bb`,
+        width: '100%', maxWidth: 380, position: 'relative', overflow: 'hidden',
+        padding: 26, borderRadius: 20, textAlign: 'center',
+        background: 'linear-gradient(160deg, #12172e, #1c1030)',
+        border: `2.5px solid ${color}`,
+        animation: 'ach-card-in 0.7s cubic-bezier(0.2, 1.35, 0.4, 1) both, ach-glow 2.2s ease-in-out 0.7s infinite',
+        color: '#f2f4fb',
+      }}>
+        {[0, 0.3].map(d => (
+          <div key={d} style={{
+            position: 'absolute', top: 84, left: '50%', width: 100, height: 100,
+            marginLeft: -50, borderRadius: '50%', border: `2px solid ${color}`,
+            animation: `ach-burst 1.5s ease-out ${d}s both`, pointerEvents: 'none',
+          }} />
+        ))}
+        <div style={{ fontSize: 11, letterSpacing: 4, opacity: 0.75, fontWeight: 800 }}>НОВОЕ ДОСТИЖЕНИЕ</div>
+        <div style={{
+          margin: '16px auto 10px', width: 96, height: 96, borderRadius: '50%',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: `radial-gradient(circle, ${color}33, transparent 72%)`,
+          border: `2.5px solid ${color}`, boxShadow: `0 0 30px ${color}88`,
+          animation: 'ach-float 2.2s ease-in-out infinite',
+        }}>
+          <Icon name={(a.icon as any) || 'medal'} size={54} color={color} strokeWidth={1.5} />
+        </div>
+        <div style={{
+          fontSize: 24, fontWeight: 900,
+          background: `linear-gradient(90deg, #f2f4fb 30%, ${color} 50%, #f2f4fb 70%)`,
+          backgroundSize: '200% 100%',
+          WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+          animation: 'ach-shine 2.6s linear infinite',
+        }}>
+          {a.name}
+        </div>
+        <div style={{ marginTop: 6, fontSize: 13, fontWeight: 800, color }}>{a.rarityName || rar.name}</div>
+        {a.currency > 0 && (
+          <div style={{ marginTop: 12, fontSize: 16, fontWeight: 800, color: '#22d3ee' }}>
+            +{a.currency} жьгъе
+          </div>
+        )}
       </div>
     </div>
   );

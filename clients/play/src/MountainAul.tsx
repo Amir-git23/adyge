@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { Icon, RoleIcon } from './icons';
 
 interface PhaseMeta {
-  emoji: string;
+  icon: string; // ключ SVG-иконки из icons.tsx
   name: string;
   color: string;
   bg: string;
@@ -10,42 +11,42 @@ interface PhaseMeta {
 
 const PHASE_META: Record<string, PhaseMeta> = {
   reveal: {
-    emoji: '🎭', name: 'Раздача ролей', color: '#a855f7',
+    icon: 'cards', name: 'Раздача ролей', color: '#a855f7',
     bg: 'linear-gradient(160deg, #2e1065 0%, #0f0a1f 100%)',
     instruction: 'Запомни свою роль. Никому не показывай экран.',
   },
   night: {
-    emoji: '🌙', name: 'Ночь', color: '#818cf8',
+    icon: 'moon', name: 'Ночь', color: '#818cf8',
     bg: 'linear-gradient(160deg, #1e1b4b 0%, #05060c 100%)',
     instruction: 'Аул спит. Только избранные не спят этой ночью.',
   },
   morning: {
-    emoji: '☀️', name: 'Утро', color: '#fbbf24',
+    icon: 'sun', name: 'Утро', color: '#fbbf24',
     bg: 'linear-gradient(160deg, #78350f 0%, #0f0a1f 100%)',
     instruction: 'Новости на ТВ. Кто-то не пережил эту ночь…',
   },
   speeches: {
-    emoji: '🎤', name: 'Выступления', color: '#c084fc',
+    icon: 'scroll', name: 'Выступления', color: '#c084fc',
     bg: 'linear-gradient(160deg, #4a1d96 0%, #0f0a1f 100%)',
     instruction: 'Каждый скажет своё слово. Потом — общее обсуждение.',
   },
   day: {
-    emoji: '💬', name: 'Общее обсуждение', color: '#22d3ee',
+    icon: 'chat', name: 'Общее обсуждение', color: '#22d3ee',
     bg: 'linear-gradient(160deg, #0c4a6e 0%, #0f0a1f 100%)',
     instruction: 'Все высказались. Теперь спрашивайте, спорьте, ищите чужаков.',
   },
   voting: {
-    emoji: '🗳', name: 'Голосование', color: '#ec4899',
+    icon: 'urn', name: 'Голосование', color: '#ec4899',
     bg: 'linear-gradient(160deg, #831843 0%, #0f0a1f 100%)',
     instruction: 'Один из вас должен покинуть аул. Выбирай.',
   },
   vote_result: {
-    emoji: '📊', name: 'Итог голосования', color: '#f87171',
+    icon: 'scales', name: 'Итог голосования', color: '#f87171',
     bg: 'linear-gradient(160deg, #7f1d1d 0%, #0f0a1f 100%)',
     instruction: 'Аул сделал свой выбор. Смотри на ТВ.',
   },
   finished: {
-    emoji: '🏆', name: 'Игра завершена', color: '#4ade80',
+    icon: 'trophy', name: 'Игра завершена', color: '#4ade80',
     bg: 'linear-gradient(160deg, #14532d 0%, #0f0a1f 100%)',
     instruction: 'Тайна аула раскрыта.',
   },
@@ -136,7 +137,7 @@ export function MountainAulPhone({
         gap: 14,
         boxShadow: `0 0 24px ${meta.color}22`,
       }}>
-        <div className={phase === 'night' ? 'ap-float' : ''} style={{ fontSize: 44, filter: `drop-shadow(0 0 12px ${meta.color})` }}>{meta.emoji}</div>
+        <div className={phase === 'night' ? 'ap-float' : ''} style={{ filter: `drop-shadow(0 0 12px ${meta.color})` }}><Icon name={meta.icon as any} size={46} color={meta.color} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: 1, color: meta.color }}>
             {meta.name}
@@ -174,7 +175,7 @@ export function MountainAulPhone({
           background: 'rgba(0,0,0,0.4)', border: `1px solid ${meta.color}44`,
           fontSize: 13, lineHeight: 1.5, textAlign: 'center', opacity: 0.9,
         }}>
-          📣 {priv.phrase}
+          {priv.phrase}
         </div>
       )}
 
@@ -262,7 +263,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
               @keyframes aul-tap-hint { 0%, 100% { transform: translateY(0); opacity: 0.8; } 50% { transform: translateY(-8px); opacity: 1; } }
               @keyframes aul-flip-in { 0% { transform: rotateY(90deg) scale(0.9); opacity: 0; } 60% { transform: rotateY(-8deg) scale(1.02); opacity: 1; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
             `}</style>
-            <div className="ap-float" style={{ fontSize: 96, lineHeight: 1 }}>🎴</div>
+            <div className="ap-float" style={{ lineHeight: 1 }}><Icon name="cards" size={92} color="#c7d2fe" strokeWidth={1.3} /></div>
             <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 1 }}>Твоя роль — тайна</div>
             <div style={{ fontSize: 13, opacity: 0.75, lineHeight: 1.6, maxWidth: 300 }}>
               Нажми на карту, чтобы посмотреть.<br />Никому не показывай экран!
@@ -273,7 +274,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
               fontSize: 13, fontWeight: 700, color: '#c7d2fe',
               animation: 'aul-tap-hint 1.6s ease-in-out infinite',
             }}>
-              👆 Нажми, чтобы перевернуть
+              Нажми, чтобы перевернуть
             </div>
           </div>
         ) : (
@@ -296,7 +297,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
             <style>{`
               @keyframes aul-flip-in { 0% { transform: rotateY(90deg) scale(0.9); opacity: 0; } 60% { transform: rotateY(-8deg) scale(1.02); opacity: 1; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
             `}</style>
-            <div style={{ fontSize: 72, lineHeight: 1 }}>{priv.myRoleEmoji}</div>
+            <div style={{ lineHeight: 1 }}><RoleIcon role={priv.myRole} size={84} color={isMafia ? '#fca5a5' : '#93c5fd'} strokeWidth={1.4} /></div>
             <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 1 }}>
               {priv.myRoleName}
             </div>
@@ -308,7 +309,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
               color: isMafia ? '#fca5a5' : '#93c5fd',
               border: `1px solid ${isMafia ? '#ef444488' : '#60a5fa88'}`,
             }}>
-              {isMafia ? '🌑 КОМАНДА ЧУЖАКОВ' : '🏔 КОМАНДА АУЛА'}
+              {isMafia ? 'КОМАНДА ЧУЖАКОВ' : 'КОМАНДА АУЛА'}
             </div>
             <div style={{ fontSize: 12, opacity: 0.85, lineHeight: 1.5, maxWidth: 320, marginTop: 6 }}>
               {priv.myRoleDescription}
@@ -319,7 +320,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
                 background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.45)',
                 fontSize: 11, fontWeight: 700, color: '#facc15',
               }}>
-                🗳 Твой голос считается за два!
+                Твой голос считается за два!
               </div>
             )}
             <button
@@ -331,7 +332,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
                 cursor: 'pointer',
               }}
             >
-              🔒 Скрыть карту
+              Скрыть карту
             </button>
           </div>
         )}
@@ -350,7 +351,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
             boxShadow: '0 6px 24px rgba(74,222,128,0.45)',
           }}
         >
-          ✓ Ознакомился
+          Ознакомился
         </button>
       )}
 
@@ -360,7 +361,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
           background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.45)',
         }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: '#4ade80' }}>
-            ✓ Ты ознакомился — жди остальных ({ackCount} / {ackTotal})
+            Ты ознакомился — жди остальных ({ackCount} / {ackTotal})
           </div>
           <div style={{
             marginTop: 8, height: 8, borderRadius: 4, overflow: 'hidden',
@@ -394,7 +395,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
                 background: 'rgba(239,68,68,0.18)',
                 border: '1px solid rgba(239,68,68,0.4)',
                 fontSize: 13, fontWeight: 700,
-              }}>🌑 {t.nickname}</span>
+              }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><RoleIcon role="mafia" size={13} color="#fca5a5" /> {t.nickname}</span></span>
             ))}
           </div>
           <div style={{ fontSize: 11, opacity: 0.6, marginTop: 8 }}>
@@ -409,7 +410,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
         border: '1px solid rgba(255,255,255,0.1)',
         fontSize: 12, opacity: 0.85, lineHeight: 1.6,
       }}>
-        <b style={{ color: '#facc15' }}>⚠ Важно:</b> этот экран — только для тебя.
+        <b style={{ color: '#facc15' }}>Важно:</b> этот экран — только для тебя.
         На ТВ роли не показываются — там только список, кто ознакомился.
       </div>
     </div>
@@ -440,7 +441,7 @@ function NightView({
           background: 'rgba(0,0,0,0.45)',
           border: '1px solid rgba(255,255,255,0.1)',
         }}>
-          <div className="ap-float" style={{ fontSize: 72 }}>😴</div>
+          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="moon" size={68} color="#94a3b8" /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Ты спишь</div>
           <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
             Ты — {priv.myRoleName}. Ночью ты не действуешь.<br />
@@ -460,7 +461,7 @@ function NightView({
           background: 'rgba(0,0,0,0.45)',
           border: '1px solid rgba(129,140,248,0.35)',
         }}>
-          <div className="ap-float" style={{ fontSize: 72 }}>🌙</div>
+          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="moon" size={68} color="#a5b4fc" /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#a5b4fc' }}>
             Сейчас ходит: {priv.stageRoleName || '…'}
           </div>
@@ -475,7 +476,7 @@ function NightView({
           <CheckResults priv={priv} />
         )}
         <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center', marginTop: 'auto' }}>
-          Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+          Твоя роль: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
         </div>
       </div>
     );
@@ -488,33 +489,33 @@ function NightView({
 
   const roleConfig: Record<string, { title: string; hint: string; color: string; verb: string }> = {
     mafia: {
-      title: '🌑 Выбери жертву',
+      title: 'Выбери жертву',
       hint: priv.mafiaTeammates?.length
         ? `Чужаков в команде: ${priv.mafiaTeammates.length + 1} (включая тебя). Согласуй жертву: убьёт тот, чей выбор выбран большинством.`
         : 'Этой ночью чужак убьёт выбранного горца. Если лекарь успеет — жертва выживет.',
       color: '#ef4444', verb: 'убить',
     },
     doctor: {
-      title: '💊 Кого лечить?',
+      title: 'Кого лечить?',
       hint: priv.doctorSelfHeal === false
         ? 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить в этой игре нельзя, как и одного и того же две ночи подряд.'
         : 'Если чужак выберет этого же игрока — жертва выживет. Себя лечить можно, но нельзя лечить одного и того же две ночи подряд.',
       color: '#4ade80', verb: 'лечить',
     },
     commissar: {
-      title: '🔍 Кого проверить?',
+      title: 'Кого проверить?',
       hint: 'Ты узнаешь, чужак ли этот игрок. Результат придёт ночью.',
       color: '#60a5fa', verb: 'проверить',
     },
     mistress: {
-      title: '🎭 Кого заблокировать?',
+      title: 'Кого заблокировать?',
       hint: 'Его ночное действие не сработает. Если это чужак — жертва выживет. Нельзя блокировать одного и того же две ночи подряд.',
       color: '#ec4899', verb: 'заблокировать',
     },
   };
   const cfg = roleConfig[priv.myRole] || roleConfig.mafia;
 
-  if (submitted && targetPlayer && !(cfg.title.startsWith('🌑') && priv.canChangeNightAction && (priv.mafiaPicks?.length ?? 0) > 1)) {
+  if (submitted && targetPlayer && !(priv.myRole === 'mafia' && priv.canChangeNightAction && (priv.mafiaPicks?.length ?? 0) > 1)) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
         <div className="ap-pop" style={{
@@ -523,7 +524,7 @@ function NightView({
           border: `2px solid ${cfg.color}88`,
           boxShadow: `0 0 32px ${cfg.color}33`,
         }}>
-          <div style={{ fontSize: 56 }}>✓</div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="trophy" size={54} color={cfg.color} /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: cfg.color }}>
             Выбор сделан
           </div>
@@ -539,7 +540,7 @@ function NightView({
   }
 
   // Совместное решение чужаков: кто кого выбрал сейчас + статус согласия
-  const showJointMafia = cfg.title.startsWith('🌑')
+  const showJointMafia = priv.myRole === 'mafia'
     && (priv.mafiaPicks?.length ?? 0) > 1
     && priv.stageRole === 'mafia';
 
@@ -551,7 +552,7 @@ function NightView({
         border: `1px solid ${cfg.color}88`,
       }}>
         <div style={{ fontSize: 20, fontWeight: 800 }}>
-          {submitted && priv.canChangeNightAction ? '🌑 Измени свой выбор' : cfg.title}
+          {submitted && priv.canChangeNightAction ? 'Измени свой выбор' : cfg.title}
         </div>
         <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6, lineHeight: 1.5 }}>
           {showJointMafia
@@ -625,7 +626,7 @@ function NightView({
                         background: 'rgba(239,68,68,0.22)', border: '1px solid rgba(239,68,68,0.5)',
                         color: '#fca5a5', fontWeight: 700,
                       }}>
-                        ✗ {pickers.map((m: any) => m.nickname).join(', ')}
+                        {pickers.map((m: any) => m.nickname).join(', ')}
                       </span>
                     );
                   })()}
@@ -655,7 +656,7 @@ function NightView({
         >
           {selectedTarget
             ? (submitted && priv.canChangeNightAction
-              ? '✓ Изменить выбор'
+              ? 'Изменить выбор'
               : `Подтвердить: ${cfg.verb}`)
             : 'Сначала выбери игрока'}
         </button>
@@ -694,8 +695,8 @@ function MafiaPicks({ priv, myUserId }: any) {
         color: unanimous ? '#4ade80' : '#fca5a5', fontWeight: 800,
       }}>
         {unanimous
-          ? '✓ Договорились! Стадия завершится досрочно'
-          : `⚠ Выбираете вместе: выбрали ${withTarget.length} из ${picks.length}`}
+          ? 'Договорились! Стадия завершится досрочно'
+          : `Выбираете вместе: выбрали ${withTarget.length} из ${picks.length}`}
       </div>
       {[...targets.entries()].map(([uid, names]) => (
         <div key={uid} style={{
@@ -731,7 +732,7 @@ function CheckResults({ priv }: { priv: any }) {
           <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 13 }}>
             <span>{target?.nickname || `#${c.targetId}`}</span>
             <span style={{ color: c.isMafia ? '#f87171' : '#4ade80', fontWeight: 700 }}>
-              {c.isMafia ? '🌑 Чужак' : '🏔 Свой'}
+              {c.isMafia ? 'Чужак' : 'Свой'}
             </span>
           </div>
         );
@@ -750,7 +751,7 @@ function MorningView({ priv }: { priv: any }) {
         background: 'rgba(0,0,0,0.45)',
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
-        <div className="ap-float" style={{ fontSize: 72 }}>☀️</div>
+        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="sun" size={68} color="#fbbf24" /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Наступило утро</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
           Посмотри на ТВ — там объявят, кто не пережил ночь.
@@ -776,7 +777,7 @@ function MorningView({ priv }: { priv: any }) {
         </div>
       </div>
       <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
-        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+        Твоя роль: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
       </div>
     </div>
   );
@@ -799,7 +800,7 @@ function SpeechesView({ priv, myUserId, onAction }: { priv: any; myUserId: numbe
           border: '2px solid #c084fc',
           boxShadow: '0 0 32px rgba(192,132,252,0.35)',
         }}>
-          <div className="ap-float" style={{ fontSize: 64 }}>🎤</div>
+          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scroll" size={58} color="#c084fc" /></div>
           <div style={{ fontSize: 24, fontWeight: 900, marginTop: 10, color: '#c084fc' }}>
             Сейчас говоришь ТЫ
           </div>
@@ -814,7 +815,7 @@ function SpeechesView({ priv, myUserId, onAction }: { priv: any; myUserId: numbe
           background: 'rgba(0,0,0,0.45)',
           border: '1px solid rgba(192,132,252,0.4)',
         }}>
-          <div className="ap-float" style={{ fontSize: 56 }}>🎤</div>
+          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scroll" size={52} color="#c084fc" /></div>
           <div style={{ fontSize: 15, opacity: 0.7, marginTop: 8 }}>Сейчас говорит</div>
           <div style={{ fontSize: 28, fontWeight: 900, color: '#c084fc', marginTop: 4 }}>
             {sp.speakerName || '…'}
@@ -865,7 +866,7 @@ function SpeechesView({ priv, myUserId, onAction }: { priv: any; myUserId: numbe
               boxShadow: '0 6px 24px rgba(192,132,252,0.45)',
             }}
           >
-            ✓ Я закончил говорить — передать слово
+            Я закончил говорить — передать слово
           </button>
           <div style={{ fontSize: 11, opacity: 0.6, textAlign: 'center', marginTop: 6 }}>
             Больше сказать нечего? Передай слово следующему или жди таймера.
@@ -874,7 +875,7 @@ function SpeechesView({ priv, myUserId, onAction }: { priv: any; myUserId: numbe
       )}
 
       <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
-        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+        Твоя роль: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
       </div>
     </div>
   );
@@ -890,7 +891,7 @@ function DayView({ priv }: { priv: any }) {
         background: 'rgba(0,0,0,0.45)',
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
-        <div className="ap-float" style={{ fontSize: 72 }}>💬</div>
+        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="chat" size={66} color="#67e8f9" /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Общее обсуждение</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
           Выступления закончены. Спрашивай, спорь, сомневайся — и слушай ответы.
@@ -918,7 +919,7 @@ function DayView({ priv }: { priv: any }) {
       </div>
 
       <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
-        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+        Твоя роль: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
         {!priv.isAlive && ' · ты мёртв'}
       </div>
     </div>
@@ -946,7 +947,7 @@ function VotingView({
           border: '2px solid #ec489988',
           boxShadow: '0 0 32px rgba(236,72,153,0.3)',
         }}>
-          <div style={{ fontSize: 56 }}>✓</div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="trophy" size={54} color={cfg.color} /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#ec4899' }}>
             Голос учтён
           </div>
@@ -963,7 +964,7 @@ function VotingView({
                 return (
                   <div key={uid} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 13 }}>
                     <span>{p?.nickname || `#${uid}`}</span>
-                    <span style={{ color: '#ec4899', fontWeight: 800 }}>{cnt} 🗳</span>
+                    <span style={{ color: '#ec4899', fontWeight: 800 }}>{cnt}</span>
                   </div>
                 );
               })}
@@ -986,7 +987,7 @@ function VotingView({
           background: 'rgba(0,0,0,0.5)',
           border: '2px solid #ec4899',
         }}>
-          <div style={{ fontSize: 44 }}>🗳</div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="urn" size={44} color="#f9a8d4" /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 8 }}>
             Изгнать {target?.nickname}?
           </div>
@@ -1033,10 +1034,10 @@ function VotingView({
         background: 'linear-gradient(145deg, #831843, rgba(0,0,0,0.5))',
         border: '1px solid #be185d88',
       }}>
-        <div style={{ fontSize: 20, fontWeight: 800 }}>🗳 Кого изгнать из аула?</div>
+        <div style={{ fontSize: 20, fontWeight: 800 }}>Кого изгнать из аула?</div>
         <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6 }}>
           {priv.voteWeight > 1
-            ? `🎩 Твой голос — тхамада — считается за ${priv.voteWeight}. Большинство решает судьбу.`
+            ? `Твой голос — тхамада — считается за ${priv.voteWeight}. Большинство решает судьбу.`
             : 'Один голос — один игрок. Большинство решает судьбу.'}
         </div>
         {priv.liveVotes && (
@@ -1085,7 +1086,7 @@ function VotingView({
                       background: leader ? '#ec4899' : 'rgba(236,72,153,0.25)',
                       border: '1px solid #ec4899',
                       color: '#fff', fontSize: 13, fontWeight: 800,
-                    }}>{votes} 🗳</span>
+                    }}>{votes}</span>
                   )}
                   {isSel && <span style={{ fontSize: 20, color: '#ec4899' }}>●</span>}
                 </div>
@@ -1141,14 +1142,14 @@ function VoteResultView({ priv }: { priv: any }) {
         background: 'rgba(0,0,0,0.45)',
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
-        <div className="ap-float" style={{ fontSize: 72 }}>📊</div>
+        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scales" size={64} color="#f87171" /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Итог голосования</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
           Аул сделал свой выбор. Смотри на ТВ — там объявят результат.
         </div>
       </div>
       <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
-        Твоя роль: {priv.myRoleEmoji} {priv.myRoleName}
+        Твоя роль: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
       </div>
     </div>
   );
@@ -1164,7 +1165,7 @@ function DeadView({ priv, phase }: { priv: any; phase: string }) {
         background: 'rgba(0,0,0,0.55)',
         border: '1px solid rgba(248,113,113,0.35)',
       }}>
-        <div className="ap-float" style={{ fontSize: 72 }}>💀</div>
+        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="person" size={70} color="#f87171" strokeWidth={1.4} /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#f87171' }}>
           Ты мёртв
         </div>
@@ -1177,7 +1178,7 @@ function DeadView({ priv, phase }: { priv: any; phase: string }) {
         </div>
       </div>
       <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center' }}>
-        Твоя роль была: {priv.myRoleEmoji} {priv.myRoleName}
+        Твоя роль была: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
       </div>
     </div>
   );
@@ -1188,7 +1189,7 @@ function DeadView({ priv, phase }: { priv: any; phase: string }) {
 function FinishedView({ priv }: { priv: any }) {
   const winner = priv.winner;
   const iWon = (winner === 'town' && priv.myTeam === 'town') || (winner === 'mafia' && priv.myTeam === 'mafia');
-  const winnerName = winner === 'town' ? '🏔 Аул победил' : '🌑 Чужаки победили';
+  const winnerName = winner === 'town' ? 'Аул победил' : 'Чужаки победили';
   const st = priv.myStats || {};
 
   return (
@@ -1209,7 +1210,7 @@ function FinishedView({ priv }: { priv: any }) {
         border: `2px solid ${iWon ? '#4ade80' : '#f87171'}`,
         boxShadow: `0 0 40px ${iWon ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`,
       }}>
-        <div className="ap-float" style={{ fontSize: 64 }}>{iWon ? '🏆' : '💀'}</div>
+        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name={iWon ? 'trophy' : 'person'} size={60} color={iWon ? '#4ade80' : '#f87171'} /></div>
         <div style={{ fontSize: 26, fontWeight: 900, marginTop: 8, color: iWon ? '#4ade80' : '#f87171' }}>
           {iWon ? 'Победа!' : 'Поражение'}
         </div>
@@ -1224,17 +1225,17 @@ function FinishedView({ priv }: { priv: any }) {
           Твоя роль
         </div>
         <div style={{ fontSize: 20, fontWeight: 800 }}>
-          {priv.myRoleEmoji} {priv.myRoleName}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><RoleIcon role={priv.myRole} size={18} /> {priv.myRoleName}</span>
         </div>
         {(st.checks > 0 || st.heals > 0 || st.saves > 0 || st.kills > 0 || st.votes > 0) && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-            {st.checks > 0 && <StatChip color="#60a5fa" label={`🔍 проверок: ${st.checks}`} />}
-            {st.correctChecks > 0 && <StatChip color="#f87171" label={`🌑 нашёл чужаков: ${st.correctChecks}`} />}
-            {st.heals > 0 && <StatChip color="#4ade80" label={`💊 лечений: ${st.heals}`} />}
-            {st.saves > 0 && <StatChip color="#4ade80" label={`✨ спасений: ${st.saves}`} />}
-            {st.kills > 0 && <StatChip color="#ef4444" label={`🗡 убийств: ${st.kills}`} />}
-            {st.blocks > 0 && <StatChip color="#ec4899" label={`🎭 блокировок: ${st.blocks}`} />}
-            {st.votes > 0 && <StatChip color="#facc15" label={`🗳 голосов: ${st.votes}`} />}
+            {st.checks > 0 && <StatChip color="#60a5fa" label={`проверок: ${st.checks}`} />}
+            {st.correctChecks > 0 && <StatChip color="#f87171" label={`нашёл чужаков: ${st.correctChecks}`} />}
+            {st.heals > 0 && <StatChip color="#4ade80" label={`лечений: ${st.heals}`} />}
+            {st.saves > 0 && <StatChip color="#4ade80" label={`спасений: ${st.saves}`} />}
+            {st.kills > 0 && <StatChip color="#ef4444" label={`убийств: ${st.kills}`} />}
+            {st.blocks > 0 && <StatChip color="#ec4899" label={`блокировок: ${st.blocks}`} />}
+            {st.votes > 0 && <StatChip color="#facc15" label={`голосов: ${st.votes}`} />}
           </div>
         )}
       </div>

@@ -4,6 +4,7 @@ import type { GameModule } from '../../../shared/src/index.ts';
 import { updateStatsAfterMatch } from '../stats/stats.ts';
 import { distributeMatchRewards, type RewardResult } from '../economy/rewards.ts';
 import { checkAchievements, type UnlockedAchievement } from '../achievements/check.ts';
+import { evaluateMatchAchievements, type MatchAchievementUnlock } from '../achievements/match.ts';
 import { getBalance } from '../economy/wallet.ts';
 
 export interface RoomRow {
@@ -61,6 +62,8 @@ export interface MatchEndInfo {
   results: any[];
   rewards: RewardResult[];
   achievements: Array<{ userId: number; achievements: UnlockedAchievement[] }>;
+  /** Триггерные достижения за один матч (с редкостью — для ТВ-анимации) */
+  matchAchievements: MatchAchievementUnlock[];
 }
 
 export const onlineUsers = new Map<number, Set<string>>();
@@ -380,10 +383,28 @@ export function finishMatch(
     } catch (e) { console.error('[achievements]', e); }
   }
 
+  // Триггерные достижения за один матч (скрытые условия, редкости, жьгъе)
+  let matchAchievements: MatchAchievementUnlock[] = [];
+  try {
+    if (typeof mod.getMatchContext === 'function') {
+      const ctx = mod.getMatchContext(match.state);
+      matchAchievements = evaluateMatchAchievements(match.moduleId, ctx, match.matchId);
+      for (const u of matchAchievements) {
+        const existing = achievements.find(x => x.userId === u.userId);
+        const item: UnlockedAchievement = {
+          id: u.achievementId, code: u.code, name: u.name, description: u.description,
+          rewards: u.currency > 0 ? [{ type: 'currency', amount: u.currency }] : [],
+        };
+        if (existing) existing.achievements.push(item);
+        else achievements.push({ userId: u.userId, achievements: [item] });
+      }
+    }
+  } catch (e) { console.error('[match-achievements]', e); }
+
   db.prepare("UPDATE rooms SET status = 'finished', finished_at = ? WHERE id = ?").run(ts, roomId);
   activeMatches.delete(roomId);
 
-  return { results, rewards, achievements };
+  return { results, rewards, achievements, matchAchievements };
 }
 
 export function broadcastGameState(roomId: number, io: any): void {
@@ -442,6 +463,23 @@ export function broadcastMatchUpdate(
           type: 'achievement', text: `Достижение: ${ach.name}`, achievement: ach,
         });
       }
+    }
+
+    // Красивый анонс на ТВ и всем в комнате: кто выбил достижение
+    for (const ma of ended.matchAchievements || []) {
+      const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(ma.userId) as any)?.nickname || '?';
+      io.to(`room:${roomId}`).emit('achievement:unlocked', {
+        userId: ma.userId,
+        nickname: nick,
+        code: ma.code,
+        name: ma.name,
+        rarity: ma.rarity,
+        rarityName: ma.rarityName,
+        rarityColor: ma.rarityColor,
+        icon: ma.icon,
+        currency: ma.currency,
+        matchId: ma.matchId,
+      });
     }
 
     const roomState = getRoomPublicState(roomId);

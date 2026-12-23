@@ -34,6 +34,8 @@ export interface GameModule {
   getPrivateView(state: any, playerId: number): any;
   isFinished(state: any): boolean;
   getResults(state: any): MatchResult[];
+  /** Контекст матча для триггерных достижений (опционально, по модулю игры) */
+  getMatchContext?(state: any): any;
 
   settingsSchema?: Record<string, any>;
 }

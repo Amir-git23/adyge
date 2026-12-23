@@ -132,6 +132,27 @@ interface Death {
   role: RoleId;
 }
 
+// История ночей — для триггерных достижений «Тайны горного аула»
+interface NightActionRec { id: number; target: number; blocked: boolean }
+interface NightRecord {
+  dayNumber: number;
+  mafiaActions: NightActionRec[];
+  doctorActions: NightActionRec[];
+  mistressActions: Array<{ id: number; target: number }>;
+  commissarActions: NightActionRec[];
+  /** Цель чужаков до учёта спасения (null — не выбирали/все заблокированы) */
+  killTarget: number | null;
+  killed: number | null;
+  saved: boolean;
+}
+
+interface VoteRecord {
+  dayNumber: number;
+  cast: Record<number, number | null>;
+  eliminated: number | null;
+  unanimous: boolean;
+}
+
 interface PlayerStats {
   kills: number;         // чужаки: успешные ночные убийства (командные)
   heals: number;         // лекарь: сколько раз выбрал цель
@@ -182,6 +203,8 @@ interface AulState {
   votes: Record<number, number | null>;
   lastNight: { deaths: Death[]; healed: boolean; blocked: boolean } | null;
   lastVote: { eliminated: number | null; votesByTarget: Record<number, number>; tie: boolean } | null;
+  nightHistory: NightRecord[];
+  voteHistory: VoteRecord[];
   winner: 'town' | 'mafia' | null;
   finished: boolean;
   usedPhrases: Record<string, string[]>;
@@ -293,6 +316,8 @@ function resolveNight(state: AulState, events: GameEvent[]) {
   for (const [tid, cnt] of Object.entries(mafiaVotes)) {
     if (cnt > maxV) { maxV = cnt; killed = Number(tid); }
   }
+  // Цель чужаков до учёта спасения — нужна для достижений
+  const killTarget = killed;
 
   let saved = false;
   if (killed !== null && healed === killed) {
@@ -333,6 +358,22 @@ function resolveNight(state: AulState, events: GameEvent[]) {
   }
 
   state.lastNight = { deaths: newDeaths, healed: saved, blocked: blocked.size > 0 };
+
+  // История ночи — для достижений
+  const rec = (entries: Record<number, number | null>): NightActionRec[] =>
+    Object.entries(entries)
+      .filter(([, t]) => t !== null && t !== undefined && !isNaN(Number(t)))
+      .map(([id, t]) => ({ id: Number(id), target: Number(t), blocked: blocked.has(Number(id)) }));
+  state.nightHistory.push({
+    dayNumber: state.dayNumber,
+    mafiaActions: rec(state.nightActions.mafia),
+    doctorActions: rec(state.nightActions.doctor),
+    mistressActions: rec(state.nightActions.mistress).map(a => ({ id: a.id, target: a.target })),
+    commissarActions: rec(state.nightActions.commissar),
+    killTarget,
+    killed,
+    saved,
+  });
 
   // Запоминаем действия этой ночи — завтра повторить их нельзя
   for (const [docId, t] of Object.entries(state.nightActions.doctor)) {
@@ -409,7 +450,7 @@ function startNextStage(state: AulState, events: GameEvent[]) {
   events.push({
     type: 'night_stage',
     data: {
-      role, roleName: ROLES[role].name, emoji: ROLES[role].emoji,
+      role, roleName: ROLES[role].name, emoji: ROLES[role].emoji, icon: ROLES[role].icon,
       stageNumber: next + 1, totalStages: state.nightStageOrder.length,
       pending, phrase, dayNumber: state.dayNumber,
     },
@@ -542,6 +583,18 @@ function resolveVoting(state: AulState, events: GameEvent[]) {
     events.push({ type: 'vote_tie', data: { counts } });
   }
   state.lastVote = { eliminated, votesByTarget: counts, tie };
+
+  // История голосования — для достижений. Единогласие: все живые (кроме
+  // изгоняемого) проголосовали за одного и того же, воздержавшихся нет.
+  const alive = aliveIds(state);
+  const unanimous = eliminated !== null
+    && alive.every(uid => uid === eliminated || state.votes[uid] === eliminated);
+  state.voteHistory.push({
+    dayNumber: state.dayNumber,
+    cast: { ...state.votes },
+    eliminated,
+    unanimous,
+  });
 }
 
 function advanceToVoteResult(state: AulState, events: GameEvent[]) {
@@ -655,6 +708,8 @@ const game: GameModule = {
       votes: {},
       lastNight: null,
       lastVote: null,
+      nightHistory: [],
+      voteHistory: [],
       winner: null,
       finished: false,
       usedPhrases: {},
@@ -904,6 +959,7 @@ const game: GameModule = {
       role: stageRole,
       roleName: ROLES[stageRole].name,
       emoji: ROLES[stageRole].emoji,
+      icon: ROLES[stageRole].icon,
       stageNumber: state.nightStageIndex + 1,
       totalStages: state.nightStageOrder.length,
       joint,
@@ -959,6 +1015,7 @@ const game: GameModule = {
         role: d.role,
         roleName: ROLES[d.role].name,
         roleEmoji: ROLES[d.role].emoji,
+        roleIcon: ROLES[d.role].icon,
         isMafia: ROLES[d.role].team === 'mafia',
       })),
       winner: state.winner,
@@ -1089,6 +1146,7 @@ const game: GameModule = {
       myRoleName: roleDef.name,
       myRoleDescription: roleDef.description,
       myRoleEmoji: roleDef.emoji,
+      myRoleIcon: roleDef.icon,
       myTeam: roleDef.team,
       ackSelf,
       ackCount,
@@ -1136,6 +1194,38 @@ const game: GameModule = {
   },
 
   isFinished(state: AulState) { return state.finished; },
+
+  // Контекст матча для триггерных достижений (оценивается на сервере)
+  getMatchContext(state: AulState) {
+    return {
+      gameModuleId: 'mountain_aul',
+      playerCount: state.players.length,
+      winner: state.winner,
+      players: state.players.map(p => {
+        const role = state.assignments[p.userId];
+        const death = state.deaths.find(d => d.userId === p.userId);
+        return {
+          userId: p.userId,
+          role,
+          team: ROLES[role].team,
+          survived: isAlive(state, p.userId),
+          deathDay: death ? death.dayNumber : null,
+          deathCause: death ? death.cause : null,
+          exiledByVote: death ? death.cause === 'vote' : false,
+        };
+      }),
+      nights: state.nightHistory,
+      votes: state.voteHistory.map(v => {
+        const er = v.eliminated !== null ? state.assignments[v.eliminated] : null;
+        return {
+          ...v,
+          eliminatedRole: er,
+          eliminatedTeam: er ? ROLES[er].team : null,
+        };
+      }),
+      checks: state.checkResults,
+    };
+  },
 
   getResults(state: AulState): MatchResult[] {
     const winner = state.winner;
@@ -1208,6 +1298,7 @@ function buildStatsSummary(state: AulState) {
       role,
       roleName: ROLES[role].name,
       emoji: ROLES[role].emoji,
+      icon: ROLES[role].icon,
       isMafia: ROLES[role].team === 'mafia',
       survived: isAlive(state, p.userId),
       ...st,

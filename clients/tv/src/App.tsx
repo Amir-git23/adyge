@@ -16,10 +16,15 @@ import {
 import {
   pickEntryAnim, resetAnimPools, shopAnimToStyle, TV_GLOBAL_CSS,
 } from './tvAnims';
+import { Icon, RoleIcon } from './icons';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
 interface PlayLink { ip: string; url: string; label: string; }
+interface AchPopup {
+  id: number; nickname: string; name: string;
+  rarityName: string; rarityColor: string; icon: string | null; currency: number;
+}
 
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
   const loc = window.location;
@@ -187,6 +192,7 @@ function App() {
   const [gamePublic, setGamePublic] = useState<any>(null);
   const [emotes, setEmotes] = useState<EmotePopup[]>([]);
   const [banners, setBanners] = useState<EventBanner[]>([]);
+  const [achPopups, setAchPopups] = useState<AchPopup[]>([]);
   const [lanIps, setLanIps] = useState<string[]>([]);
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
@@ -255,7 +261,7 @@ function App() {
     s.on('room:state', (st: any) => setRoom(st));
     s.on('game:public', (g: any) => setGamePublic(g));
     s.on('game:finished', () => {
-      pushBanner('🏆 Матч завершён!', 'finish', 4000);
+      pushBanner('Матч завершён!', 'finish', 4000);
       setGamePublic(null);
     });
     s.on('room:closed', () => {
@@ -272,10 +278,10 @@ function App() {
     });
 
     s.on('game:event', (ev: any) => {
-      if (ev.type === 'paused') pushBanner('⏸ Матч на паузе');
-      else if (ev.type === 'resumed') pushBanner('▶ Матч продолжен');
-      else if (ev.type === 'timer_extended') pushBanner(`⏱ Таймер +${ev.data?.seconds} сек`);
-      else if (ev.type === 'finished') pushBanner('🏆 Матч завершён!', 'finish', 4000);
+      if (ev.type === 'paused') pushBanner('Матч на паузе');
+      else if (ev.type === 'resumed') pushBanner('Матч продолжен');
+      else if (ev.type === 'timer_extended') pushBanner(`Таймер +${ev.data?.seconds} сек`);
+      else if (ev.type === 'finished') pushBanner('Матч завершён!', 'finish', 4000);
     });
 
     s.on('collective-case:update', (cc: any) => setCollectiveCase(cc));
@@ -283,13 +289,39 @@ function App() {
       setCollectiveCase(cc);
       if (cc?.result?.prize) {
         pushBanner(
-          `🎁 ${cc.result.prize.itemName} — ${cc.result.winners.map((w: any) => w.nickname).join(', ')}`,
+          `${cc.result.prize.itemName} — ${cc.result.winners.map((w: any) => w.nickname).join(', ')}`,
           'finish', 5000,
         );
       }
     });
 
+    // Кто-то выбил достижение — красивый оверлей с озвучкой на ТВ
+    s.on('achievement:unlocked', (a: any) => {
+      const popup: AchPopup = {
+        id: Date.now() + Math.random(),
+        nickname: a.nickname, name: a.name,
+        rarityName: a.rarityName || '', rarityColor: a.rarityColor || '#facc15',
+        icon: a.icon || 'medal', currency: a.currency || 0,
+      };
+      setAchPopups(prev => [...prev.slice(-2), popup]); // не больше 3 на экране
+      setTimeout(() => setAchPopups(prev => prev.filter(x => x.id !== popup.id)), 7600);
+      speak(`Горец ${a.nickname} выбивает достижение «${a.name}»! Редкость: ${a.rarityName}.`, { interrupt: false });
+    });
+
     s.on('tournament:update', () => loadLiveBoard());
+
+    // Дев-проверка анимации: откройте ТВ с #ach-test в адресе
+    if (window.location.hash === '#ach-test') {
+      setTimeout(() => {
+        const popup: AchPopup = {
+          id: 1, nickname: 'Аслан', name: 'Синхронный залп',
+          rarityName: 'Предание нартов', rarityColor: '#f0abfc',
+          icon: 'saber', currency: 2500,
+        };
+        setAchPopups(prev => [...prev, popup]);
+        setTimeout(() => setAchPopups(prev => prev.filter(x => x.id !== 1)), 7600);
+      }, 1800);
+    }
 
     return () => { clearInterval(poll); s.disconnect(); };
   }, []);
@@ -410,6 +442,12 @@ function App() {
           </div>
         )}
 
+        {achPopups.length > 0 && (
+          <div style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 22, zIndex: 30000, pointerEvents: 'none' }}>
+            {achPopups.map(a => <AchievementPopup key={a.id} a={a} />)}
+          </div>
+        )}
+
         {!room ? (
           <WaitingScreen />
         ) : room.status === 'playing' && gamePublic ? (
@@ -436,9 +474,10 @@ function App() {
               padding: '8px 16px', fontSize: 14, fontWeight: 700,
               background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
               border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: 7,
             }}
           >
-            🎨 Тема
+            <Icon name="flame" size={15} color="var(--tv-accent)" /> Тема
           </button>
           <button
             onClick={() => { stopSpeaking(); setVoicePanelOpen(true); }}
@@ -449,7 +488,7 @@ function App() {
               border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
             }}
           >
-            ⚙ Голос
+            Голос
           </button>
         </div>
         <div style={{ textAlign: 'center' }}>
@@ -461,7 +500,7 @@ function App() {
         </div>
 
         {liveBoard?.tournament && (
-          <SideCard title="🏆 Турнир" accent="var(--tv-accent)">
+          <SideCard title="Турнир" accent="var(--tv-accent)">
             <div style={{ fontSize: 14, fontWeight: 700 }}>{liveBoard.tournament.name}</div>
             <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
               {liveBoard.tournament.status === 'active'
@@ -483,7 +522,7 @@ function App() {
         )}
 
         {collectiveCase && collectiveCase.status === 'collecting' && (
-          <SideCard title="🎁 Коллективный кейс" accent="#ec4899">
+          <SideCard title="Коллективный кейс" accent="#ec4899">
             <div style={{ fontSize: 13, fontWeight: 700 }}>{collectiveCase.caseName}</div>
             <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
               Ключей: {collectiveCase.keysCollected} / {collectiveCase.keysNeeded}
@@ -498,7 +537,7 @@ function App() {
           </SideCard>
         )}
 
-        <SideCard title="💰 Топ жьгъе" accent="#22d3ee">
+        <SideCard title="Топ жьгъе" accent="#22d3ee">
           {liveBoard?.topEarners?.length === 0 && (
             <div style={{ fontSize: 11, opacity: 0.5 }}>Сегодня ещё никого</div>
           )}
@@ -510,7 +549,7 @@ function App() {
           ))}
         </SideCard>
 
-        <SideCard title="🏅 Достижения" accent="#8b5cf6">
+        <SideCard title="Достижения" accent="#8b5cf6">
           {liveBoard?.latestAchievements?.length === 0 && (
             <div style={{ fontSize: 11, opacity: 0.5 }}>Пока пусто</div>
           )}
@@ -592,7 +631,9 @@ function WaitingScreen() {
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       minHeight: '100vh', padding: 40, gap: 20, position: 'relative',
     }}>
-      <div style={{ fontSize: 96, animation: 'tv-float 5s ease-in-out infinite, tv-glow 3s ease-in-out infinite' }}>🏔</div>
+      <div style={{ animation: 'tv-float 5s ease-in-out infinite, tv-glow 3s ease-in-out infinite' }}>
+        <Icon name="mountain" size={110} color="var(--tv-accent)" strokeWidth={1.4} />
+      </div>
       <h1 className="tv-anim" style={{
         fontSize: 84, margin: 0, letterSpacing: 12, fontWeight: 900,
         background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
@@ -609,8 +650,10 @@ function WaitingScreen() {
         fontSize: 17, opacity: 0.62, animation: 'tv-in-rise 0.8s ease-out both',
         padding: '10px 26px', borderRadius: 14,
         border: '1px dashed var(--tv-border)', background: 'var(--tv-card)',
+        display: 'flex', alignItems: 'center', gap: 10,
       }}>
-        💡 {tips[tipIdx]}
+        <Icon name="flame" size={18} color="#facc15" />
+        <span>{tips[tipIdx]}</span>
       </div>
     </div>
   );
@@ -619,7 +662,11 @@ function WaitingScreen() {
 // ─── Карточка игрока («игровое поле») ────────────────────────────────────────
 
 function PlayerCard({ p }: { p: any }) {
-  const entryAnim = useRef<string>(pickEntryAnim(p.userId));
+  // Ленивая инициализация: иначе pickEntryAnim вызывается на каждый рендер,
+  // пул анимаций игрока быстро исчерпывается и анимации начинают повторяться
+  const entryAnimRef = useRef<string | null>(null);
+  if (entryAnimRef.current === null) entryAnimRef.current = pickEntryAnim(p.userId);
+  const entryAnim = entryAnimRef.current;
   const rank = rankOf(p.rating);
   const animStyle = shopAnimToStyle(p.animation, 'var(--tv-accent)');
   const rarityColor = p.avatarRarityColor || 'var(--tv-accent)';
@@ -639,7 +686,7 @@ function PlayerCard({ p }: { p: any }) {
       boxShadow: p.ready
         ? '0 6px 22px rgba(0,0,0,0.4), 0 0 24px rgba(74,222,128,0.25)'
         : '0 6px 22px rgba(0,0,0,0.4), 0 0 18px var(--tv-glow)',
-      animation: `${entryAnim.current} 0.85s cubic-bezier(0.2, 1.2, 0.35, 1) both`,
+      animation: `${entryAnim} 0.85s cubic-bezier(0.2, 1.2, 0.35, 1) both`,
       opacity: p.online ? 1 : 0.45,
       position: 'relative',
       transition: 'opacity 0.4s',
@@ -659,8 +706,7 @@ function PlayerCard({ p }: { p: any }) {
             width: '100%', height: '100%', borderRadius: '50%',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'linear-gradient(135deg, rgba(34,211,238,0.18), rgba(139,92,246,0.18))',
-            fontSize: 34,
-          }}>{p.avatarEmoji || '👤'}</div>
+          }}><Icon name="person" size={34} color="var(--tv-accent)" /></div>
         )}
       </div>
 
@@ -675,7 +721,7 @@ function PlayerCard({ p }: { p: any }) {
           >
             {p.nickname}
           </div>
-          {p.isModerator && <span title="Модератор" style={{ fontSize: 17 }}>👑</span>}
+          {p.isModerator && <span title="Модератор"><Icon name="crown" size={17} color="#facc15" /></span>}
         </div>
 
         {/* Титул из магазина */}
@@ -694,8 +740,10 @@ function PlayerCard({ p }: { p: any }) {
           <span style={{
             fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 8,
             background: `${rank.color}22`, border: `1px solid ${rank.color}66`, color: rank.color,
+            display: 'inline-flex', alignItems: 'center', gap: 5,
           }}>
-            {rank.icon} {rank.name}{typeof p.rating === 'number' ? ` · ${p.rating}` : ''}
+            <Icon name={(rank.icon as any) || 'path'} size={13} color={rank.color} />
+            {rank.name}{typeof p.rating === 'number' ? ` · ${p.rating}` : ''}
           </span>
           {p.winRate !== null && (
             <span style={{ fontSize: 11.5, opacity: 0.65 }}>
@@ -770,7 +818,7 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
           {collectiveCase && collectiveCase.status === 'collecting' && (
             <div style={{ padding: 16, background: 'var(--tv-card)', borderRadius: 16, border: '1px solid #ec489955', marginTop: 8 }}>
               <div style={{ fontSize: 13, color: '#ec4899', fontWeight: 700, marginBottom: 6 }}>
-                🎁 Коллективный кейс: {collectiveCase.caseName}
+                Коллективный кейс: {collectiveCase.caseName}
               </div>
               <div style={{ fontSize: 13, opacity: 0.8 }}>
                 Ключей: {collectiveCase.keysCollected} / {collectiveCase.keysNeeded}
@@ -808,41 +856,45 @@ function LobbyScreen({ room, lanIps, collectiveCase }: any) {
               boxShadow: '0 0 24px var(--tv-glow)',
             }}>
               <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--tv-accent)', marginBottom: 10, letterSpacing: 1 }}>
-                🎭 РАСПРЕДЕЛЕНИЕ РОЛЕЙ (предпросмотр)
+                РАСПРЕДЕЛЕНИЕ РОЛЕЙ (предпросмотр)
               </div>
               {rolesPreview && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 14 }}>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef444455' }}>
-                    🌑 Чужаков: <b>{rolesPreview.mafia}</b>
+                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef444455', display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <RoleIcon role="mafia" size={17} color="#f87171" /> Чужаков: <b>{rolesPreview.mafia}</b>
                   </div>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(96,165,250,0.12)', border: '1px solid #60a5fa55' }}>
-                    🔍 Следопыт: <b>{rolesPreview.commissar}</b>
+                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(96,165,250,0.12)', border: '1px solid #60a5fa55', display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <RoleIcon role="commissar" size={17} color="#60a5fa" /> Следопыт: <b>{rolesPreview.commissar}</b>
                   </div>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(74,222,128,0.12)', border: '1px solid #4ade8055' }}>
-                    💊 Лекарь: <b>{rolesPreview.doctor}</b>
+                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(74,222,128,0.12)', border: '1px solid #4ade8055', display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <RoleIcon role="doctor" size={17} color="#4ade80" /> Лекарь: <b>{rolesPreview.doctor}</b>
                   </div>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(236,72,153,0.12)', border: '1px solid #ec489955' }}>
-                    🎭 Заговорщик: <b>{rolesPreview.mistress}</b>
+                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(236,72,153,0.12)', border: '1px solid #ec489955', display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <RoleIcon role="mistress" size={17} color="#ec4899" /> Заговорщик: <b>{rolesPreview.mistress}</b>
                   </div>
-                  <div style={{ gridColumn: 'span 2', padding: 8, borderRadius: 8, background: 'rgba(148,163,184,0.12)', border: '1px solid #94a3b855' }}>
-                    🏔 Простых горцев: <b>{rolesPreview.civilians}</b>
-                    {rolesPreview.tamada > 0 && <> · 🎩 Тхамада: <b>{rolesPreview.tamada}</b></>}
+                  <div style={{ gridColumn: 'span 2', padding: 8, borderRadius: 8, background: 'rgba(148,163,184,0.12)', border: '1px solid #94a3b855', display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <RoleIcon role="civilian" size={17} color="#94a3b8" /> Простых горцев: <b>{rolesPreview.civilians}</b>
+                    {rolesPreview.tamada > 0 && <>
+                      <span style={{ marginLeft: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <RoleIcon role="tamada" size={17} color="#facc15" /> Тхамада: <b>{rolesPreview.tamada}</b>
+                      </span>
+                    </>}
                   </div>
                 </div>
               )}
 
               <div style={{ marginTop: 12, fontSize: 12, opacity: 0.75, lineHeight: 1.6 }}>
-                <div>🌙 Ход роли ночью: {s.stageSeconds ?? 20}с · ☀️ Утро: {s.morningSeconds ?? 15}с</div>
+                <div>Ход роли ночью: {s.stageSeconds ?? 20}с · Утро: {s.morningSeconds ?? 15}с</div>
                 <div>
-                  🎤 Выступления: {s.speechesEnabled === false ? 'выкл' : `${s.speechSeconds ?? 25}с / игрок`}
-                  {' · '}💬 Обсуждение: {s.daySeconds ?? 120}с · 🗳 Голосование: {s.votingSeconds ?? 30}с
+                  Выступления: {s.speechesEnabled === false ? 'выкл' : `${s.speechSeconds ?? 25}с / игрок`}
+                  {' · '}Обсуждение: {s.daySeconds ?? 120}с · Голосование: {s.votingSeconds ?? 30}с
                 </div>
                 <div>
-                  🎭 Раздача ролей: {s.revealSeconds ?? 30}с · 🔊 Озвучка: {s.voiceEnabled !== false ? 'вкл' : 'выкл'}
+                  Раздача ролей: {s.revealSeconds ?? 30}с · Озвучка: {s.voiceEnabled !== false ? 'вкл' : 'выкл'}
                 </div>
                 {timeEst && (
                   <div style={{ marginTop: 6, color: '#facc15' }}>
-                    ⏱ Раунд на {room.players.length} горцев ≈ {Math.max(1, Math.round(timeEst.total / 60))} мин
+                    Раунд на {room.players.length} горцев ≈ {Math.max(1, Math.round(timeEst.total / 60))} мин
                     (ночь ≈ {Math.round(timeEst.perNight)}с, день ≈ {Math.round(timeEst.perDay / 60)} мин)
                   </div>
                 )}
@@ -908,7 +960,7 @@ function GameScreen({ room, game }: any) {
                   <img src={resolveAssetUrl(rp.avatarUrl) || ''} alt=""
                     style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'cover', border: `2px solid ${rp.avatarRarityColor || 'var(--tv-accent)'}` }} />
                 ) : (
-                  <span style={{ fontSize: 24 }}>{rp?.avatarEmoji || '👤'}</span>
+                  <span style={{ display: 'inline-flex' }}><Icon name="person" size={24} color="var(--tv-accent)" /></span>
                 )}
                 <span style={{ fontSize: 20, opacity: 0.85, fontWeight: 700 }}>{p.nickname}</span>
                 {(rp?.titleText || rp?.titleName) && (
@@ -920,7 +972,10 @@ function GameScreen({ room, game }: any) {
                 <span style={{
                   fontSize: 10.5, padding: '2px 6px', borderRadius: 6,
                   background: `${rank.color}22`, border: `1px solid ${rank.color}55`, color: rank.color,
-                }}>{rank.icon} {rank.name}</span>
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                }}>
+                  <Icon name={(rank.icon as any) || 'path'} size={11} color={rank.color} /> {rank.name}
+                </span>
               </div>
               <div style={{ fontSize: 40, fontWeight: 700, color: '#facc15' }}>{p.score}</div>
             </div>
@@ -1227,6 +1282,85 @@ function Slider({
         onChange={e => onChange(parseFloat(e.target.value))}
         style={{ width: '100%', accentColor: '#22d3ee' }}
       />
+    </div>
+  );
+}
+
+/* ==================== Оверлей выбитого достижения (ТВ) ==================== */
+
+function AchievementPopup({ a }: { a: AchPopup }) {
+  const color = a.rarityColor || '#facc15';
+  const rays = Array.from({ length: 12 }, (_, i) => i * 30);
+
+  return (
+    <div style={{
+      position: 'relative', width: 560, maxWidth: '80vw',
+      // eslint-disable-next-line
+      ['--ach-color' as any]: `${color}bb`,
+      background: 'linear-gradient(160deg, rgba(12,16,34,0.97), rgba(20,14,40,0.97))',
+      borderRadius: 26,
+      border: `3px solid ${color}`,
+      padding: '30px 40px 26px',
+      textAlign: 'center',
+      color: '#f2f4fb',
+      animation: 'tv-ach-in 0.8s cubic-bezier(0.2, 1.35, 0.4, 1) both, tv-ach-glow 2.2s ease-in-out 0.8s infinite, tv-ach-out 0.6s ease-in 7s both',
+    }}>
+      {/* вращающиеся лучи за карточкой */}
+      <div style={{ position: 'absolute', top: '50%', left: '50%', width: 900, height: 900, pointerEvents: 'none', zIndex: -1, opacity: 0.5 }}>
+        {rays.map(deg => (
+          <div key={deg} style={{
+            position: 'absolute', top: '50%', left: '50%', width: 420, height: 3,
+            transformOrigin: '0 50%',
+            transform: `translate(0, -50%) rotate(${deg}deg)`,
+            background: `linear-gradient(90deg, ${color}55, transparent)`,
+            filter: 'blur(1px)',
+          }} />
+        ))}
+      </div>
+
+      <div style={{ fontSize: 12, letterSpacing: 4, opacity: 0.75, fontWeight: 700 }}>
+        НОВОЕ ДОСТИЖЕНИЕ
+      </div>
+
+      <div style={{
+        margin: '14px auto 8px', width: 108, height: 108, borderRadius: '50%',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: `radial-gradient(circle, ${color}33, transparent 72%)`,
+        border: `2.5px solid ${color}`,
+        boxShadow: `0 0 34px ${color}88, inset 0 0 26px ${color}44`,
+        animation: 'tv-ach-medal 2s ease-in-out 0.8s infinite',
+      }}>
+        <Icon name={(a.icon as any) || 'medal'} size={62} color={color} strokeWidth={1.5} />
+      </div>
+
+      <div style={{
+        fontSize: 34, fontWeight: 900, letterSpacing: 1, margin: '6px 0 2px',
+        background: `linear-gradient(90deg, #f2f4fb 30%, ${color} 50%, #f2f4fb 70%)`,
+        backgroundSize: '200% 100%',
+        WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+        animation: 'tv-ach-shine 2.6s linear infinite',
+      }}>
+        {a.name}
+      </div>
+
+      <div style={{ fontSize: 14, fontWeight: 800, color, letterSpacing: 1 }}>
+        «{a.rarityName}»
+      </div>
+
+      <div style={{ fontSize: 20, marginTop: 12, opacity: 0.95 }}>
+        Горец <b style={{ color }}>{a.nickname}</b>
+      </div>
+
+      {a.currency > 0 && (
+        <div style={{
+          marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 8,
+          padding: '7px 18px', borderRadius: 12, fontSize: 16, fontWeight: 800,
+          background: 'rgba(34,211,238,0.14)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
+        }}>
+          <Icon name="flame" size={16} color="#22d3ee" />
+          +{a.currency} жьгъе
+        </div>
+      )}
     </div>
   );
 }
