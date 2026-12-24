@@ -666,6 +666,27 @@ CREATE TABLE IF NOT EXISTS match_bets (
 );
 CREATE INDEX IF NOT EXISTS idx_match_bets_match ON match_bets(match_id);
 CREATE INDEX IF NOT EXISTS idx_match_bets_user ON match_bets(user_id, created_at);
+
+-- ===================== ПРОГНОЗЫ РОЛЕЙ («Амир — мафия») =====================
+
+CREATE TABLE IF NOT EXISTS role_predictions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id INTEGER NOT NULL REFERENCES matches(id),
+  room_id INTEGER,
+  user_id INTEGER NOT NULL REFERENCES users(id),       -- кто предсказал
+  target_user_id INTEGER NOT NULL REFERENCES users(id), -- про кого
+  guessed_role TEXT NOT NULL,    --RoleId (mafia/doctor/commissar/mistress/tamada/civilian)
+  day_number INTEGER NOT NULL DEFAULT 1,               -- на какой день сделан прогноз
+  multiplier REAL NOT NULL DEFAULT 1,                  -- коэффициент (чем раньше — тем больше)
+  base_amount INTEGER NOT NULL DEFAULT 10,             -- базовая выплата на момент прогноза
+  correct INTEGER,               -- 1/0/null (матч не завершён)
+  payout INTEGER NOT NULL DEFAULT 0,
+  settled INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  settled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_role_predictions_match ON role_predictions(match_id);
+CREATE INDEX IF NOT EXISTS idx_role_predictions_user ON role_predictions(user_id, created_at);
 `;
 
 /**

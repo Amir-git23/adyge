@@ -199,6 +199,10 @@ function App() {
   const [achPopups, setAchPopups] = useState<AchPopup[]>([]);
   const [awardsInfo, setAwardsInfo] = useState<AwardsInfo | null>(null);
   const [mvpResult, setMvpResult] = useState<any>(null);
+  // Анонс прогноза роли («Амир: „X — Чужак!"») — драма дня на ТВ
+  const [predictionBanner, setPredictionBanner] = useState<any>(null);
+  // Полная разбивка заработка за матч (за что выданы жьгъэ)
+  const [matchRewards, setMatchRewards] = useState<any>(null);
   const [lanIps, setLanIps] = useState<string[]>([]);
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
@@ -265,7 +269,11 @@ function App() {
     s.on('connect', () => loadActive(s));
     s.on('tv:active-changed', () => loadActive(s));
     s.on('room:state', (st: any) => setRoom(st));
-    s.on('game:public', (g: any) => setGamePublic(g));
+    s.on('game:public', (g: any) => {
+      setGamePublic(g);
+      // Новая партия — сбрасываем разбивку прошлого матча
+      if (g?.phase === 'reveal') setMatchRewards(null);
+    });
     s.on('game:finished', () => {
       pushBanner('Матч завершён!', 'finish', 4000);
       setGamePublic(null);
@@ -352,6 +360,25 @@ function App() {
       } else if ((d.bets || []).length) {
         pushBanner('Ставки рассчитаны: никто не угадал', 'info', 4200);
         speak('Ставки рассчитаны. В этот раз никто не угадал.', { interrupt: false });
+      }
+    });
+
+    // ==================== Прогнозы ролей ====================
+    s.on('prediction:made', (p: any) => {
+      const banner = { ...p, id: Date.now() + Math.random() };
+      setPredictionBanner(banner);
+      setTimeout(() => setPredictionBanner(prev => (prev === banner ? null : prev)), 7000);
+      speak(`${p.nickname} заявляет: ${p.targetNickname} — ${p.roleName}!`, { interrupt: false });
+    });
+
+    // ==================== Разбивка заработка за матч ====================
+    s.on('match:rewards', (d: any) => {
+      setMatchRewards(d);
+      const top = (d.breakdown || [])[0];
+      if (top && top.total > 0) {
+        const items = (top.items || []).filter((i: any) => i.amount > 0).slice(0, 3)
+          .map((i: any) => `${i.label} плюс ${i.amount}`).join('. ');
+        speak(`Заработано за партию: ${top.nickname} — ${top.total} жыгъе. ${items}.`, { interrupt: false });
       }
     });
 
@@ -493,14 +520,14 @@ function App() {
           </div>
         )}
 
-        {awardsInfo && <AwardsOverlay info={awardsInfo} />}
+        {awardsInfo && <AwardsOverlay info={awardsInfo} matchRewards={matchRewards} />}
         {mvpResult && <MvpOverlay data={mvpResult} />}
 
         {!room ? (
           <WaitingScreen playUrl={playLink?.url} />
         ) : room.status === 'playing' && gamePublic ? (
           room.gameModuleId === 'mountain_aul'
-            ? <MountainAulGameScreen room={room} game={gamePublic} />
+            ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchRewards={matchRewards} />
             : <GameScreen room={room} game={gamePublic} />
         ) : (
           <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} />
@@ -1534,7 +1561,7 @@ const AWARD_META: Record<string, { icon: string; color: string }> = {
   mvp: { icon: 'medal', color: '#4ade80' },
 };
 
-function AwardsOverlay({ info }: { info: AwardsInfo }) {
+function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?: any }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -1543,6 +1570,7 @@ function AwardsOverlay({ info }: { info: AwardsInfo }) {
 
   const v = info.mvpVoting;
   const secLeft = v ? Math.max(0, Math.ceil((v.endsAt - now) / 1000)) : 0;
+  const topEarners: any[] = (matchRewards?.breakdown || []).slice(0, 3);
 
   return (
     <div style={{
@@ -1558,6 +1586,38 @@ function AwardsOverlay({ info }: { info: AwardsInfo }) {
       }}>
         Награды партии
       </div>
+
+      {/* Заработано за партию: за что именно выданы жьгъэ (топ-3) */}
+      {topEarners.length > 0 && (
+        <div style={{
+          minWidth: 560, padding: '14px 30px', borderRadius: 18,
+          background: 'linear-gradient(135deg, rgba(8,47,73,0.95), rgba(3,7,18,0.95))',
+          border: '2px solid rgba(34,211,238,0.55)',
+          boxShadow: '0 12px 36px rgba(0,0,0,0.55), 0 0 24px rgba(34,211,238,0.3)',
+          animation: 'tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) both',
+        }}>
+          <div style={{ fontSize: 14, fontWeight: 900, letterSpacing: 2, color: '#22d3ee', marginBottom: 8 }}>
+            ЗАРАБОТАНО ЗА ПАРТИЮ — за что выданы жьгъэ
+          </div>
+          {topEarners.map((r, i) => (
+            <div key={r.userId} style={{ padding: '5px 0', borderTop: i ? '1px solid rgba(34,211,238,0.2)' : 'none' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                <span style={{ fontSize: 22, fontWeight: 900 }}>{r.nickname}</span>
+                <span style={{ fontSize: 22, fontWeight: 900, color: r.total >= 0 ? '#4ade80' : '#f87171' }}>
+                  {r.total >= 0 ? '+' : ''}{r.total} жьгъэ
+                </span>
+              </div>
+              <div style={{ fontSize: 13, opacity: 0.7, lineHeight: 1.45 }}>
+                {r.items.map((it: any, j: number) => (
+                  <span key={j} style={{ marginRight: 14, whiteSpace: 'nowrap' }}>
+                    {it.label} <b style={{ color: it.amount >= 0 ? '#4ade80' : '#f87171' }}>{it.amount >= 0 ? '+' : ''}{it.amount}</b>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {info.awards.map((a, i) => {
         const meta = AWARD_META[a.type] || { icon: 'medal', color: '#4ade80' };

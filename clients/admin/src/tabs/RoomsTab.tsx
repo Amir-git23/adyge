@@ -19,6 +19,11 @@ const AUL_DEFAULTS = {
   allowAbstain: true,
   doctorSelfHeal: true,
   showDeadRole: true,
+  morningRevealSeconds: 6,
+  betsEnabled: true,
+  betsMinStake: 10,
+  betsMaxStake: 200,
+  betsPayoutPct: 100,
   voiceRate: 0.9,
   voicePitch: 0.8,
   voiceVolume: 1,
@@ -402,6 +407,39 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
             label="Показывать роль изгнанного голосованием"
             hint="Если выключено — после голосования не объявляют, чужак это был или свой (интенсивнее для опытных игроков)."
             checked={!!form.showDeadRole} onChange={v => set('showDeadRole', v)}
+          />
+          <NumField
+            label="🌙 Тёмный субтитр утра: секунд до раскрытия"
+            hint="Ночью убитого не объявляют сразу: сначала на ТВ идёт зашифрованный субтитр, который никто не может прочитать, затем имя раскрывается всем одновременно."
+            value={form.morningRevealSeconds} min={0} max={20} onChange={v => set('morningRevealSeconds', v)}
+          />
+        </div>
+      </div>
+
+      {/* ===== Секция: ставки наблюдателей (проценты в этом лобби) ===== */}
+      <div style={{ ...sectionStyle }}>
+        <div style={sectionTitleStyle}>💰 Ставки наблюдателей в этом лобби</div>
+        <div style={sectionHintStyle}>
+          Выбывшие игроки ставят жьгъэ на исход. Проценты выигрыша задаёшь ты: 100% = вернул ставку ×2, 50% = ×1.5.
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <BoolField
+            label="Ставки включены в этом лобби"
+            hint="Если выключено — экран ставки у выбывших не появится."
+            checked={!!form.betsEnabled} onChange={v => set('betsEnabled', v)}
+          />
+          <NumField
+            label="Минимальная ставка (жьгъэ)"
+            value={form.betsMinStake} min={1} max={10000} onChange={v => set('betsMinStake', v)}
+          />
+          <NumField
+            label="Максимальная ставка (жьгъэ)"
+            value={form.betsMaxStake} min={1} max={100000} onChange={v => set('betsMaxStake', v)}
+          />
+          <NumField
+            label="Процент выигрыша (%)"
+            hint="100 = выигрыш ×2 (ставка + 100%). 200 = ×3. 0 = просто возврат ставки."
+            value={form.betsPayoutPct} min={0} max={500} onChange={v => set('betsPayoutPct', v)}
           />
         </div>
       </div>

@@ -74,8 +74,8 @@ const ANIM_CSS = `
 `;
 
 export function MountainAulPhone({
-  room, priv, myUserId, onAction, onBet, balance,
-}: { room: any; priv: any; myUserId: number; onAction: (a: string, d: any) => void; onBet?: (prediction: string, stake: number, ack: (res: any) => void) => void; balance?: number }) {
+  room, priv, myUserId, onAction, onBet, onPredict, balance,
+}: { room: any; priv: any; myUserId: number; onAction: (a: string, d: any) => void; onBet?: (prediction: string, stake: number, ack: (res: any) => void) => void; onPredict?: (targetUserId: number, guessedRole: string, ack: (res: any) => void) => void; balance?: number }) {
   const [now, setNow] = useState(Date.now());
   const [selectedTarget, setSelectedTarget] = useState<number | null>(null);
   const [voteTarget, setVoteTarget] = useState<number | null>(null);
@@ -221,14 +221,15 @@ export function MountainAulPhone({
           setSelectedTarget={setSelectedTarget}
           onAction={onAction}
           onBet={onBet}
+          onPredict={onPredict}
           balance={balance}
         />
       )}
       {phase === 'morning' && <MorningView priv={priv} />}
       {phase === 'speeches' && (
-        <SpeechesView priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} balance={balance} />
+        <SpeechesView priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} onPredict={onPredict} balance={balance} />
       )}
-      {phase === 'day' && <DayView priv={priv} />}
+      {phase === 'day' && <DayView priv={priv} myUserId={myUserId} onPredict={onPredict} />}
       {phase === 'voting' && (
         <VotingView
           priv={priv}
@@ -239,6 +240,7 @@ export function MountainAulPhone({
           setShowConfirmVote={setShowConfirmVote}
           onAction={onAction}
           onBet={onBet}
+          onPredict={onPredict}
           balance={balance}
         />
       )}
@@ -473,7 +475,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
 /* ==================== NIGHT ==================== */
 
 function NightView({
-  priv, myUserId, selectedTarget, setSelectedTarget, onAction, onBet, balance,
+  priv, myUserId, selectedTarget, setSelectedTarget, onAction, onBet, onPredict, balance,
 }: any) {
   // При изменении выбора чужаками подставляем текущую цель в селектор
   useEffect(() => {
@@ -482,7 +484,7 @@ function NightView({
     }
   }, [priv?.nightAction?.submitted, priv?.canChangeNightAction]);
 
-  if (!priv.isAlive) return <DeadView priv={priv} phase="night" onBet={onBet} balance={balance} />;
+  if (!priv.isAlive) return <DeadView priv={priv} phase="night" onBet={onBet} onPredict={onPredict} myUserId={myUserId} balance={balance} />;
 
   const hasActionRole = ['mafia', 'doctor', 'commissar', 'mistress'].includes(priv.myRole);
 
@@ -838,8 +840,8 @@ function MorningView({ priv }: { priv: any }) {
 
 /* ==================== SPEECHES ==================== */
 
-function SpeechesView({ priv, myUserId, onAction, onBet, balance }: { priv: any; myUserId: number; onAction: (a: string, d?: any) => void; onBet?: any; balance?: number }) {
-  if (!priv.isAlive) return <DeadView priv={priv} phase="speeches" onBet={onBet} balance={balance} />;
+function SpeechesView({ priv, myUserId, onAction, onBet, onPredict, balance }: { priv: any; myUserId: number; onAction: (a: string, d?: any) => void; onBet?: any; onPredict?: any; balance?: number }) {
+  if (!priv.isAlive) return <DeadView priv={priv} phase="speeches" onBet={onBet} onPredict={onPredict} myUserId={myUserId} balance={balance} />;
 
   const sp = priv.speech || {};
   const isMyTurn = !!sp.isMyTurn;
@@ -936,7 +938,7 @@ function SpeechesView({ priv, myUserId, onAction, onBet, balance }: { priv: any;
 
 /* ==================== DAY ==================== */
 
-function DayView({ priv }: { priv: any }) {
+function DayView({ priv, myUserId, onPredict }: { priv: any; myUserId?: number; onPredict?: any }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
       <div className="ap-in" style={{
@@ -950,6 +952,8 @@ function DayView({ priv }: { priv: any }) {
           Выступления закончены. Спрашивай, спорь, сомневайся — и слушай ответы.
         </div>
       </div>
+
+      <PredictionPanel priv={priv} myUserId={myUserId} onPredict={onPredict} />
 
       <div className="ap-in2" style={{
         padding: 14, borderRadius: 14,
@@ -982,9 +986,9 @@ function DayView({ priv }: { priv: any }) {
 /* ==================== VOTING ==================== */
 
 function VotingView({
-  priv, myUserId, voteTarget, setVoteTarget, showConfirmVote, setShowConfirmVote, onAction, onBet, balance,
+  priv, myUserId, voteTarget, setVoteTarget, showConfirmVote, setShowConfirmVote, onAction, onBet, onPredict, balance,
 }: any) {
-  if (!priv.isAlive) return <DeadView priv={priv} phase="voting" onBet={onBet} balance={balance} />;
+  if (!priv.isAlive) return <DeadView priv={priv} phase="voting" onBet={onBet} onPredict={onPredict} myUserId={myUserId} balance={balance} />;
 
   const hasVoted = priv.myVote !== null && priv.myVote !== undefined;
 
@@ -1210,7 +1214,158 @@ function VoteResultView({ priv }: { priv: any }) {
 
 /* ==================== DEAD + СТАВКА НАБЛЮДАТЕЛЯ ==================== */
 
-function DeadView({ priv, phase, onBet, balance }: { priv: any; phase: string; onBet?: any; balance?: number }) {
+/* ==================== ПРОГНОЗ РОЛИ («Амир — мафия») ==================== */
+
+const PREDICT_ROLES: Array<{ id: string; name: string }> = [
+  { id: 'mafia', name: 'Чужак' },
+  { id: 'commissar', name: 'Следопыт' },
+  { id: 'doctor', name: 'Лекарь' },
+  { id: 'mistress', name: 'Заговорщик' },
+  { id: 'tamada', name: 'Тхамада' },
+  { id: 'civilian', name: 'Горец' },
+];
+
+/**
+ * Панель прогнозов ролей: «Игрок X — Чужак». Публично, анонс уходит на ТВ.
+ * Алгоритм платит больше за РАННИЕ верные прогнозы: день 1 — ×3,
+ * в концовке (когда всё ясно) — сильно меньше. Про выбывшего прогнозировать нельзя.
+ */
+function PredictionPanel({ priv, myUserId, onPredict }: { priv: any; myUserId?: number; onPredict?: any }) {
+  const [open, setOpen] = useState(false);
+  const [mine, setMine] = useState<any[]>([]);
+  const [maxPer, setMaxPer] = useState(3);
+  const [mult, setMult] = useState<{ dayNumber: number; multiplier: number; base: number } | null>(null);
+  const [target, setTarget] = useState<number | null>(null);
+  const [role, setRole] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const loadMine = () => {
+    api('/api/predictions/my')
+      .then((d: any) => { setMine(d.predictions || []); setMaxPer(d.maxPerMatch || 3); })
+      .catch(() => {});
+    api('/api/predictions/multiplier')
+      .then((d: any) => setMult({ dayNumber: d.dayNumber, multiplier: d.multiplier, base: d.base }))
+      .catch(() => {});
+  };
+
+  useEffect(() => { loadMine(); }, []);
+
+  const remaining = maxPer - mine.length;
+  const targets = (priv.alivePlayers || []).filter(
+    (p: any) => p.userId !== myUserId && !mine.some(m => m.targetUserId === p.userId),
+  );
+  const canPlace = onPredict && !busy && remaining > 0 && target !== null && role !== null;
+
+  function place() {
+    if (!canPlace || target === null || role === null) return;
+    setBusy(true); setErr('');
+    onPredict(target, role, (res: any) => {
+      setBusy(false);
+      if (res?.ok) {
+        setTarget(null); setRole(null);
+        loadMine();
+      } else {
+        setErr(res?.error?.message || 'Не удалось отправить прогноз');
+      }
+    });
+  }
+
+  if (!onPredict) return null;
+
+  return (
+    <div className="ap-in2" style={{
+      borderRadius: 14, background: 'rgba(59,7,100,0.18)', border: '1px solid rgba(192,132,252,0.45)', overflow: 'hidden',
+    }}>
+      <button onClick={() => setOpen(!open)} style={{
+        width: '100%', padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        background: 'transparent', border: 'none', color: '#f1f5f9', cursor: 'pointer',
+      }}>
+        <span style={{ fontSize: 13, fontWeight: 800, color: '#c084fc', letterSpacing: 1 }}>
+          ПРОГНОЗ РОЛИ · «Амир — мафия»
+        </span>
+        <span style={{ fontSize: 12, fontWeight: 800, color: remaining > 0 ? '#c084fc' : '#7c86a6' }}>
+          {remaining > 0 ? `осталось ${remaining}` : 'лимит исчерпан'} {open ? '▲' : '▼'}
+        </span>
+      </button>
+
+      {open && (
+        <div style={{ padding: '0 14px 14px' }}>
+          <div style={{ fontSize: 11, opacity: 0.65, lineHeight: 1.5, marginBottom: 10 }}>
+            Заяви всем: кто в ауле чужак. Прогноз видят все, аул услышит его на ТВ.
+            Чем раньше угадаешь — тем больше жьгъэ:
+            {mult && ` сейчас ×${mult.multiplier} (день ${mult.dayNumber})`}.
+            В концовке, когда всё и так ясно, платят мало.
+          </div>
+
+          {mine.length > 0 && (
+            <div style={{ marginBottom: 10 }}>
+              {mine.map(m => (
+                <div key={m.id} style={{
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                  padding: '6px 10px', borderRadius: 9, marginBottom: 4,
+                  background: 'rgba(192,132,252,0.1)', border: '1px solid rgba(192,132,252,0.35)', fontSize: 12,
+                }}>
+                  <span>
+                    {priv.alivePlayers?.find((p: any) => p.userId === m.targetUserId)?.nickname
+                      || `#${m.targetUserId}`} — {PREDICT_ROLES.find(r => r.id === m.guessedRole)?.name || m.guessedRole}
+                  </span>
+                  <span style={{ fontWeight: 800, color: '#c084fc' }}>
+                    ×{m.multiplier}{m.settled ? (m.correct ? ` · +${m.payout}` : ' · мимо') : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {remaining > 0 ? (
+            <>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                {targets.map((p: any) => (
+                  <button key={p.userId} onClick={() => setTarget(p.userId)} style={{
+                    padding: '7px 12px', borderRadius: 10, fontSize: 12, fontWeight: 700,
+                    background: target === p.userId ? 'rgba(192,132,252,0.3)' : 'rgba(255,255,255,0.05)',
+                    border: target === p.userId ? '2px solid #c084fc' : '1px solid rgba(255,255,255,0.15)',
+                    color: '#f1f5f9', cursor: 'pointer',
+                  }}>{p.nickname}</button>
+                ))}
+                {targets.length === 0 && <span style={{ fontSize: 12, opacity: 0.5 }}>Все живые уже под прогнозом</span>}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                {PREDICT_ROLES.map(r => (
+                  <button key={r.id} onClick={() => setRole(r.id)} style={{
+                    display: 'flex', alignItems: 'center', gap: 5,
+                    padding: '7px 10px', borderRadius: 10, fontSize: 12, fontWeight: 700,
+                    background: role === r.id ? 'rgba(250,204,21,0.22)' : 'rgba(255,255,255,0.05)',
+                    border: role === r.id ? '2px solid #facc15' : '1px solid rgba(255,255,255,0.15)',
+                    color: '#f1f5f9', cursor: 'pointer',
+                  }}>
+                    <RoleIcon role={r.id as any} size={13} color={role === r.id ? '#facc15' : '#94a3b8'} /> {r.name}
+                  </button>
+                ))}
+              </div>
+              {err && <div style={{ fontSize: 12, color: '#f87171', marginBottom: 8 }}>{err}</div>}
+              <button disabled={!canPlace} onClick={place} style={{
+                width: '100%', padding: 14, fontSize: 15, fontWeight: 800,
+                background: canPlace ? 'linear-gradient(90deg, #a855f7, #6d28d9)' : 'rgba(255,255,255,0.08)',
+                color: canPlace ? '#fff' : '#7c86a6', border: 'none', borderRadius: 12,
+                cursor: canPlace ? 'pointer' : 'not-allowed',
+              }}>
+                {busy ? 'Заявляем аулу…' : 'Заявить прогноз на ТВ'}
+              </button>
+            </>
+          ) : (
+            <div style={{ fontSize: 12, opacity: 0.55, textAlign: 'center' }}>
+              Больше прогнозов на этот матч нет — ждём раскрытия ролей.
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeadView({ priv, phase, onBet, onPredict, myUserId, balance }: { priv: any; phase: string; onBet?: any; onPredict?: any; myUserId?: number; balance?: number }) {
   const [cfg, setCfg] = useState<any>(null);
   const [myBet, setMyBet] = useState<any>(null);
   const [pred, setPred] = useState<'town' | 'mafia'>('town');
@@ -1236,10 +1391,16 @@ function DeadView({ priv, phase, onBet, balance }: { priv: any; phase: string; o
     });
   }
 
-  const minStake = cfg?.minStake ?? 10;
-  const maxStake = Math.min(cfg?.maxStake ?? 200, Math.max(0, (balance ?? 0)));
+  // Ставки настраиваются в лобби (проценты/мин/макс) — priv.bets приоритетнее глобального конфига
+  const betsCfg = (() => {
+    const b = priv?.bets;
+    if (b && b.enabled !== undefined) return { ...cfg, ...b };
+    return cfg;
+  })();
+  const minStake = betsCfg?.minStake ?? 10;
+  const maxStake = Math.min(betsCfg?.maxStake ?? 200, Math.max(0, (balance ?? 0)));
   const stakeNum = parseInt(stake, 10) || 0;
-  const canBet = cfg?.enabled && !myBet && stakeNum >= minStake && stakeNum <= maxStake;
+  const canBet = betsCfg?.enabled && !myBet && stakeNum >= minStake && stakeNum <= maxStake;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
@@ -1261,8 +1422,11 @@ function DeadView({ priv, phase, onBet, balance }: { priv: any; phase: string; o
         </div>
       </div>
 
-      {/* Ставка наблюдателя: прогноз на исход за жьгъэ */}
-      {cfg?.enabled && (
+      {/* Прогнозы ролей: мёртвому тоже интересно угадывать роли */}
+      <PredictionPanel priv={priv} myUserId={myUserId} onPredict={onPredict} />
+
+      {/* Ставка наблюдателя: прогноз на исход за жьгъэ (проценты из лобби) */}
+      {betsCfg?.enabled && (
         <div className="ap-in" style={{
           padding: 16, borderRadius: 16,
           background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.4)',
@@ -1271,7 +1435,10 @@ function DeadView({ priv, phase, onBet, balance }: { priv: any; phase: string; o
             СТАВКА НАБЛЮДАТЕЛЯ
           </div>
           <div style={{ fontSize: 12, opacity: 0.7, lineHeight: 1.5, marginBottom: 12 }}>
-            Кто победит в этой партии? Угадаешь — вернёшь ставку ×{cfg.multiplier} жьгъэ.
+            Кто победит в этой партии? Угадаешь — вернёшь ставку
+            {betsCfg.payoutPct !== undefined && betsCfg.payoutPct !== null
+              ? ` +${betsCfg.payoutPct}%`
+              : ` ×${betsCfg.multiplier ?? 2}`} жьгъэ.
           </div>
 
           {myBet ? (
@@ -1318,7 +1485,7 @@ function DeadView({ priv, phase, onBet, balance }: { priv: any; phase: string; o
                 <input
                   value={stake}
                   onChange={e => setStake(e.target.value.replace(/\D/g, ''))}
-                  placeholder={`Ставка (${minStake}–${cfg.maxStake})`}
+                  placeholder={`Ставка (${minStake}–${betsCfg?.maxStake ?? 200})`}
                   inputMode="numeric"
                   style={{
                     flex: 1, padding: '12px 14px', fontSize: 15, fontWeight: 700,
@@ -1326,7 +1493,7 @@ function DeadView({ priv, phase, onBet, balance }: { priv: any; phase: string; o
                     border: '1px solid rgba(255,255,255,0.18)', borderRadius: 12, outline: 'none',
                   }}
                 />
-                {[minStake, 50, 100].filter((v, i, a) => v >= minStake && v <= cfg.maxStake && a.indexOf(v) === i).map(v => (
+                {[minStake, 50, 100].filter((v, i, a) => v >= minStake && v <= (betsCfg?.maxStake ?? 200) && a.indexOf(v) === i).map(v => (
                   <button key={v} onClick={() => setStake(String(v))} style={{
                     padding: '8px 12px', borderRadius: 10, fontSize: 12, fontWeight: 800,
                     background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.4)',

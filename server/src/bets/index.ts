@@ -29,6 +29,38 @@ export function getBetsConfig(): BetsConfig {
   };
 }
 
+/**
+ * Настройки ставок конкретного лобби (проценты задаёт ведущий в админке комнаты).
+ * Ключи в settings_json комнаты: betsEnabled, betsMinStake, betsMaxStake, betsPayoutPct.
+ * betsPayoutPct — процент выигрыша: 100 => ставка ×2 (возврат + 100%), 50 => ×1.5.
+ * Глобальный конфиг остаётся рамками (глобальный min/max ограничивают лобби).
+ */
+export function resolveBetsConfig(roomSettings: Record<string, any> | null | undefined): BetsConfig & { payoutPct: number | null } {
+  const g = getBetsConfig();
+  const s = roomSettings || {};
+  if (s.betsEnabled === undefined && s.betsPayoutPct === undefined && s.betsMinStake === undefined) {
+    return { ...g, payoutPct: null };
+  }
+  const payoutPct = s.betsPayoutPct !== undefined
+    ? clampInt(s.betsPayoutPct, 100, 0, 500)
+    : null;
+  const minStake = s.betsMinStake !== undefined
+    ? clampInt(s.betsMinStake, g.minStake, 1, 10000) : g.minStake;
+  const maxStake = s.betsMaxStake !== undefined
+    ? Math.max(minStake, clampInt(s.betsMaxStake, g.maxStake, 1, 100000)) : g.maxStake;
+  const multiplier = payoutPct !== null
+    ? Math.max(1, Math.min(10, Math.round((1 + payoutPct / 100) * 100) / 100))
+    : g.multiplier;
+  const enabled = s.betsEnabled !== undefined ? s.betsEnabled !== false : g.enabled;
+  return {
+    enabled: g.enabled && enabled,
+    minStake,
+    maxStake,
+    multiplier,
+    payoutPct,
+  };
+}
+
 export function setBetsConfig(patch: Partial<BetsConfig>, adminId: number | null): BetsConfig {
   const merged = { ...getBetsConfig(), ...patch };
   if (merged.minStake > merged.maxStake) merged.maxStake = merged.minStake;
@@ -89,9 +121,10 @@ export function placeBet(
   prediction: 'town' | 'mafia',
   stake: number,
   match: { matchId: number; moduleId: string; state: any },
+  roomSettings?: Record<string, any> | null,
 ): BetRow {
-  const cfg = getBetsConfig();
-  if (!cfg.enabled) throw new AppError('FORBIDDEN', 'Ставки отключены', 403);
+  const cfg = resolveBetsConfig(roomSettings);
+  if (!cfg.enabled) throw new AppError('FORBIDDEN', 'Ставки отключены в этом лобби', 403);
   if (match.moduleId !== 'mountain_aul') {
     throw new AppError('FORBIDDEN', 'Ставки доступны в «Тайне горного аула»', 403);
   }
@@ -115,6 +148,7 @@ export function placeBet(
   if (!Number.isFinite(s) || s < cfg.minStake) {
     throw new AppError('VALIDATION', `Минимальная ставка — ${cfg.minStake} жьгъе`, 422);
   }
+  // Проверка коэффициента: в лобби настраивается процент выигрыша
   if (s > cfg.maxStake) {
     throw new AppError('VALIDATION', `Максимальная ставка — ${cfg.maxStake} жьгъе`, 422);
   }

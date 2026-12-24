@@ -79,6 +79,8 @@ export default function App() {
   const [playerProfileId, setPlayerProfileId] = useState<number | null>(null);
   const [awards, setAwards] = useState<{ awards: any[]; mvpVoting: any } | null>(null);
   const [mvpResult, setMvpResult] = useState<any>(null);
+  // Разбивка заработка за матч: «за что именно выданы жьгъэ»
+  const [rewardsBreakdown, setRewardsBreakdown] = useState<any[]>([]);
   const prevScreenRef = useRef<Screen>('main');
   const socketRef = useRef<Socket | null>(null);
 
@@ -187,6 +189,30 @@ export default function App() {
         );
       }
     });
+
+    // ==================== Прогнозы ролей ====================
+    s.on('prediction:made', (p: any) => {
+      if (p.userId === userRef.current?.id) {
+        addToast(`Прогноз принят: ${p.targetNickname} — ${p.roleName} (×${p.multiplier})`, 'info');
+      } else {
+        addToast(`${p.nickname}: «${p.targetNickname} — ${p.roleName}»`, 'info');
+      }
+    });
+    s.on('prediction:settled', (d: any) => {
+      const mine = (d.predictions || []).filter((p: any) => p.userId === userRef.current?.id);
+      for (const p of mine) {
+        addToast(
+          p.correct ? `Прогноз верный: ${p.targetNickname} — ${p.roleName}! +${p.payout} жьгъе`
+            : `Прогноз не сыграл: ${p.targetNickname} был не ${p.roleName.toLowerCase()}`,
+          p.correct ? 'reward' : 'info',
+        );
+      }
+    });
+
+    // ==================== Разбивка заработка ====================
+    s.on('match:rewards', (d: any) => {
+      setRewardsBreakdown(d.breakdown || []);
+    });
   }
 
   async function refreshMe() {
@@ -274,6 +300,7 @@ export default function App() {
         <MatchAwardsModal
           awards={awards.awards} mvpVoting={awards.mvpVoting} mvpResult={null}
           myUserId={user.id}
+          rewardsBreakdown={rewardsBreakdown}
           onVote={(targetUserId: number) => {
             socketRef.current?.emit('awards:vote', { targetUserId }, (res: any) => {
               if (!res?.ok) addToast(res?.error?.message || 'Ошибка голосования', 'error');
@@ -346,6 +373,9 @@ export default function App() {
         onMod={sendMod} onEmote={sendEmote}
         onBet={(prediction: string, stake: number, ack: any) => {
           socketRef.current?.emit('bet:place', { prediction, stake }, ack);
+        }}
+        onPredict={(targetUserId: number, guessedRole: string, ack: any) => {
+          socketRef.current?.emit('prediction:place', { targetUserId, guessedRole }, ack);
         }}
         balance={balance} />
     </div>
@@ -1354,9 +1384,9 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
   );
 }
 
-function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, onBet, balance }: any) {
+function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, onBet, onPredict, balance }: any) {
   if (room.gameModuleId === 'mountain_aul') {
-    return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} balance={balance} />;
+    return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} onPredict={onPredict} balance={balance} />;
   }
 
   const [showMod, setShowMod] = useState(false);

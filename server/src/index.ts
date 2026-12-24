@@ -21,6 +21,7 @@ import { collectiveCasesRouter } from './collective-cases/routes.ts';
 import { chronicleRouter } from './chronicle/routes.ts';
 import { guidesRouter } from './guides/routes.ts';
 import { betsRouter } from './bets/routes.ts';
+import { predictionsRouter } from './predictions/routes.ts';
 import { usersRouter } from './users/routes.ts';
 import { setupWS } from './ws/index.ts';
 import { loadGameModules } from './games/loader.ts';
@@ -75,6 +76,7 @@ async function main() {
   app.use('/api/chronicle', chronicleRouter);
   app.use('/api/guides', guidesRouter);
   app.use('/api/bets', betsRouter);
+  app.use('/api/predictions', predictionsRouter);
   app.use('/api/users', usersRouter);
 
   app.get('/api/tv/active', (_req, res) => {

@@ -10,6 +10,7 @@ import {
 import { performModAction, type ModAction } from '../rooms/moderation.ts';
 import { getBalance } from '../economy/wallet.ts';
 import { placeBet } from '../bets/index.ts';
+import { placePrediction, predictionAnnouncement, getUserPredictions } from '../predictions/index.ts';
 import { castMvpVote, mvpSessions, mvpView, type MvpSession } from '../awards/index.ts';
 import { AppError } from '../utils/errors.ts';
 import { isAllowedOrigin } from '../net.ts';
@@ -132,7 +133,9 @@ export function setupWS(httpServer: HttpServer) {
 
       try {
         const prediction = payload?.prediction === 'mafia' ? 'mafia' : 'town';
-        const bet = placeBet(room.id, userId, prediction, Number(payload?.stake) || 0, match);
+        // Ставки настраиваются в лобби: проценты/минимум/максимум из settings_json комнаты
+        const roomSettings = room.settings_json ? JSON.parse(room.settings_json) : null;
+        const bet = placeBet(room.id, userId, prediction, Number(payload?.stake) || 0, match, roomSettings);
         const balance = getBalance(userId);
         io.to(`user:${userId}`).emit('balance:update', { balance });
         const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as any)?.nickname || '?';
@@ -148,6 +151,43 @@ export function setupWS(httpServer: HttpServer) {
       } catch (e) {
         ack?.({ ok: false, error: errPayload(e) });
       }
+    });
+
+    // ==================== ПРОГНОЗЫ РОЛЕЙ («Амир — мафия») ====================
+    socket.on('prediction:place', (payload: { targetUserId: number; guessedRole: string }, ack?: (r: any) => void) => {
+      if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });
+      const room = getUserActiveRoom(userId);
+      if (!room || room.status !== 'playing') {
+        return ack?.({ ok: false, error: { code: 'ROOM_STATUS_INVALID', message: 'Матч не активен' } });
+      }
+      const match = activeMatches.get(room.id);
+      if (!match) return ack?.({ ok: false, error: { code: 'ROOM_STATUS_INVALID', message: 'Матч не активен' } });
+
+      try {
+        const pred = placePrediction(
+          room.id, userId,
+          Number(payload?.targetUserId) || 0,
+          String(payload?.guessedRole || ''),
+          match,
+        );
+        const ann = predictionAnnouncement(pred);
+        // Прогноз публичный — вся комната видит обвинение (драма дня на ТВ)
+        if (ann) io.to(`room:${room.id}`).emit('prediction:made', ann);
+        const balance = getBalance(userId);
+        io.to(`user:${userId}`).emit('balance:update', { balance });
+        ack?.({ ok: true, prediction: pred });
+      } catch (e) {
+        ack?.({ ok: false, error: errPayload(e) });
+      }
+    });
+
+    socket.on('prediction:my', (_payload: any, ack?: (r: any) => void) => {
+      if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });
+      const room = getUserActiveRoom(userId);
+      if (!room) return ack?.({ ok: true, predictions: [] });
+      const match = activeMatches.get(room.id);
+      if (!match) return ack?.({ ok: true, predictions: [] });
+      ack?.({ ok: true, predictions: getUserPredictions(match.matchId, userId) });
     });
 
     // ==================== ГОЛОСОВАНИЕ ЗА MVP ====================

@@ -10,6 +10,7 @@ import { handleRoomFinished } from '../tournaments/hooks.ts';
 import { recordMatchStarted, recordMatchFinished, recordChronicleEvent } from '../chronicle/index.ts';
 import { computeAutoAwards, startMvpVoting, type AutoAward } from '../awards/index.ts';
 import { settleBets } from '../bets/index.ts';
+import { settlePredictions } from '../predictions/index.ts';
 
 export interface RoomRow {
   id: number;
@@ -74,6 +75,10 @@ export interface MatchEndInfo {
   bets: Array<{ userId: number; nickname: string; prediction: string; stake: number; prize: number; won: boolean | null }>;
   /** Голосование за MVP (если запущено) */
   mvpVoting: any | null;
+  /** Итоги прогнозов ролей («Амир — мафия») */
+  predictions: Array<{ userId: number; nickname: string; targetNickname: string; roleName: string; correct: boolean; payout: number }>;
+  /** Полная разбивка заработка за матч: за что именно выданы жьгъэ */
+  rewardsBreakdown: Array<{ userId: number; nickname: string; items: Array<{ label: string; amount: number }>; total: number }>;
 }
 
 export const onlineUsers = new Map<number, Set<string>>();
@@ -459,6 +464,20 @@ export function finishMatch(
     betResults = settleBets(match.matchId, roomId, winner);
   } catch (e) { console.error('[bets]', e); }
 
+  // Прогнозы ролей («Амир — мафия»): расчёт с коэффициентами
+  let predictionResults: Array<{ userId: number; nickname: string; targetNickname: string; roleName: string; correct: boolean; payout: number }> = [];
+  try {
+    predictionResults = settlePredictions(match.matchId, roomId, match.state)
+      .map(p => ({
+        userId: p.userId,
+        nickname: p.nickname,
+        targetNickname: p.targetNickname,
+        roleName: p.roleName,
+        correct: p.correct === true,
+        payout: p.payout,
+      }));
+  } catch (e) { console.error('[predictions]', e); }
+
   // Голосование за MVP (только если участников достаточно)
   let mvpVoting: any = null;
   try {
@@ -477,7 +496,52 @@ export function finishMatch(
     }
   } catch (e) { console.error('[mvp]', e); }
 
-  return { results, rewards, achievements, matchAchievements, awards, bets: betResults, mvpVoting };
+  // ===== Полная разбивка заработка: «за что именно выданы жьгъэ» =====
+  let rewardsBreakdown: Array<{ userId: number; nickname: string; items: Array<{ label: string; amount: number }>; total: number }> = [];
+  try {
+    const nickOf = (uid: number): string =>
+      (db.prepare('SELECT nickname FROM users WHERE id = ?').get(uid) as any)?.nickname || `#${uid}`;
+    const map = new Map<number, { userId: number; nickname: string; items: Array<{ label: string; amount: number }> }>();
+    const rowOf = (uid: number) => {
+      let r = map.get(uid);
+      if (!r) { r = { userId: uid, nickname: nickOf(uid), items: [] }; map.set(uid, r); }
+      return r;
+    };
+    for (const rw of rewards) {
+      for (const it of rw.breakdown || []) {
+        const label = it.reason === 'match_play' ? 'За участие в матче'
+          : it.reason === 'match_win' ? 'За победу'
+          : it.reason;
+        rowOf(rw.userId).items.push({ label, amount: it.amount });
+      }
+    }
+    for (const a of awards) {
+      if (a.prize > 0) rowOf(a.userId).items.push({ label: `Номинация «${a.title}»`, amount: a.prize });
+    }
+    for (const b of betResults) {
+      const row = rowOf(b.userId);
+      if (b.won && b.prize > 0) row.items.push({ label: `Выигрыш ставки (${b.prediction === 'mafia' ? 'чужаки' : 'аул'})`, amount: b.prize });
+      else row.items.push({ label: 'Ставка не сыграла', amount: -b.stake });
+    }
+    for (const p of predictionResults) {
+      if (p.correct && p.payout > 0) rowOf(p.userId).items.push({ label: `Верный прогноз: ${p.targetNickname} — ${p.roleName}`, amount: p.payout });
+    }
+    for (const ma of matchAchievements) {
+      if (ma.currency > 0) rowOf(ma.userId).items.push({ label: `Достижение «${ma.name}»`, amount: ma.currency });
+    }
+    for (const ua of achievements) {
+      for (const ach of ua.achievements) {
+        for (const rw of ach.rewards || []) {
+          if (rw.type === 'currency' && (rw.amount ?? 0) > 0) rowOf(ua.userId).items.push({ label: `Достижение «${ach.name}»`, amount: rw.amount ?? 0 });
+        }
+      }
+    }
+    rewardsBreakdown = [...map.values()]
+      .map(r => ({ ...r, total: r.items.reduce((s, it) => s + it.amount, 0) }))
+      .sort((a, b) => b.total - a.total);
+  } catch (e) { console.error('[rewards-breakdown]', e); }
+
+  return { results, rewards, achievements, matchAchievements, awards, bets: betResults, mvpVoting, predictions: predictionResults, rewardsBreakdown };
 }
 
 export function broadcastGameState(roomId: number, io: any): void {
@@ -534,13 +598,30 @@ export function broadcastMatchUpdate(
       io.to(`room:${roomId}`).emit('bet:settled', { roomId, bets: ended.bets });
     }
 
+    // Итоги прогнозов ролей
+    if (ended.predictions && ended.predictions.length) {
+      io.to(`room:${roomId}`).emit('prediction:settled', { roomId, predictions: ended.predictions });
+    }
+
+    // Полная разбивка заработка: «за что именно выданы жьгъэ» (ТВ + все клиенты)
+    if (ended.rewardsBreakdown && ended.rewardsBreakdown.length) {
+      io.to(`room:${roomId}`).emit('match:rewards', {
+        roomId,
+        matchId: ended.mvpVoting?.matchId ?? null,
+        breakdown: ended.rewardsBreakdown,
+      });
+    }
+
     for (const rw of ended.rewards) {
       const balance = getBalance(rw.userId);
       io.to(`user:${rw.userId}`).emit('balance:update', { balance });
       if (rw.currency > 0) {
+        const labelOf = (reason: string): string =>
+          reason === 'match_play' ? 'за участие' : reason === 'match_win' ? 'за победу' : reason;
         io.to(`user:${rw.userId}`).emit('notification', {
           type: 'reward', amount: rw.currency,
-          text: `+${rw.currency} жьгъе за матч`, breakdown: rw.breakdown,
+          text: `+${rw.currency} жьгъе за матч`,
+          breakdown: (rw.breakdown || []).map((b: any) => ({ label: labelOf(b.reason), amount: b.amount })),
         });
       }
     }
@@ -553,10 +634,11 @@ export function broadcastMatchUpdate(
       }
     }
 
-    // Обновить балансы получившим награды и выигрыши ставок
+    // Обновить балансы получившим награды, выигрыши ставок и прогнозов
     const balanceUsers = new Set<number>([
       ...(ended.awards || []).map(a => a.userId),
       ...(ended.bets || []).map(b => b.userId),
+      ...(ended.predictions || []).map(p => p.userId),
     ]);
     for (const uid of balanceUsers) {
       io.to(`user:${uid}`).emit('balance:update', { balance: getBalance(uid) });

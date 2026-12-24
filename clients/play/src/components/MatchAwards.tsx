@@ -16,15 +16,17 @@ const AWARD_META: Record<string, { icon: string; color: string }> = {
   best_detective: { icon: 'eagle', color: '#60a5fa' },
   best_liar: { icon: 'dagger', color: '#ef4444' },
   most_suspicious: { icon: 'scales', color: '#facc15' },
+  best_mafia: { icon: 'dagger', color: '#f87171' },
+  best_town: { icon: 'mountain', color: '#4ade80' },
   mvp: { icon: 'medal', color: '#4ade80' },
 };
 
 /**
- * Модалка «Награды партии»: авторасчёт номинаций + голосование за MVP.
- * Показывается после завершения матча поверх любого экрана.
+ * Модалка «Награды партии»: авторасчёт номинаций + голосование за MVP
+ * + полная разбивка заработка (за что именно выданы жьгъэ).
  */
 export function MatchAwardsModal({
-  awards, mvpVoting, mvpResult, myUserId, onVote, onClose,
+  awards, mvpVoting, mvpResult, myUserId, onVote, onClose, rewardsBreakdown,
 }: {
   awards: AutoAward[];
   mvpVoting: MvpView | null;
@@ -32,6 +34,7 @@ export function MatchAwardsModal({
   myUserId: number;
   onVote: (targetUserId: number) => void;
   onClose: () => void;
+  rewardsBreakdown?: Array<{ userId: number; nickname: string; items: Array<{ label: string; amount: number }>; total: number }>;
 }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -86,9 +89,10 @@ export function MatchAwardsModal({
     );
   }
 
-  if (!awards.length && !mvpVoting) return null;
+  if (!awards.length && !mvpVoting && !(rewardsBreakdown && rewardsBreakdown.length)) return null;
 
   const iAmVoter = mvpVoting?.candidates?.some(c => c.userId === myUserId) ?? false;
+  const myRow = (rewardsBreakdown || []).find(r => r.userId === myUserId);
 
   return (
     <div style={{
@@ -132,6 +136,23 @@ export function MatchAwardsModal({
               );
             })}
           </>
+        )}
+
+        {myRow && myRow.items?.length > 0 && (
+          <div style={{ marginTop: awards.length ? 16 : 0, padding: 14, borderRadius: 14, background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.4)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+              <div style={{ fontSize: 13, fontWeight: 900, color: '#22d3ee', letterSpacing: 1 }}>МОЙ ЗАРАБОТОК ЗА ПАРТИЮ</div>
+              <div style={{ fontSize: 18, fontWeight: 900, color: myRow.total >= 0 ? '#4ade80' : '#f87171' }}>
+                {myRow.total >= 0 ? '+' : ''}{myRow.total} жьгъэ
+              </div>
+            </div>
+            {myRow.items.map((it, i) => (
+              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', fontSize: 13 }}>
+                <span style={{ opacity: 0.75 }}>{it.label}</span>
+                <b style={{ color: it.amount >= 0 ? '#4ade80' : '#f87171' }}>{it.amount >= 0 ? '+' : ''}{it.amount}</b>
+              </div>
+            ))}
+          </div>
         )}
 
         {mvpVoting && (

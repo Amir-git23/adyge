@@ -9,6 +9,8 @@ const cfgSchema = z.object({
   bestDetective: z.number().int().min(0).max(10000).optional(),
   bestLiar: z.number().int().min(0).max(10000).optional(),
   mostSuspicious: z.number().int().min(0).max(10000).optional(),
+  bestMafia: z.number().int().min(0).max(10000).optional(),
+  bestTown: z.number().int().min(0).max(10000).optional(),
   mvp: z.number().int().min(0).max(10000).optional(),
   mvpVoteSeconds: z.number().int().min(15).max(300).optional(),
   enabled: z.boolean().optional(),

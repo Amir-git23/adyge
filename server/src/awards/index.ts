@@ -5,12 +5,14 @@ import { recordChronicleEvent } from '../chronicle/index.ts';
 
 // ==================== НАГРАДЫ ПАРТИИ (авторасчёт + MVP) ====================
 
-export type AwardType = 'best_detective' | 'best_liar' | 'most_suspicious' | 'mvp';
+export type AwardType = 'best_detective' | 'best_liar' | 'most_suspicious' | 'best_mafia' | 'best_town' | 'mvp';
 
 export interface AwardConfig {
   bestDetective: number;   // жьгъе за «Лучший детектив»
   bestLiar: number;        // жьгъе за «Лучший лжец»
   mostSuspicious: number;  // жьгъе за «Самый подозрительный»
+  bestMafia: number;       // жьгъе за «Чужак матча» (лучшая роль мафии)
+  bestTown: number;        // жьгъе за «Горец матча» (лучшая мирная роль)
   mvp: number;             // жьгъе за MVP по голосам игроков
   mvpVoteSeconds: number;  // сколько секунд длится голосование за MVP
   enabled: boolean;
@@ -20,6 +22,8 @@ export const DEFAULT_AWARD_CONFIG: AwardConfig = {
   bestDetective: 20,
   bestLiar: 20,
   mostSuspicious: 15,
+  bestMafia: 20,
+  bestTown: 20,
   mvp: 40,
   mvpVoteSeconds: 60,
   enabled: true,
@@ -31,6 +35,8 @@ export function getAwardConfig(): AwardConfig {
     bestDetective: clampInt(raw.bestDetective, DEFAULT_AWARD_CONFIG.bestDetective, 0, 10000),
     bestLiar: clampInt(raw.bestLiar, DEFAULT_AWARD_CONFIG.bestLiar, 0, 10000),
     mostSuspicious: clampInt(raw.mostSuspicious, DEFAULT_AWARD_CONFIG.mostSuspicious, 0, 10000),
+    bestMafia: clampInt(raw.bestMafia, DEFAULT_AWARD_CONFIG.bestMafia, 0, 10000),
+    bestTown: clampInt(raw.bestTown, DEFAULT_AWARD_CONFIG.bestTown, 0, 10000),
     mvp: clampInt(raw.mvp, DEFAULT_AWARD_CONFIG.mvp, 0, 10000),
     mvpVoteSeconds: clampInt(raw.mvpVoteSeconds, DEFAULT_AWARD_CONFIG.mvpVoteSeconds, 15, 300),
     enabled: raw.enabled !== false,
@@ -130,6 +136,48 @@ export function computeAutoAwards(
           prize: cfg.bestLiar,
         });
       }
+    }
+
+    // — Чужак матча (лучшая роль мафии): больше всего успешных ночных убийств,
+    //     при равенстве — кто дольше продержался —
+    const bestMafiaRow = mafiaRows
+      .filter(r => (r.stats?.kills ?? 0) > 0)
+      .sort((a, b) => {
+        const ka = (a.stats?.kills ?? 0) * 1000 + (a.stats?.deathDay ?? 999) + (a.stats?.survived ? 1000 : 0);
+        const kb = (b.stats?.kills ?? 0) * 1000 + (b.stats?.deathDay ?? 999) + (b.stats?.survived ? 1000 : 0);
+        return kb - ka;
+      })[0] || null;
+    if (bestMafiaRow) {
+      awards.push({
+        type: 'best_mafia',
+        title: 'Чужак матча',
+        userId: bestMafiaRow.userId,
+        nickname: nickOf(bestMafiaRow.userId),
+        description: `Успешных ночных ударов: ${bestMafiaRow.stats?.kills ?? 0}`,
+        prize: cfg.bestMafia,
+      });
+    }
+
+    // — Горец матча (лучшая мирная роль): верные проверки ×2 + спасения ×2 —
+    const townScore = (r: ResultsRow): number =>
+      ((r.stats?.correctChecks ?? 0) + (r.stats?.saves ?? 0)) * 2 + (r.stats?.blocks ?? 0);
+    const bestTownRow = results
+      .filter(r => !r.stats?.isMafia)
+      .sort((a, b) => townScore(b) - townScore(a))[0] || null;
+    if (bestTownRow && townScore(bestTownRow) > 0) {
+      const st = bestTownRow.stats || {};
+      const parts: string[] = [];
+      if ((st.correctChecks ?? 0) > 0) parts.push(`верных проверок: ${st.correctChecks}`);
+      if ((st.saves ?? 0) > 0) parts.push(`спасений: ${st.saves}`);
+      if ((st.blocks ?? 0) > 0) parts.push(`блокировок: ${st.blocks}`);
+      awards.push({
+        type: 'best_town',
+        title: 'Горец матча',
+        userId: bestTownRow.userId,
+        nickname: nickOf(bestTownRow.userId),
+        description: parts.join(', ') || 'польза аулу',
+        prize: cfg.bestTown,
+      });
     }
 
     // — Самый подозрительный (по голосам из истории голосований) —

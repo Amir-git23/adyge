@@ -589,7 +589,7 @@ await test('после завершения действия запрещены'
 
 // ===== 14. 50 игроков =====
 
-await test('50 игроков: создание, ночи, голосование, производительность', () => {
+await test('50 игроков: создание, ночи, голосование, производительность', async () => {
   const t0 = Date.now();
   const state = game.createState(mkPlayers(50), { mafiaCount: 6, doctorCount: 3, commissarCount: 3, mistressCount: 2, tamadaCount: 2, stageSeconds: 10, daySeconds: 30, votingSeconds: 10, morningSeconds: 5, voteResultSeconds: 5 });
   assert.equal(state.players.length, 50);
@@ -633,7 +633,19 @@ await test('50 игроков: создание, ночи, голосовани�
   assert.equal(state.phase, 'vote_result');
   assert.ok(Date.now() - t1 < 1000, 'голосование 47 игроков быстро');
   const pub = game.getPublicView(state);
-  assert.equal(pub.alive.length, aliveOf(state).length);
+  // Жертва ночи скрыта «тёмным субтитром» до момента раскрытия — учитываем её отдельно
+  const hiddenMorning = state.deaths.filter((d: any) => d.revealedAt && d.revealedAt > Date.now()).length;
+  assert.equal(pub.alive.length, aliveOf(state).length + hiddenMorning);
+  // ждём раскрытия — жертва становится публично мёртвой
+  const pendingReveals = state.deaths
+    .filter((d: any) => d.revealedAt && d.revealedAt > Date.now())
+    .map((d: any) => d.revealedAt - Date.now() + 60);
+  if (pendingReveals.length) {
+    await new Promise((r) => setTimeout(r, Math.max(0, ...pendingReveals)));
+    game.onTick(state, Date.now());
+  }
+  const pub2 = game.getPublicView(state);
+  assert.equal(pub2.alive.length, aliveOf(state).length, 'после раскрытия счётчики сходятся');
   const privs = players.slice(0, 10).map((uid) => game.getPrivateView(state, uid));
   assert.ok(privs.every((p: any) => p && p.myRole));
 });

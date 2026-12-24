@@ -25,6 +25,14 @@ export interface AulSettings {
   allowAbstain: boolean;
   doctorSelfHeal: boolean;
   showDeadRole: boolean;
+  // Кинематографичное утро: ночь унесла кого-то — имя открывается всем одновременно,
+  // сначала идёт «тёмный субтитр», который никто не может прочитать.
+  morningRevealSeconds: number;
+  // Ставки наблюдателей — проценты настраиваются в лобби (админка комнаты)
+  betsEnabled: boolean;
+  betsMinStake: number;
+  betsMaxStake: number;
+  betsPayoutPct: number; // процент выигрыша: 100 => ставка ×2
   // Голос ведущего (ТВ): скорость, тон, громкость, предпочитаемый голос
   voiceRate: number;
   voicePitch: number;
@@ -50,6 +58,11 @@ export const DEFAULT_SETTINGS: AulSettings = {
   allowAbstain: true,
   doctorSelfHeal: true,
   showDeadRole: true,
+  morningRevealSeconds: 6,
+  betsEnabled: true,
+  betsMinStake: 10,
+  betsMaxStake: 200,
+  betsPayoutPct: 100,
   voiceRate: 0.9,
   voicePitch: 0.8,
   voiceVolume: 1,
@@ -82,6 +95,11 @@ export function mergeSettings(raw: any): AulSettings {
     allowAbstain: r.allowAbstain !== false,
     doctorSelfHeal: r.doctorSelfHeal !== false,
     showDeadRole: r.showDeadRole !== false,
+    morningRevealSeconds: numOr(r.morningRevealSeconds, DEFAULT_SETTINGS.morningRevealSeconds, 0, 20),
+    betsEnabled: r.betsEnabled !== false,
+    betsMinStake: numOr(r.betsMinStake, DEFAULT_SETTINGS.betsMinStake, 1, 10000),
+    betsMaxStake: numOr(r.betsMaxStake, DEFAULT_SETTINGS.betsMaxStake, 1, 100000),
+    betsPayoutPct: numOr(r.betsPayoutPct, DEFAULT_SETTINGS.betsPayoutPct, 0, 500),
     voiceRate: numOr(r.voiceRate, DEFAULT_SETTINGS.voiceRate, 0.5, 1.5),
     voicePitch: numOr(r.voicePitch, DEFAULT_SETTINGS.voicePitch, 0.5, 1.5),
     voiceVolume: numOr(r.voiceVolume, DEFAULT_SETTINGS.voiceVolume, 0, 1),
@@ -130,6 +148,8 @@ interface Death {
   cause: 'mafia' | 'vote';
   dayNumber: number;
   role: RoleId;
+  /** Момент публичного раскрытия (ms). null — раскрыто сразу (голосование). */
+  revealedAt: number | null;
 }
 
 // История ночей — для триггерных достижений «Тайны горного аула»
@@ -215,6 +235,8 @@ interface AulState {
   lastAction: { type: string; text: string } | null;
   stats: Record<number, PlayerStats>;
   log: LogEntry[];
+  /** Тёмный субтитр утра: до revealAt имя погибшего никому не показывается */
+  morningReveal: { revealAt: number; names: string[]; dayNumber: number } | null;
 }
 
 function aliveIds(state: AulState): number[] {
@@ -347,6 +369,7 @@ function resolveNight(state: AulState, events: GameEvent[]) {
         userId: killed, nickname: victim.nickname,
         cause: 'mafia', dayNumber: state.dayNumber,
         role: state.assignments[killed],
+        revealedAt: null, // проставится при «тёмном субтитре» утра
       };
       newDeaths.push(d);
       state.deaths.push(d);
@@ -461,15 +484,46 @@ function advanceToMorning(state: AulState, events: GameEvent[]) {
   state.phase = 'morning';
   state.phaseEndsAt = Date.now() + state.settings.morningSeconds * 1000;
   const n = state.lastNight;
-  let phrase: string;
   if (!n || n.deaths.length === 0) {
-    phrase = n?.healed ? setPhrase(state, 'night_healed_only') : setPhrase(state, 'night_peaceful');
-  } else {
-    // Если ночью погибло несколько — называем всех
-    phrase = setPhrase(state, 'night_death', { name: n.deaths.map(d => d.nickname).join(' и ') });
+    state.morningReveal = null;
+    const phrase = n?.healed ? setPhrase(state, 'night_healed_only') : setPhrase(state, 'night_peaceful');
+    state.lastAction = { type: 'morning', text: phrase };
+    events.push({ type: 'phase_change', data: { phase: 'morning', phrase } });
+    return;
   }
+
+  // ===== Кинематографичное раскрытие =====
+  // Сначала — «тёмный субтитр», который никто не может прочитать: имя скрыто.
+  // Через morningRevealSeconds имя раскрывается ВСЕМ одновременно (серверный тик).
+  const names = n.deaths.map(d => d.nickname);
+  const revealDelay = Math.min(
+    state.settings.morningRevealSeconds * 1000,
+    Math.max(2500, state.settings.morningSeconds * 1000 * 0.5),
+  );
+  const revealAt = Date.now() + revealDelay;
+  for (const d of n.deaths) {
+    const real = state.deaths.find(x => x.userId === d.userId && x.dayNumber === d.dayNumber);
+    if (real) real.revealedAt = revealAt;
+  }
+  state.morningReveal = { revealAt, names, dayNumber: state.dayNumber };
+  const phrase = setPhrase(state, 'night_mystery');
+  state.lastAction = { type: 'morning_mystery', text: phrase };
+  events.push({
+    type: 'phase_change',
+    data: { phase: 'morning', phrase, morningReveal: { revealAt, count: names.length } },
+  });
+}
+
+function revealMorningDeaths(state: AulState, events: GameEvent[]) {
+  const mr = state.morningReveal;
+  if (!mr) return;
+  state.morningReveal = null;
+  const phrase = setPhrase(state, 'night_death', { name: mr.names.join(' и ') });
   state.lastAction = { type: 'morning', text: phrase };
-  events.push({ type: 'phase_change', data: { phase: 'morning', phrase } });
+  events.push({
+    type: 'morning_reveal',
+    data: { dayNumber: mr.dayNumber, names: mr.names, phrase },
+  });
 }
 
 function advanceToSpeeches(state: AulState, events: GameEvent[]) {
@@ -566,6 +620,7 @@ function resolveVoting(state: AulState, events: GameEvent[]) {
         userId: eliminated, nickname: victim.nickname,
         cause: 'vote', dayNumber: state.dayNumber,
         role,
+        revealedAt: null, // итог голосования публичен сразу
       };
       state.deaths.push(d);
       events.push({
@@ -631,6 +686,7 @@ function checkAndFinish(state: AulState, events: GameEvent[]): boolean {
     state.finished = true;
     state.phase = 'finished';
     state.phaseEndsAt = Date.now();
+    state.morningReveal = null; // финал раскрывает все роли сам
     const phrase = setPhrase(state, winner === 'town' ? 'game_over_town' : 'game_over_mafia');
     state.lastAction = { type: 'game_over', text: phrase };
     events.push({
@@ -673,6 +729,11 @@ const game: GameModule = {
     allowAbstain: { type: 'boolean', default: true, label: 'Разрешить воздерживаться в голосовании' },
     doctorSelfHeal: { type: 'boolean', default: true, label: 'Лекарь может лечить себя' },
     showDeadRole: { type: 'boolean', default: true, label: 'Показывать роль изгнанного голосованием' },
+    morningRevealSeconds: { type: 'number', default: 6, label: 'Тёмный субтитр утра (сек до раскрытия)' },
+    betsEnabled: { type: 'boolean', default: true, label: 'Ставки наблюдателей в этом лобби' },
+    betsMinStake: { type: 'number', default: 10, label: 'Ставки: минимум жьгъэ' },
+    betsMaxStake: { type: 'number', default: 200, label: 'Ставки: максимум жьгъэ' },
+    betsPayoutPct: { type: 'number', default: 100, label: 'Ставки: % выигрыша (100 = ×2)' },
     voiceRate: { type: 'number', default: 0.9, label: 'Голос: скорость (0.5–1.5)' },
     voicePitch: { type: 'number', default: 0.8, label: 'Голос: тон (0.5–1.5)' },
     voiceVolume: { type: 'number', default: 1, label: 'Голос: громкость (0–1)' },
@@ -720,6 +781,7 @@ const game: GameModule = {
       lastAction: null,
       stats: {},
       log: [],
+      morningReveal: null,
     };
     const phrase = setPhrase(state, 'reveal_start');
     state.lastAction = { type: 'reveal', text: phrase };
@@ -874,9 +936,16 @@ const game: GameModule = {
       return { state, events: [] };
     }
 
-    if (now < state.phaseEndsAt) return { state, events: [] };
-
     const events: GameEvent[] = [];
+
+    // Тёмный субтитр утра: раскрытие по серверному времени — ВСЕ узнают одновременно,
+    // даже если фаза утра ещё не кончилась.
+    if (state.phase === 'morning' && state.morningReveal && now >= state.morningReveal.revealAt) {
+      revealMorningDeaths(state, events);
+    }
+
+    if (now < state.phaseEndsAt) return { state, events };
+
     switch (state.phase) {
       case 'reveal':
         // таймер вышел — стартуем даже без полного ознакомления
@@ -887,6 +956,7 @@ const game: GameModule = {
         startNextStage(state, events);
         break;
       case 'morning':
+        // (раскрытие тёмного субтитра уже обработано выше по серверному времени)
         if (checkAndFinish(state, events)) break;
         advanceToSpeeches(state, events);
         break;
@@ -910,14 +980,22 @@ const game: GameModule = {
   },
 
   getPublicView(state: AulState) {
+    // Тёмный субтитр: ночные жертвы скрыты до момента одновременного раскрытия
+    const nowMs = Date.now();
+    const isRevealed = (d: Death): boolean => d.revealedAt === null || d.revealedAt <= nowMs;
+    const visibleDeaths = state.deaths.filter(isRevealed);
+    const visibleDeadIds = new Set(visibleDeaths.map(d => d.userId));
+
     // Живые счётчики голосов: показываем и во время голосования, и в итогах
     const showLiveVotes = state.phase === 'voting' || state.phase === 'vote_result';
     const liveCounts = showLiveVotes ? liveVoteCounts(state) : {};
-    const alive = aliveIds(state).map(uid => {
-      const p = playerById(state, uid)!;
-      const votes = showLiveVotes ? (liveCounts[uid] || 0) : 0;
-      return { userId: uid, nickname: p.nickname, votes };
-    });
+    const alive = state.players
+      .filter(p => !visibleDeadIds.has(p.userId))
+      .map(p => {
+        const votes = showLiveVotes ? (liveCounts[p.userId] || 0) : 0;
+        return { userId: p.userId, nickname: p.nickname, votes };
+      });
+    const aliveCount = alive.length;
     const votedCount = state.phase === 'voting' ? Object.keys(state.votes).length : 0;
 
     // Раздача ролей: кто ознакомился / кто ещё нет
@@ -1004,13 +1082,20 @@ const game: GameModule = {
       phaseEndsAt: state.phaseEndsAt,
       dayNumber: state.dayNumber,
       alive,
-      aliveCount: alive.length,
+      aliveCount,
       votedCount,
       ack,
       nightStage,
       pendingVoters,
       speech,
-      dead: state.deaths.map(d => ({
+      // Тёмный субтитр утра (имя скрыто до revealAt — раскрывается всем одновременно)
+      morningReveal: state.phase === 'morning' && state.morningReveal
+        ? {
+            revealAt: state.morningReveal.revealAt,
+            count: state.morningReveal.names.length,
+          }
+        : null,
+      dead: visibleDeaths.map(d => ({
         userId: d.userId, nickname: d.nickname, cause: d.cause, dayNumber: d.dayNumber,
         role: d.role,
         roleName: ROLES[d.role].name,
@@ -1033,6 +1118,14 @@ const game: GameModule = {
         showDeadRole: state.settings.showDeadRole,
         speechesEnabled: state.settings.speechesEnabled,
         speechSeconds: state.settings.speechSeconds,
+        // Ставки наблюдателей — проценты из лобби
+        bets: {
+          enabled: state.settings.betsEnabled,
+          minStake: state.settings.betsMinStake,
+          maxStake: state.settings.betsMaxStake,
+          payoutPct: state.settings.betsPayoutPct,
+          multiplier: Math.round((1 + state.settings.betsPayoutPct / 100) * 100) / 100,
+        },
         // Голос ведущего — ТВ берёт эти значения как базу (локальные настройки ТВ их перекрывают)
         voice: {
           rate: state.settings.voiceRate,
@@ -1179,9 +1272,13 @@ const game: GameModule = {
       myVote,
       phrase: state.currentPhrase,
       alivePlayers: aliveList,
-      deadPlayers: state.deaths.map(d => ({
-        userId: d.userId, nickname: d.nickname, cause: d.cause,
-      })),
+      // Тёмный субтитр: чужую ночную смерть не показываем до общего раскрытия
+      // (свою смерть игрок видит сразу — он и так мёртв)
+      deadPlayers: state.deaths
+        .filter(d => d.revealedAt === null || d.revealedAt <= Date.now() || d.userId === playerId)
+        .map(d => ({
+          userId: d.userId, nickname: d.nickname, cause: d.cause,
+        })),
       winner: state.winner,
       allRoles: state.finished ? Object.entries(state.assignments).map(([uid, r]) => ({
         userId: Number(uid), role: r,
@@ -1190,6 +1287,14 @@ const game: GameModule = {
       })) : undefined,
       allPlayers: state.players.map(pp => ({ userId: pp.userId, nickname: pp.nickname })),
       myStats: state.stats[playerId] || emptyStats(),
+      // Настройки ставок лобби (для экрана мёртвого игрока)
+      bets: {
+        enabled: state.settings.betsEnabled,
+        minStake: state.settings.betsMinStake,
+        maxStake: state.settings.betsMaxStake,
+        payoutPct: state.settings.betsPayoutPct,
+        multiplier: Math.round((1 + state.settings.betsPayoutPct / 100) * 100) / 100,
+      },
     };
   },
 
