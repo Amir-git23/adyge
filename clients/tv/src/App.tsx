@@ -13,9 +13,7 @@ import {
   TV_THEMES, themeToStyle, resolveTheme, getSavedThemeChoice, saveThemeChoice,
   rankOf, type TvTheme, type ThemeFx,
 } from './tvTheme';
-import {
-  pickEntryAnim, resetAnimPools, shopAnimToStyle, TV_GLOBAL_CSS,
-} from './tvAnims';
+import { TV_GLOBAL_CSS } from './tvAnims';
 import { Icon, RoleIcon } from './icons';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; }
@@ -27,7 +25,6 @@ interface AchPopup {
 }
 interface AwardsInfo {
   awards: Array<{ type: string; title: string; userId: number; nickname: string; description: string; prize: number }>;
-  mvpVoting: any | null;
 }
 
 // Выбранный IP сохраняется на ТВ — чтобы после перезагрузки не сбрасывался
@@ -101,57 +98,44 @@ function estimateRoundSeconds(rawSettings: any, players: number) {
   };
 }
 
-// ─── Фоновые эффекты темы ────────────────────────────────────────────────────
+// ─── Фон темы: статичный силуэт гор + Дождь (единственная анимация) ──────────
 
-function ThemeFxBackground({ theme }: { theme: TvTheme }) {
-  const fx = theme.fx;
-  const particles = useMemo(() => {
+/** Дождь: два слоя капель (дальний медленный, ближний быстрый), лёгкий наклон */
+function Rain() {
+  const drops = useMemo(() => {
     const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-    switch (fx.particles) {
-      case 'embers':
-        return Array.from({ length: 22 }, (_, i) => ({
-          left: rnd(0, 100), size: rnd(4, 9), dur: rnd(4, 9), delay: rnd(0, 9),
-          color: i % 3 === 0 ? '#fde68a' : i % 3 === 1 ? '#f59e0b' : '#f97316',
-          cls: 'tv-ember-rise',
-        }));
-      case 'snow':
-        return Array.from({ length: 34 }, () => ({
-          left: rnd(0, 100), size: rnd(3, 8), dur: rnd(7, 15), delay: rnd(0, 14),
-          color: '#ffffff', cls: 'tv-snow-fall',
-        }));
-      case 'fireflies':
-        return Array.from({ length: 18 }, () => ({
-          left: rnd(0, 100), size: rnd(3, 6), dur: rnd(6, 12), delay: rnd(0, 10),
-          color: '#a3e635', cls: 'tv-fly-wander',
-        }));
-      case 'stars':
-        return Array.from({ length: 40 }, () => ({
-          left: rnd(0, 100), size: rnd(1.5, 3.5), dur: rnd(2, 6), delay: rnd(0, 5),
-          color: '#e2e8f0', cls: 'tv-star-twinkle',
-        }));
-      case 'petals':
-        return Array.from({ length: 16 }, () => ({
-          left: rnd(0, 100), size: rnd(5, 9), dur: rnd(8, 16), delay: rnd(0, 14),
-          color: '#fbbf24', cls: 'tv-petal-drift',
-        }));
-      default:
-        return [];
-    }
-  }, [theme.id]);
+    const far = Array.from({ length: 36 }, () => ({
+      left: rnd(0, 100), height: rnd(9, 16), dur: rnd(1.3, 2.1), delay: rnd(0, 4),
+      drift: rnd(2, 5), opacity: rnd(0.12, 0.22), far: true,
+    }));
+    const near = Array.from({ length: 26 }, () => ({
+      left: rnd(0, 100), height: rnd(16, 26), dur: rnd(0.7, 1.2), delay: rnd(0, 3),
+      drift: rnd(4, 9), opacity: rnd(0.2, 0.38), far: false,
+    }));
+    return [...far, ...near];
+  }, []);
 
   return (
-    <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: 0 }}>
-      {/* неоновая сетка */}
-      {fx.particles === 'neon' && (
-        <div style={{
-          position: 'absolute', inset: 0, opacity: 0.16,
-          background: 'linear-gradient(rgba(255,0,255,0.45) 1px, transparent 1px), linear-gradient(90deg, rgba(0,255,255,0.45) 1px, transparent 1px)',
-          backgroundSize: '90px 90px',
-          animation: 'tv-neon-move 3.2s linear infinite',
+    <div className="tv-rain-layer" aria-hidden>
+      {drops.map((d, i) => (
+        <div key={i} className={`tv-rain-drop${d.far ? ' far' : ''}`} style={{
+          left: `${d.left}%`,
+          height: d.height,
+          // @ts-expect-error CSS-переменные
+          '--rain-drift': `${d.drift}vw`,
+          '--rain-opacity': d.opacity,
+          animation: `tv-rain-fall ${d.dur}s linear ${d.delay}s infinite`,
         }} />
-      )}
+      ))}
+    </div>
+  );
+}
+
+function ThemeFxBackground({ theme }: { theme: TvTheme }) {
+  return (
+    <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: 0 }}>
       {/* силуэт гор */}
-      {fx.mountains && (
+      {theme.fx.mountains && (
         <>
           <svg viewBox="0 0 1440 320" preserveAspectRatio="none" style={{
             position: 'absolute', bottom: -12, left: 0, width: '100%', height: '34vh',
@@ -165,35 +149,9 @@ function ThemeFxBackground({ theme }: { theme: TvTheme }) {
           }}>
             <path fill="rgba(0,0,0,0.55)" d="M0,160 L180,90 L330,170 L480,70 L640,160 L820,100 L980,180 L1140,80 L1300,150 L1440,110 L1440,220 L0,220 Z" />
           </svg>
-          <div style={{
-            position: 'absolute', bottom: 0, left: '-10%', width: '120%', height: '12vh',
-            background: 'linear-gradient(180deg, transparent, rgba(255,255,255,0.045))',
-            animation: 'tv-mist-drift 26s ease-in-out infinite',
-          }} />
         </>
       )}
-      {/* частицы */}
-      {particles.map((p, i) => (
-        <div key={`${theme.id}-${i}`} style={{
-          position: 'absolute',
-          left: `${p.left}%`,
-          bottom: p.cls === 'tv-snow-fall' || p.cls === 'tv-petal-drift' ? undefined : -10,
-          top: p.cls === 'tv-snow-fall' || p.cls === 'tv-petal-drift' ? -12 : undefined,
-          width: p.size, height: p.size, borderRadius: '50%',
-          background: p.color,
-          boxShadow: `0 0 ${p.size * 2.2}px ${p.color}`,
-          opacity: 0,
-          animation: `${p.cls} ${p.dur}s linear ${p.delay}s infinite`,
-        }} />
-      ))}
-      {/* пульсирующая виньетка */}
-      {fx.vignettePulse && (
-        <div style={{
-          position: 'absolute', inset: 0,
-          boxShadow: `inset 0 0 22vh var(--tv-accent)`,
-          animation: 'tv-vignette-pulse 5s ease-in-out infinite',
-        }} />
-      )}
+      <Rain />
     </div>
   );
 }
@@ -335,9 +293,9 @@ function App() {
 
     s.on('tournament:update', () => loadLiveBoard());
 
-    // ==================== Награды партии (MVP + номинации) ====================
+    // ==================== Награды партии (номинации) ====================
     s.on('match:awards', (d: any) => {
-      const info: AwardsInfo = { awards: d.awards || [], mvpVoting: d.mvpVoting || null };
+      const info: AwardsInfo = { awards: d.awards || [] };
       setAwardsInfo(info);
       setTimeout(() => setAwardsInfo(prev => (prev === info ? null : prev)), 12000);
       if (info.awards.length) {
@@ -345,9 +303,7 @@ function App() {
         speak(`Награды партии! ${txt}.`, { interrupt: false });
       }
     });
-    s.on('match:awards:update', (v: any) => {
-      setAwardsInfo(prev => (prev ? { ...prev, mvpVoting: v } : { awards: [], mvpVoting: v }));
-    });
+    // MVP теперь считает алгоритм автоматически, голосование отменено
     s.on('match:mvp-result', (d: any) => {
       setAwardsInfo(null);
       setMvpResult(d);
@@ -356,13 +312,14 @@ function App() {
         const ratingTxt = d.mvp.rating !== null && d.mvp.rating !== undefined
           ? ` Рейтинг по алгоритму: ${d.mvp.rating}` + (d.mvp.topFactors?.length ? `. ${d.mvp.topFactors.join('. ')}.` : '')
           : '';
-        speak(`MVP партии — ${d.mvp.nickname}! ${d.mvp.votes} голосов и лучший рейтинг игры.${ratingTxt} Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
+        speak(`MVP партии — ${d.mvp.nickname}! Лучший рейтинг игры по алгоритму.${ratingTxt} Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
       }
     });
 
     // ==================== Ставки наблюдателей ====================
     s.on('bet:placed', (b: any) => {
-      pushBanner(`Ставка: ${b.nickname} ставит ${b.stake} на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}`, 'info', 3600);
+      const pct = b.payoutPct !== undefined && b.payoutPct !== null ? ` (зафиксировано +${b.payoutPct}%)` : '';
+      pushBanner(`Ставка: ${b.nickname} ставит ${b.stake} на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}${pct}`, 'info', 3600);
       speak(`${b.nickname} ставит ${b.stake} жыгъе на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}.`, { interrupt: false });
     });
     s.on('bet:settled', (d: any) => {
@@ -427,7 +384,6 @@ function App() {
       prevRoomIdRef.current = room.id;
       prevPlayersRef.current = room.players?.length || 0;
       prevSettingsRef.current = JSON.stringify(room.settings || {});
-      resetAnimPools();
       if (voiceOn) speakLobby(`${pickLobbyPhrase('welcome')} Комната ${room.gameName}. Введите код ${room.joinCode} на телефоне.`);
       return;
     }
@@ -512,7 +468,6 @@ function App() {
                 display: 'flex', alignItems: 'center', gap: 14,
                 fontSize: 30,
                 boxShadow: `0 10px 34px rgba(0,0,0,0.55), 0 0 26px var(--tv-glow)`,
-                animation: 'tv-emote-pop 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) both, tv-emote-float 2.4s ease-in-out 0.7s infinite',
               }}>
                 <span style={{ fontSize: 44, filter: 'drop-shadow(0 0 12px rgba(255,255,255,0.35))' }}>{e.emoteId}</span>
                 <span style={{ fontSize: 18, opacity: 0.85, fontWeight: 700 }}>{e.nickname}</span>
@@ -535,7 +490,6 @@ function App() {
                 fontWeight: 800,
                 letterSpacing: 0.5,
                 boxShadow: '0 14px 44px rgba(0,0,0,0.6)',
-                animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
               }}>{b.text}</div>
             ))}
           </div>
@@ -775,27 +729,25 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       minHeight: '100vh', padding: 40, gap: 20, position: 'relative',
     }}>
-      <div style={{ animation: 'tv-float 5s ease-in-out infinite, tv-glow 3s ease-in-out infinite' }}>
+      <div>
         <Icon name="mountain" size={110} color="var(--tv-accent)" strokeWidth={1.4} />
       </div>
-      <h1 className="tv-anim" style={{
+      <h1 style={{
         fontSize: 84, margin: 0, letterSpacing: 12, fontWeight: 900,
         background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
         backgroundSize: '200% 100%',
         WebkitBackgroundClip: 'text',
         backgroundClip: 'text',
         color: 'transparent',
-        animation: 'tv-title-shine 6s linear infinite, tv-fade 0.7s ease-out both',
       }}>АДЫГЭ</h1>
-      <div className="tv-anim" style={{ fontSize: 22, opacity: 0.75, animationDelay: '0.25s' }}>
+      <div style={{ fontSize: 22, opacity: 0.75 }}>
         Нет активной комнаты
       </div>
 
       {/* Idle-слайд: правила игры + QR «открыть правила на телефоне» */}
       {guide && cur && (
-        <div key={slide} className="tv-anim" style={{
+        <div key={slide} style={{
           maxWidth: 860, display: 'flex', gap: 20, alignItems: 'stretch',
-          animation: 'tv-in-rise 0.8s ease-out both',
         }}>
           <div style={{
             flex: 1, padding: '18px 26px', borderRadius: 16,
@@ -836,7 +788,7 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
 
       {!guide && (
         <div key={tipIdx} style={{
-          fontSize: 17, opacity: 0.62, animation: 'tv-in-rise 0.8s ease-out both',
+          fontSize: 17, opacity: 0.62,
           padding: '10px 26px', borderRadius: 14,
           border: '1px dashed var(--tv-border)', background: 'var(--tv-card)',
           display: 'flex', alignItems: 'center', gap: 10,
@@ -852,13 +804,7 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
 // ─── Карточка игрока («игровое поле») ────────────────────────────────────────
 
 function PlayerCard({ p }: { p: any }) {
-  // Ленивая инициализация: иначе pickEntryAnim вызывается на каждый рендер,
-  // пул анимаций игрока быстро исчерпывается и анимации начинают повторяться
-  const entryAnimRef = useRef<string | null>(null);
-  if (entryAnimRef.current === null) entryAnimRef.current = pickEntryAnim(p.userId);
-  const entryAnim = entryAnimRef.current;
   const rank = rankOf(p.rating);
-  const animStyle = shopAnimToStyle(p.animation, 'var(--tv-accent)');
   const rarityColor = p.avatarRarityColor || 'var(--tv-accent)';
   const titleText = p.titleText || p.titleName;
   const titleColor = p.titleColor || p.titleRarityColor || '#facc15';
@@ -876,7 +822,6 @@ function PlayerCard({ p }: { p: any }) {
       boxShadow: p.ready
         ? '0 6px 22px rgba(0,0,0,0.4), 0 0 24px rgba(74,222,128,0.25)'
         : '0 6px 22px rgba(0,0,0,0.4), 0 0 18px var(--tv-glow)',
-      animation: `${entryAnim} 0.85s cubic-bezier(0.2, 1.2, 0.35, 1) both`,
       opacity: p.online ? 1 : 0.45,
       position: 'relative',
       transition: 'opacity 0.4s',
@@ -903,12 +848,9 @@ function PlayerCard({ p }: { p: any }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         {/* Ник + корона модератора */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <div
-            style={{
-              fontSize: 23, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-              ...(animStyle?.animation ? { display: 'inline-block', animation: animStyle.animation } : {}),
-            }}
-          >
+          <div style={{
+            fontSize: 23, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          }}>
             {p.nickname}
           </div>
           {p.isModerator && <span title="Модератор"><Icon name="crown" size={17} color="#facc15" /></span>}
@@ -981,7 +923,6 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
             background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
             backgroundSize: '200% 100%',
             WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-            animation: 'tv-title-shine 7s linear infinite',
           }}>
             {room.gameName}
           </h1>
@@ -998,7 +939,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
           border: '2px solid var(--tv-border)',
           boxShadow: '0 0 30px var(--tv-glow)',
         }}>
-          Код: <b style={{ letterSpacing: 9, color: '#facc15', animation: 'tv-code-glow 2.6s ease-in-out infinite' }}>{room.joinCode}</b>
+          Код: <b style={{ letterSpacing: 9, color: '#facc15' }}>{room.joinCode}</b>
         </div>
       </div>
 
@@ -1193,7 +1134,6 @@ function GameScreen({ room, game }: any) {
           fontSize: 42, margin: 0, fontWeight: 900,
           background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
           backgroundSize: '200% 100%', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-          animation: 'tv-title-shine 7s linear infinite',
         }}>{room.gameName}</h1>
         <div style={{ fontSize: 20, opacity: 0.7 }}>
           Раунд {game.round} {turnPlayer && <>· Ходит: <b style={{ color: '#facc15' }}>{turnPlayer.nickname}</b></>}
@@ -1558,7 +1498,6 @@ function AchievementPopup({ a }: { a: AchPopup }) {
       padding: '30px 40px 26px',
       textAlign: 'center',
       color: '#f2f4fb',
-      animation: 'tv-ach-in 0.8s cubic-bezier(0.2, 1.35, 0.4, 1) both, tv-ach-glow 2.2s ease-in-out 0.8s infinite, tv-ach-out 0.6s ease-in 7s both',
     }}>
       {/* вращающиеся лучи за карточкой */}
       <div style={{ position: 'absolute', top: '50%', left: '50%', width: 900, height: 900, pointerEvents: 'none', zIndex: -1, opacity: 0.5 }}>
@@ -1583,7 +1522,6 @@ function AchievementPopup({ a }: { a: AchPopup }) {
         background: `radial-gradient(circle, ${color}33, transparent 72%)`,
         border: `2.5px solid ${color}`,
         boxShadow: `0 0 34px ${color}88, inset 0 0 26px ${color}44`,
-        animation: 'tv-ach-medal 2s ease-in-out 0.8s infinite',
       }}>
         <Icon name={(a.icon as any) || 'medal'} size={62} color={color} strokeWidth={1.5} />
       </div>
@@ -1593,7 +1531,6 @@ function AchievementPopup({ a }: { a: AchPopup }) {
         background: `linear-gradient(90deg, #f2f4fb 30%, ${color} 50%, #f2f4fb 70%)`,
         backgroundSize: '200% 100%',
         WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-        animation: 'tv-ach-shine 2.6s linear infinite',
       }}>
         {a.name}
       </div>
@@ -1630,14 +1567,6 @@ const AWARD_META: Record<string, { icon: string; color: string }> = {
 };
 
 function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?: any }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(t);
-  }, []);
-
-  const v = info.mvpVoting;
-  const secLeft = v ? Math.max(0, Math.ceil((v.endsAt - now) / 1000)) : 0;
   const topEarners: any[] = (matchRewards?.breakdown || []).slice(0, 3);
 
   return (
@@ -1650,7 +1579,6 @@ function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?
         background: 'linear-gradient(135deg, #7c3aed, #312e81)',
         border: '2px solid #facc1588', fontSize: 26, fontWeight: 900, letterSpacing: 2,
         boxShadow: '0 14px 44px rgba(0,0,0,0.6)', color: '#facc15',
-        animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
       }}>
         Награды партии
       </div>
@@ -1662,7 +1590,6 @@ function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?
           background: 'linear-gradient(135deg, rgba(8,47,73,0.95), rgba(3,7,18,0.95))',
           border: '2px solid rgba(34,211,238,0.55)',
           boxShadow: '0 12px 36px rgba(0,0,0,0.55), 0 0 24px rgba(34,211,238,0.3)',
-          animation: 'tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) both',
         }}>
           <div style={{ fontSize: 14, fontWeight: 900, letterSpacing: 2, color: '#22d3ee', marginBottom: 8 }}>
             ЗАРАБОТАНО ЗА ПАРТИЮ — за что выданы жьгъэ
@@ -1695,7 +1622,6 @@ function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?
             background: 'var(--tv-card)', border: `2px solid ${meta.color}77`,
             display: 'flex', alignItems: 'center', gap: 18,
             boxShadow: `0 12px 36px rgba(0,0,0,0.55), 0 0 24px ${meta.color}44`,
-            animation: `tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) ${i * 0.25}s both`,
           }}>
             <div style={{ filter: `drop-shadow(0 0 12px ${meta.color})` }}>
               <Icon name={meta.icon as any} size={44} color={meta.color} />
@@ -1715,48 +1641,11 @@ function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?
         );
       })}
 
-      {/* Голосование за MVP */}
-      {v && (
-        <div style={{
-          minWidth: 460, padding: '16px 28px', borderRadius: 18,
-          background: 'var(--tv-card)', border: '2px solid #4ade8077',
-          boxShadow: '0 12px 36px rgba(0,0,0,0.55), 0 0 24px rgba(74,222,128,0.3)',
-          animation: 'tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) 0.4s both',
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <div style={{ fontSize: 17, fontWeight: 900, color: '#4ade80', letterSpacing: 1 }}>
-              КТО MVP ПАРТИИ? Голосуй на телефоне
-            </div>
-            <div style={{
-              padding: '5px 14px', borderRadius: 10, background: 'rgba(0,0,0,0.5)',
-              border: '1px solid #4ade8066', color: '#4ade80', fontWeight: 900, fontSize: 18,
-              fontVariantNumeric: 'tabular-nums',
-            }}>{Math.floor(secLeft / 60)}:{String(secLeft % 60).padStart(2, '0')}</div>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {(v.candidates || []).map((c: any) => {
-              const cnt = v.counts?.[c.userId] || 0;
-              return (
-                <div key={c.userId} style={{
-                  padding: '6px 14px', borderRadius: 10, fontSize: 15, fontWeight: 700,
-                  background: cnt > 0 ? 'rgba(74,222,128,0.14)' : 'rgba(0,0,0,0.35)',
-                  border: cnt > 0 ? '1px solid #4ade8077' : '1px solid var(--tv-border)',
-                }}>
-                  {c.nickname}{cnt > 0 && <span style={{ color: '#4ade80', marginLeft: 8 }}>{cnt}</span>}
-                </div>
-              );
-            })}
-          </div>
-          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 8 }}>
-            Проголосовали: {v.votedCount || 0} / {v.totalVoters || 0}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
 
-// ─── Оверлей «MVP партии» по итогам голосования ──────────────────────────────
+// ─── Оверлей «MVP партии» (рассчитан алгоритмом автоматически) ───────────────
 
 function MvpOverlay({ data }: { data: any }) {
   const mvp = data.mvp;
@@ -1769,7 +1658,6 @@ function MvpOverlay({ data }: { data: any }) {
         <div style={{
           padding: '18px 44px', borderRadius: 18, background: 'var(--tv-card)',
           border: '2px solid var(--tv-border)', fontSize: 22, fontWeight: 800, opacity: 0.9,
-          animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
         }}>
           {data.message || 'MVP не присуждён'}
         </div>
@@ -1785,18 +1673,24 @@ function MvpOverlay({ data }: { data: any }) {
         textAlign: 'center', padding: '40px 70px', borderRadius: 26,
         background: 'linear-gradient(150deg, rgba(20,83,45,0.95), rgba(15,10,31,0.97))',
         border: '3px solid #4ade80', boxShadow: '0 0 80px rgba(74,222,128,0.4)',
-        animation: 'tv-banner-in 0.7s cubic-bezier(0.2, 1.3, 0.4, 1) both',
       }}>
-        <div style={{ display: 'flex', justifyContent: 'center', animation: 'tv-float 4s ease-in-out infinite' }}>
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
           <Icon name="medal" size={92} color="#4ade80" />
         </div>
         <div style={{ fontSize: 15, letterSpacing: 4, color: '#4ade80', marginTop: 12, fontWeight: 800 }}>
           MVP ПАРТИИ
         </div>
         <div style={{ fontSize: 56, fontWeight: 900, margin: '8px 0', color: '#f2f4fb' }}>{mvp.nickname}</div>
-        <div style={{ fontSize: 18, opacity: 0.8 }}>
-          {mvp.votes} голосов горцев
-        </div>
+        {mvp.rating !== null && mvp.rating !== undefined && (
+          <div style={{ fontSize: 18, opacity: 0.8 }}>
+            Рейтинг алгоритма: <b style={{ color: '#4ade80' }}>{mvp.rating}</b>
+          </div>
+        )}
+        {mvp.topFactors?.length > 0 && (
+          <div style={{ fontSize: 13, opacity: 0.65, marginTop: 4 }}>
+            {mvp.topFactors.join(' · ')}
+          </div>
+        )}
         {mvp.prize > 0 && (
           <div style={{
             marginTop: 14, display: 'inline-flex', alignItems: 'center', gap: 8,

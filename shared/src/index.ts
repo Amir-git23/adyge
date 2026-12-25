@@ -40,6 +40,42 @@ export interface GameModule {
   settingsSchema?: Record<string, any>;
 }
 
+// ==== Ставки наблюдателей: ночной алгоритм процентов ====
+// Чем раньше сделана ставка — тем выше процент выигрыша.
+// Процент задаётся ведущим в лобби (betsPayoutPct) и является МАКСИМУМОМ
+// (ночь/день 1). С каждой ночью процент уменьшается, в концовке — дополнительно.
+
+/** Множитель процента по дню матча: день 1 = максимум, дальше — меньше */
+export const BET_NIGHT_FACTORS: Array<{ day: number; factor: number }> = [
+  { day: 1, factor: 1.0 },
+  { day: 2, factor: 0.8 },
+  { day: 3, factor: 0.6 },
+  { day: 4, factor: 0.45 },
+];
+
+/** Дополнительный срез в концовке: чем меньше живых, тем предсказуемее исход */
+export function betEndgameFactor(aliveCount: number): number {
+  if (aliveCount <= 3) return 0.55;
+  if (aliveCount <= 4) return 0.75;
+  return 1.0;
+}
+
+/**
+ * Эффективный процент выигрыша ставки, сделанной в день `dayNumber`
+ * при `aliveCount` живых игроков. Базовый процент задаёт ведущий лобби.
+ * Минимум — 10%, чтобы процент никогда не обнулялся.
+ */
+export function betPctByNight(basePct: number, dayNumber: number, aliveCount: number): number {
+  const base = Math.max(0, Number(basePct) || 0);
+  const day = Math.max(1, Math.round(Number(dayNumber) || 1));
+  let factor = 1;
+  for (const f of BET_NIGHT_FACTORS) {
+    if (day >= f.day) factor = f.factor;
+  }
+  const pct = base * factor * betEndgameFactor(aliveCount);
+  return Math.max(10, Math.round(pct * 100) / 100);
+}
+
 // ==== Общие типы ====
 
 export type UserStatus = 'active' | 'blocked' | 'archived';

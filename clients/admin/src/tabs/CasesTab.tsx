@@ -82,7 +82,7 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
   const contents = c.items || [];
   const tierTotal = tiers.reduce((s: number, t: any) => s + (t.weight || 0), 0);
   const pity = (c.pityRules && c.pityRules[0]) || null;
-  const rarityById = new Map(rarities.map((r: any) => [r.id, r]));
+  const rarityById = new Map<any, any>(rarities.map((r: any) => [r.id, r] as [any, any]));
   const pityRarityName = pity ? rarityById.get(pity.minRarityId)?.name : null;
 
   // Шанс каждого предмета = доля редкости × доля внутри редкости
@@ -221,7 +221,7 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
     if (!search.trim()) return true;
     return String(i.name).toLowerCase().includes(search.toLowerCase()) || String(i.code || '').includes(search.toLowerCase());
   });
-  const rarityById = useMemo(() => new Map(rarities.map((r: any) => [r.id, r])), [rarities]);
+  const rarityById = useMemo(() => new Map<any, any>(rarities.map((r: any) => [r.id, r] as [any, any])), [rarities]);
 
   const tierTotal = tiers.reduce((s, t) => s + t.weight, 0);
   const tierProb = (rid: number) => {

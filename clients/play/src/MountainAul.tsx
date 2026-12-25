@@ -53,24 +53,12 @@ const PHASE_META: Record<string, PhaseMeta> = {
   },
 };
 
+// Декоративные анимации удалены. Остались только функциональные:
+// ap-shake — тряска при ошибке, ap-blink — мигание таймера на исходе.
 const ANIM_CSS = `
-@keyframes ap-fade-up { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes ap-slide { from { opacity: 0; transform: translateX(26px); } to { opacity: 1; transform: translateX(0); } }
-@keyframes ap-pop { 0% { transform: scale(0.5); opacity: 0; } 70% { transform: scale(1.15); } 100% { transform: scale(1); opacity: 1; } }
 @keyframes ap-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-8px); } 40% { transform: translateX(8px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
-@keyframes ap-glow { 0%, 100% { box-shadow: 0 0 12px rgba(255,255,255,0.08); } 50% { box-shadow: 0 0 30px rgba(255,255,255,0.28); } }
-@keyframes ap-shimmer { 0% { opacity: 0.55; } 50% { opacity: 1; } 100% { opacity: 0.55; } }
-@keyframes ap-float { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-10px) rotate(6deg); } }
 @keyframes ap-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
-@keyframes ap-winner { 0% { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.14); } 100% { transform: scale(1); opacity: 1; } }
-@keyframes ap-bar { from { width: 0% !important; } }
-.ap-in { animation: ap-fade-up 0.45s ease-out both; }
-.ap-in2 { animation: ap-slide 0.45s ease-out both; }
-.ap-pop { animation: ap-pop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
 .ap-shake { animation: ap-shake 0.5s ease-out both; }
-.ap-glow { animation: ap-glow 1.6s ease-in-out infinite; }
-.ap-float { animation: ap-float 4s ease-in-out infinite; }
-.ap-winner { animation: ap-winner 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
 `;
 
 export function MountainAulPhone({
@@ -146,7 +134,7 @@ export function MountainAulPhone({
       <style>{ANIM_CSS}</style>
 
       {/* Шапка фазы */}
-      <div className="ap-in" key={`${phase}-${priv.dayNumber}`} style={{
+      <div key={`${phase}-${priv.dayNumber}`} style={{
         padding: '14px 18px',
         borderRadius: 18,
         background: 'rgba(0,0,0,0.45)',
@@ -156,7 +144,7 @@ export function MountainAulPhone({
         gap: 14,
         boxShadow: `0 0 24px ${meta.color}22`,
       }}>
-        <div className={phase === 'night' ? 'ap-float' : ''} style={{ filter: `drop-shadow(0 0 12px ${meta.color})` }}><Icon name={meta.icon as any} size={46} color={meta.color} /></div>
+        <div style={{ filter: `drop-shadow(0 0 12px ${meta.color})` }}><Icon name={meta.icon as any} size={46} color={meta.color} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 18, fontWeight: 900, letterSpacing: 1, color: meta.color }}>
             {meta.name}
@@ -196,13 +184,12 @@ export function MountainAulPhone({
           width: `${progressPct}%`,
           background: `linear-gradient(90deg, ${meta.color}, ${meta.color}88)`,
           transition: 'width 0.5s linear',
-          animation: 'ap-shimmer 1.6s ease-in-out infinite',
         }} />
       </div>
 
       {/* Фраза ведущего (если есть) */}
       {priv.phrase && (
-        <div key={priv.phrase} className="ap-in2" style={{
+        <div key={priv.phrase} style={{
           padding: '12px 16px', borderRadius: 14,
           background: 'rgba(0,0,0,0.4)', border: `1px solid ${meta.color}44`,
           fontSize: 13, lineHeight: 1.5, textAlign: 'center', opacity: 0.9,
@@ -298,7 +285,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
       {/* Переворачивающаяся карта роли */}
-      <div className="ap-in" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 340 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 14, minHeight: 340 }}>
         {!flipped ? (
           /* Лицо карты — рубашка. Роль физически НЕ отрисована в DOM, пока карта не перевернута:
              на любых устройствах (даже без поддержки 3D-трансформаций) роль не может «просвечивать». */
@@ -310,15 +297,9 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
               display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12,
               background: 'linear-gradient(145deg, #1e1b4b, #0f172a)',
               border: '2px solid #6366f1',
-              animation: 'aul-card-glow 2.4s ease-in-out infinite',
             }}
           >
-            <style>{`
-              @keyframes aul-card-glow { 0%, 100% { box-shadow: 0 0 40px rgba(99,102,241,0.35); } 50% { box-shadow: 0 0 70px rgba(99,102,241,0.6); } }
-              @keyframes aul-tap-hint { 0%, 100% { transform: translateY(0); opacity: 0.8; } 50% { transform: translateY(-8px); opacity: 1; } }
-              @keyframes aul-flip-in { 0% { transform: rotateY(90deg) scale(0.9); opacity: 0; } 60% { transform: rotateY(-8deg) scale(1.02); opacity: 1; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
-            `}</style>
-            <div className="ap-float" style={{ lineHeight: 1 }}><Icon name="cards" size={92} color="#c7d2fe" strokeWidth={1.3} /></div>
+            <div style={{ lineHeight: 1 }}><Icon name="cards" size={92} color="#c7d2fe" strokeWidth={1.3} /></div>
             <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: 1 }}>Твоя роль — тайна</div>
             <div style={{ fontSize: 13, opacity: 0.75, lineHeight: 1.6, maxWidth: 300 }}>
               Нажми на карту, чтобы посмотреть.<br />Никому не показывай экран!
@@ -327,7 +308,6 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
               marginTop: 6, padding: '8px 20px', borderRadius: 12,
               background: 'rgba(99,102,241,0.2)', border: '1px solid #6366f1aa',
               fontSize: 13, fontWeight: 700, color: '#c7d2fe',
-              animation: 'aul-tap-hint 1.6s ease-in-out infinite',
             }}>
               Нажми, чтобы перевернуть
             </div>
@@ -335,7 +315,6 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
         ) : (
           /* Оборот — роль (рендерится только когда карта перевернута) */
           <div
-            className="ap-pop"
             style={{
               flex: 1, minHeight: 340,
               borderRadius: 24, textAlign: 'center',
@@ -346,12 +325,8 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
                 : 'linear-gradient(145deg, #1e3a8a, #0f172a)',
               border: `2px solid ${isMafia ? '#ef4444' : '#60a5fa'}`,
               boxShadow: `0 0 40px ${isMafia ? 'rgba(239,68,68,0.35)' : 'rgba(96,165,250,0.35)'}`,
-              animation: 'aul-flip-in 0.55s cubic-bezier(0.3, 0.9, 0.4, 1) both',
             }}
           >
-            <style>{`
-              @keyframes aul-flip-in { 0% { transform: rotateY(90deg) scale(0.9); opacity: 0; } 60% { transform: rotateY(-8deg) scale(1.02); opacity: 1; } 100% { transform: rotateY(0) scale(1); opacity: 1; } }
-            `}</style>
             <div style={{ lineHeight: 1 }}><RoleIcon role={priv.myRole} size={84} color={isMafia ? '#fca5a5' : '#93c5fd'} /></div>
             <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: 1 }}>
               {priv.myRoleName}
@@ -396,7 +371,6 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
       {/* Кнопка ознакомления */}
       {flipped && !acked && (
         <button
-          className="ap-in"
           onClick={() => onAction('acknowledge')}
           style={{
             width: '100%', padding: 18, fontSize: 17, fontWeight: 800,
@@ -411,7 +385,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
       )}
 
       {acked && (
-        <div className="ap-in" style={{
+        <div style={{
           padding: 16, borderRadius: 16, textAlign: 'center',
           background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.45)',
         }}>
@@ -435,7 +409,7 @@ function RevealView({ priv, onAction }: { priv: any; onAction: (a: string, d?: a
       )}
 
       {isMafia && teammates.length > 0 && flipped && (
-        <div className="ap-in2" style={{
+        <div style={{
           padding: 14, borderRadius: 14,
           background: 'rgba(239,68,68,0.08)',
           border: '1px solid rgba(239,68,68,0.35)',
@@ -491,12 +465,12 @@ function NightView({
   if (!hasActionRole) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-        <div className="ap-in" style={{
+        <div style={{
           padding: 36, borderRadius: 20, textAlign: 'center',
           background: 'rgba(0,0,0,0.45)',
           border: '1px solid rgba(255,255,255,0.1)',
         }}>
-          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="moon" size={68} color="#94a3b8" /></div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="moon" size={68} color="#94a3b8" /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Ты спишь</div>
           <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
             Ты — {priv.myRoleName}. Ночью ты не действуешь.<br />
@@ -511,12 +485,12 @@ function NightView({
   if (priv.stageRole !== priv.myRole) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-        <div className="ap-in" style={{
+        <div style={{
           padding: 36, borderRadius: 20, textAlign: 'center',
           background: 'rgba(0,0,0,0.45)',
           border: '1px solid rgba(129,140,248,0.35)',
         }}>
-          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="moon" size={68} color="#a5b4fc" /></div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="moon" size={68} color="#a5b4fc" /></div>
           <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#a5b4fc' }}>
             Сейчас ходит: {priv.stageRoleName || '…'}
           </div>
@@ -573,7 +547,7 @@ function NightView({
   if (submitted && targetPlayer && !(priv.myRole === 'mafia' && priv.canChangeNightAction && (priv.mafiaPicks?.length ?? 0) > 1)) {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-        <div className="ap-pop" style={{
+        <div style={{
           padding: 28, borderRadius: 20, textAlign: 'center',
           background: `linear-gradient(145deg, ${cfg.color}22, rgba(0,0,0,0.5))`,
           border: `2px solid ${cfg.color}88`,
@@ -601,7 +575,7 @@ function NightView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
-      <div className={`ap-in ${priv.myTurn ? 'ap-glow' : ''}`} style={{
+      <div style={{
         padding: 16, borderRadius: 14, textAlign: 'center',
         background: `linear-gradient(145deg, ${cfg.color}22, rgba(0,0,0,0.5))`,
         border: `1px solid ${cfg.color}88`,
@@ -638,7 +612,6 @@ function NightView({
             return (
               <button
                 key={p.userId}
-                className={isSel ? 'ap-pop' : 'ap-in'}
                 onClick={() => setSelectedTarget(p.userId)}
                 style={{
                   padding: '14px 18px',
@@ -740,7 +713,7 @@ function MafiaPicks({ priv, myUserId }: any) {
     priv.alivePlayers.find((p: any) => p.userId === uid)?.nickname || `#${uid}`;
 
   return (
-    <div className="ap-in" style={{
+    <div style={{
       padding: 12, borderRadius: 14,
       background: unanimous ? 'rgba(22,101,52,0.25)' : 'rgba(0,0,0,0.4)',
       border: unanimous ? '1px solid rgba(74,222,128,0.6)' : '1px solid rgba(239,68,68,0.35)',
@@ -776,7 +749,7 @@ function MafiaPicks({ priv, myUserId }: any) {
 
 function CheckResults({ priv }: { priv: any }) {
   return (
-    <div className="ap-in2" style={{ padding: 14, background: 'rgba(0,0,0,0.4)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)' }}>
+    <div style={{ padding: 14, background: 'rgba(0,0,0,0.4)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.1)' }}>
       <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 6, letterSpacing: 1, textTransform: 'uppercase' }}>
         Твои проверки
       </div>
@@ -801,18 +774,18 @@ function CheckResults({ priv }: { priv: any }) {
 function MorningView({ priv }: { priv: any }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-      <div className="ap-in" style={{
+      <div style={{
         padding: 36, borderRadius: 20, textAlign: 'center',
         background: 'rgba(0,0,0,0.45)',
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
-        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="sun" size={68} color="#fbbf24" /></div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="sun" size={68} color="#fbbf24" /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Наступило утро</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
           Посмотри на ТВ — там объявят, кто не пережил ночь.
         </div>
       </div>
-      <div className="ap-in2" style={{
+      <div style={{
         padding: 14, borderRadius: 14,
         background: 'rgba(0,0,0,0.4)',
         border: '1px solid rgba(255,255,255,0.1)',
@@ -849,13 +822,13 @@ function SpeechesView({ priv, myUserId, onAction, onBet, onPredict, balance }: {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
       {isMyTurn ? (
-        <div className="ap-glow ap-in" style={{
+        <div style={{
           padding: 28, borderRadius: 20, textAlign: 'center',
           background: 'linear-gradient(145deg, #4a1d96cc, rgba(0,0,0,0.5))',
           border: '2px solid #c084fc',
           boxShadow: '0 0 32px rgba(192,132,252,0.35)',
         }}>
-          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scroll" size={58} color="#c084fc" /></div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scroll" size={58} color="#c084fc" /></div>
           <div style={{ fontSize: 24, fontWeight: 900, marginTop: 10, color: '#c084fc' }}>
             Сейчас говоришь ТЫ
           </div>
@@ -865,12 +838,12 @@ function SpeechesView({ priv, myUserId, onAction, onBet, onPredict, balance }: {
           </div>
         </div>
       ) : (
-        <div className="ap-in" style={{
+        <div style={{
           padding: 28, borderRadius: 20, textAlign: 'center',
           background: 'rgba(0,0,0,0.45)',
           border: '1px solid rgba(192,132,252,0.4)',
         }}>
-          <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scroll" size={52} color="#c084fc" /></div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scroll" size={52} color="#c084fc" /></div>
           <div style={{ fontSize: 15, opacity: 0.7, marginTop: 8 }}>Сейчас говорит</div>
           <div style={{ fontSize: 28, fontWeight: 900, color: '#c084fc', marginTop: 4 }}>
             {sp.speakerName || '…'}
@@ -882,7 +855,7 @@ function SpeechesView({ priv, myUserId, onAction, onBet, onPredict, balance }: {
       )}
 
       {/* Очередь выступающих */}
-      <div className="ap-in2" style={{
+      <div style={{
         padding: 14, borderRadius: 14,
         background: 'rgba(0,0,0,0.4)',
         border: '1px solid rgba(255,255,255,0.1)',
@@ -892,8 +865,7 @@ function SpeechesView({ priv, myUserId, onAction, onBet, onPredict, balance }: {
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
           {(sp.upcoming || []).slice(0, 10).map((p: any, i: number) => (
-            <span key={p.userId} className="ap-in" style={{
-              animationDelay: `${Math.min(i * 0.04, 0.8)}s`,
+            <span key={p.userId} style={{
               padding: '4px 10px', borderRadius: 8,
               background: p.userId === myUserId ? 'rgba(192,132,252,0.25)' : 'rgba(148,163,184,0.12)',
               border: p.userId === myUserId ? '1px solid rgba(192,132,252,0.5)' : '1px solid rgba(148,163,184,0.3)',
@@ -911,7 +883,6 @@ function SpeechesView({ priv, myUserId, onAction, onBet, onPredict, balance }: {
       {isMyTurn && (
         <div style={{ position: 'sticky', bottom: 14, marginTop: 'auto', paddingTop: 8 }}>
           <button
-            className="ap-in"
             onClick={() => onAction('speech_done')}
             style={{
               width: '100%', padding: 18, fontSize: 17, fontWeight: 800,
@@ -941,12 +912,12 @@ function SpeechesView({ priv, myUserId, onAction, onBet, onPredict, balance }: {
 function DayView({ priv, myUserId, onPredict }: { priv: any; myUserId?: number; onPredict?: any }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-      <div className="ap-in" style={{
+      <div style={{
         padding: 36, borderRadius: 20, textAlign: 'center',
         background: 'rgba(0,0,0,0.45)',
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
-        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="chat" size={66} color="#67e8f9" /></div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="chat" size={66} color="#67e8f9" /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Общее обсуждение</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
           Выступления закончены. Спрашивай, спорь, сомневайся — и слушай ответы.
@@ -955,7 +926,7 @@ function DayView({ priv, myUserId, onPredict }: { priv: any; myUserId?: number; 
 
       <PredictionPanel priv={priv} myUserId={myUserId} onPredict={onPredict} />
 
-      <div className="ap-in2" style={{
+      <div style={{
         padding: 14, borderRadius: 14,
         background: 'rgba(0,0,0,0.4)',
         border: '1px solid rgba(255,255,255,0.1)',
@@ -998,7 +969,7 @@ function VotingView({
       : null;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-        <div className="ap-pop" style={{
+        <div style={{
           padding: 28, borderRadius: 20, textAlign: 'center',
           background: 'linear-gradient(145deg, #be185d22, rgba(0,0,0,0.5))',
           border: '2px solid #ec489988',
@@ -1039,7 +1010,7 @@ function VotingView({
     const target = priv.alivePlayers.find((p: any) => p.userId === showConfirmVote);
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-        <div className="ap-in" style={{
+        <div style={{
           padding: 28, borderRadius: 20, textAlign: 'center',
           background: 'rgba(0,0,0,0.5)',
           border: '2px solid #ec4899',
@@ -1055,7 +1026,6 @@ function VotingView({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 'auto' }}>
           <button
-            className="ap-in2"
             onClick={() => { onAction('vote', { targetId: showConfirmVote }); setShowConfirmVote(null); }}
             style={{
               width: '100%', padding: 18, fontSize: 17, fontWeight: 800,
@@ -1086,7 +1056,7 @@ function VotingView({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
-      <div className="ap-in" style={{
+      <div style={{
         padding: 16, borderRadius: 14, textAlign: 'center',
         background: 'linear-gradient(145deg, #831843, rgba(0,0,0,0.5))',
         border: '1px solid #be185d88',
@@ -1119,7 +1089,6 @@ function VotingView({
             return (
               <button
                 key={p.userId}
-                className={isSel ? 'ap-pop' : 'ap-in'}
                 onClick={() => setVoteTarget(p.userId)}
                 style={{
                   padding: '14px 18px',
@@ -1138,7 +1107,7 @@ function VotingView({
                 <span>{p.nickname}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {votes > 0 && (
-                    <span key={votes} className="ap-pop" style={{
+                    <span key={votes} style={{
                       padding: '3px 10px', borderRadius: 10,
                       background: leader ? '#ec4899' : 'rgba(236,72,153,0.25)',
                       border: '1px solid #ec4899',
@@ -1194,12 +1163,12 @@ function VotingView({
 function VoteResultView({ priv }: { priv: any }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-      <div className="ap-in" style={{
+      <div style={{
         padding: 36, borderRadius: 20, textAlign: 'center',
         background: 'rgba(0,0,0,0.45)',
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
-        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scales" size={64} color="#f87171" /></div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name="scales" size={64} color="#f87171" /></div>
         <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10 }}>Итог голосования</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8, lineHeight: 1.5 }}>
           Аул сделал свой выбор. Смотри на ТВ — там объявят результат.
@@ -1274,7 +1243,7 @@ function PredictionPanel({ priv, myUserId, onPredict }: { priv: any; myUserId?: 
   if (!onPredict) return null;
 
   return (
-    <div className="ap-in2" style={{
+    <div style={{
       borderRadius: 14, background: 'rgba(59,7,100,0.18)', border: '1px solid rgba(192,132,252,0.45)', overflow: 'hidden',
     }}>
       <button onClick={() => setOpen(!open)} style={{
@@ -1487,13 +1456,16 @@ function ObserverBetWindow({ priv, onBet, balance }: { priv: any; onBet?: any; b
   const stakeNum = parseInt(stake, 10) || 0;
   const canBet = betsCfg?.enabled && !myBet && stakeNum >= minStake && stakeNum <= maxStake && stakeNum <= bal;
 
-  // Процент выигрыша (betsPayoutPct из лобби приоритетнее)
-  const payoutPct = betsCfg?.payoutPct !== undefined && betsCfg?.payoutPct !== null
-    ? Number(betsCfg.payoutPct)
-    : null;
-  const multiplier = payoutPct !== null
-    ? Math.round((1 + payoutPct / 100) * 100) / 100
-    : (Number(betsCfg?.multiplier) || 2);
+  // Ночной алгоритм: процент максимальный в начале матча и уменьшается с каждой ночью.
+  // Сервер фиксирует процент в момент ставки (bet.payoutPct) — уже сделанную
+  // ставку изменение процентов в лобби не меняет.
+  const currentPct = betsCfg?.currentPct !== undefined && betsCfg?.currentPct !== null
+    ? Number(betsCfg.currentPct)
+    : betsCfg?.payoutPct !== undefined && betsCfg?.payoutPct !== null
+      ? Number(betsCfg.payoutPct)
+      : Math.round(((Number(betsCfg?.multiplier) || 2) - 1) * 100);
+  const dayNumber = Number(betsCfg?.dayNumber) || 1;
+  const multiplier = Math.round((1 + currentPct / 100) * 100) / 100;
   const potentialReturn = stakeNum > 0 ? Math.round(stakeNum * multiplier) : null;
   const potentialProfit = potentialReturn !== null ? potentialReturn - stakeNum : null;
 
@@ -1512,7 +1484,7 @@ function ObserverBetWindow({ priv, onBet, balance }: { priv: any; onBet?: any; b
   ])).filter(v => v >= minStake && v <= maxStake && v > 0);
 
   return (
-    <div className="ap-in" style={{
+    <div style={{
       padding: 16, borderRadius: 16, flex: 1,
       background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.4)',
     }}>
@@ -1531,7 +1503,7 @@ function ObserverBetWindow({ priv, onBet, balance }: { priv: any; onBet?: any; b
               {myBet.prediction === 'mafia' ? 'чужаков' : 'аул'}
             </b>
             <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>
-              Если угадаешь — получишь <b>{Math.round(myBet.stake * multiplier)} жьгъэ</b>.
+              Если угадаешь — получишь <b>{Math.round(myBet.stake * (1 + (Number(myBet.payoutPct) || 0) / 100))} жьгъэ</b> (процент зафиксирован в момент ставки).
               Итоги объявят на ТВ в конце партии.
             </div>
           </div>
@@ -1596,14 +1568,24 @@ function ObserverBetWindow({ priv, onBet, balance }: { priv: any; onBet?: any; b
             ))}
           </div>
 
-          {/* 3. Сколько вернёшь — живой пересчёт */}
+          {/* 3. Процент сейчас: в начале матча больше, с каждой ночью меньше */}
+          <div style={{
+            padding: '10px 14px', borderRadius: 12, fontSize: 13, fontWeight: 700,
+            background: 'rgba(250,204,21,0.08)', border: '1px solid rgba(250,204,21,0.35)',
+            color: '#fde68a', marginBottom: 8,
+          }}>
+            Ставь раньше — платят больше! Сейчас (день {dayNumber}): <b>+{currentPct}%</b> к ставке.
+            С каждой ночью процент падает, в концовке — ещё меньше.
+          </div>
+
+          {/* 4. Сколько вернёшь — живой пересчёт */}
           <div style={{
             padding: '10px 14px', borderRadius: 12, fontSize: 13, fontWeight: 700,
             background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(34,211,238,0.25)',
             color: '#a5f3fc', marginBottom: 12,
           }}>
             {stakeNum >= minStake && stakeNum <= maxStake && stakeNum <= bal
-              ? `Ставишь ${stakeNum} → вернёшь ${potentialReturn} (+${potentialProfit} чистыми)`
+              ? `Ставишь ${stakeNum} → вернёшь ${potentialReturn} (+${potentialProfit} чистыми при победе)`
               : `Минимум ${minStake}, максимум ${maxStake}. Выигрыш: ×${multiplier} к ставке.`}
           </div>
 
@@ -1680,20 +1662,20 @@ function FinishedView({ priv }: { priv: any }) {
     }}>
       <style>{ANIM_CSS}</style>
 
-      <div className="ap-winner" style={{
+      <div style={{
         padding: 28, borderRadius: 20, textAlign: 'center',
         background: 'rgba(0,0,0,0.45)',
         border: `2px solid ${iWon ? '#4ade80' : '#f87171'}`,
         boxShadow: `0 0 40px ${iWon ? 'rgba(74,222,128,0.35)' : 'rgba(248,113,113,0.35)'}`,
       }}>
-        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name={iWon ? 'trophy' : 'person'} size={60} color={iWon ? '#4ade80' : '#f87171'} /></div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}><Icon name={iWon ? 'trophy' : 'person'} size={60} color={iWon ? '#4ade80' : '#f87171'} /></div>
         <div style={{ fontSize: 26, fontWeight: 900, marginTop: 8, color: iWon ? '#4ade80' : '#f87171' }}>
           {iWon ? 'Победа!' : 'Поражение'}
         </div>
         <div style={{ fontSize: 14, opacity: 0.75, marginTop: 8 }}>{winnerName}</div>
       </div>
 
-      <div className="ap-in" style={{
+      <div style={{
         padding: 16, background: 'rgba(0,0,0,0.45)', borderRadius: 14,
         border: '1px solid rgba(255,255,255,0.1)',
       }}>
@@ -1717,7 +1699,7 @@ function FinishedView({ priv }: { priv: any }) {
       </div>
 
       {priv.allRoles && (
-        <div className="ap-in2" style={{
+        <div style={{
           padding: 16, background: 'rgba(0,0,0,0.45)', borderRadius: 14,
           border: '1px solid rgba(255,255,255,0.1)',
         }}>
@@ -1747,7 +1729,7 @@ function FinishedView({ priv }: { priv: any }) {
 
 function StatChip({ color, label }: { color: string; label: string }) {
   return (
-    <span className="ap-pop" style={{
+    <span style={{
       padding: '4px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700,
       background: `${color}22`, border: `1px solid ${color}66`, color,
     }}>{label}</span>
@@ -1776,7 +1758,6 @@ function RoleGuideModal({ priv, guide, teamColor, onClose, firstEntry }: {
       position: 'fixed', inset: 0, zIndex: 11000,
       background: 'rgba(3,5,12,0.85)', backdropFilter: 'blur(6px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18,
-      animation: 'ap-fade-up 0.3s ease-out both',
     }} onClick={firstEntry ? undefined : onClose}>
       <div style={{
         width: '100%', maxWidth: 420, maxHeight: '86vh', overflowY: 'auto',
@@ -1786,7 +1767,6 @@ function RoleGuideModal({ priv, guide, teamColor, onClose, firstEntry }: {
           : 'linear-gradient(160deg, #0a1a3a, #0f0a1f)',
         border: `2px solid ${teamColor}`,
         boxShadow: `0 0 60px ${teamColor}55`,
-        animation: 'ap-pop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1) both',
       }} onClick={(e: any) => e.stopPropagation()}>
         {/* Иконка и название роли */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12 }}>

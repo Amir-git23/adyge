@@ -11,7 +11,6 @@ import { performModAction, type ModAction } from '../rooms/moderation.ts';
 import { getBalance } from '../economy/wallet.ts';
 import { placeBet } from '../bets/index.ts';
 import { placePrediction, predictionAnnouncement, getUserPredictions } from '../predictions/index.ts';
-import { castMvpVote, mvpSessions, mvpView, type MvpSession } from '../awards/index.ts';
 import { AppError } from '../utils/errors.ts';
 import { isAllowedOrigin } from '../net.ts';
 
@@ -146,6 +145,8 @@ export function setupWS(httpServer: HttpServer) {
           nickname: nick,
           prediction: bet.prediction,
           stake: bet.stake,
+          payoutPct: bet.payoutPct,
+          dayNumber: bet.dayNumber,
         });
         ack?.({ ok: true, bet });
       } catch (e) {
@@ -190,22 +191,7 @@ export function setupWS(httpServer: HttpServer) {
       ack?.({ ok: true, predictions: getUserPredictions(match.matchId, userId) });
     });
 
-    // ==================== ГОЛОСОВАНИЕ ЗА MVP ====================
-    socket.on('awards:vote', (payload: { targetUserId: number }, ack?: (r: any) => void) => {
-      if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });
-      // Комната не важна — сессия MVP ищется по участникам (матч уже завершён)
-      let session: MvpSession | null = null;
-      for (const s of mvpSessions.values()) {
-        if (s.candidates.some(c => c.userId === userId)) { session = s; break; }
-      }
-      if (!session) return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Голосование за MVP не активно' } });
-
-      const res = castMvpVote(session.roomId, userId, Number(payload?.targetUserId));
-      if (!res.ok) return ack?.({ ok: false, error: { code: 'VALIDATION', message: res.error } });
-
-      emitToRoom(session.roomId, 'match:awards:update', mvpView(session));
-      ack?.({ ok: true });
-    });
+    // ==================== MVP: голосование отменено — MVP считает алгоритм ====================
 
     socket.on('emote:send', (payload: { emoteId: string }, ack?: (r: any) => void) => {
       if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });

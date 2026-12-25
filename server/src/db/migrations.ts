@@ -663,6 +663,8 @@ CREATE TABLE IF NOT EXISTS match_bets (
   payout INTEGER NOT NULL DEFAULT 0,
   settled INTEGER NOT NULL DEFAULT 0,
   won INTEGER,                   -- 1/0/null (матч не завершён)
+  day_number INTEGER NOT NULL DEFAULT 1,  -- день матча, в который сделана ставка
+  payout_pct REAL,               -- зафиксированный % выигрыша (ночной алгоритм)
   created_at INTEGER NOT NULL,
   settled_at INTEGER
 );
@@ -765,5 +767,13 @@ export function ensureAlterMigrations(db: any): void {
   // Матчи: количество игроков (для аналитики)
   if (!hasCol('matches', 'player_count')) {
     db.exec(`ALTER TABLE matches ADD COLUMN player_count INTEGER`);
+  }
+
+  // Ставки: ночной алгоритм — фиксируем день ставки и процент в момент размещения
+  if (!hasCol('match_bets', 'day_number')) {
+    db.exec(`ALTER TABLE match_bets ADD COLUMN day_number INTEGER NOT NULL DEFAULT 1`);
+  }
+  if (!hasCol('match_bets', 'payout_pct')) {
+    db.exec(`ALTER TABLE match_bets ADD COLUMN payout_pct REAL`);
   }
 }

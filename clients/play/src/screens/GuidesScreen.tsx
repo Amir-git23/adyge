@@ -160,8 +160,7 @@ function GuideCard({ guide, open, onToggle, highlight }: {
       </button>
 
       {open && (
-        <div style={{ padding: '0 14px 14px', display: 'flex', flexDirection: 'column', gap: 12, animation: 'guide-in 0.3s ease-out both' }}>
-          <style>{`@keyframes guide-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }`}</style>
+        <div style={{ padding: '0 14px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
 
           {guide.imageUrl && (
             <img src={guide.imageUrl} alt="" style={{ width: '100%', borderRadius: 10, maxHeight: 180, objectFit: 'cover' }} />

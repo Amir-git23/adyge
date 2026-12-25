@@ -8,7 +8,7 @@ import { evaluateMatchAchievements, type MatchAchievementUnlock } from '../achie
 import { getBalance } from '../economy/wallet.ts';
 import { handleRoomFinished } from '../tournaments/hooks.ts';
 import { recordMatchStarted, recordMatchFinished, recordChronicleEvent } from '../chronicle/index.ts';
-import { computeAutoAwards, startMvpVoting, type AutoAward } from '../awards/index.ts';
+import { computeAutoAwards, decideMvp, type AutoAward } from '../awards/index.ts';
 import { settleBets } from '../bets/index.ts';
 import { settlePredictions } from '../predictions/index.ts';
 
@@ -64,6 +64,7 @@ export interface RoomPublicState {
 }
 
 export interface MatchEndInfo {
+  matchId: number | null;
   results: any[];
   rewards: RewardResult[];
   achievements: Array<{ userId: number; achievements: UnlockedAchievement[] }>;
@@ -73,8 +74,8 @@ export interface MatchEndInfo {
   awards: AutoAward[];
   /** Итоги ставок наблюдателей */
   bets: Array<{ userId: number; nickname: string; prediction: string; stake: number; prize: number; won: boolean | null }>;
-  /** Голосование за MVP (если запущено) */
-  mvpVoting: any | null;
+  /** MVP: авторасчёт по многофакторному алгоритму (без голосования) */
+  mvp: any | null;
   /** Итоги прогнозов ролей («Амир — мафия») */
   predictions: Array<{ userId: number; nickname: string; targetNickname: string; roleName: string; correct: boolean; payout: number }>;
   /** Полная разбивка заработка за матч: за что именно выданы жьгъэ */
@@ -489,8 +490,8 @@ export function finishMatch(
       }));
   } catch (e) { console.error('[predictions]', e); }
 
-  // Голосование за MVP (только если участников достаточно)
-  let mvpVoting: any = null;
+  // MVP: автоматический расчёт по многофакторному алгоритму (без голосования)
+  let mvp: any = null;
   try {
     const participants = db.prepare(`
       SELECT mp.user_id, u.nickname FROM match_players mp
@@ -499,11 +500,7 @@ export function finishMatch(
     `).all(match.matchId) as Array<{ user_id: number; nickname: string }>;
     const mvpCandidates = participants.map(p => ({ userId: p.user_id, nickname: p.nickname }));
     if (mvpCandidates.length >= 4) {
-      const session = startMvpVoting(roomId, match.matchId, match.moduleId, mvpCandidates, (event, data) => emitToRoom(roomId, event, data), { results, ctx: matchCtx });
-      mvpVoting = session ? {
-        endsAt: session.endsAt,
-        candidates: session.candidates,
-      } : null;
+      mvp = decideMvp(roomId, match.matchId, match.moduleId, mvpCandidates, (event, data) => emitToRoom(roomId, event, data), { results, ctx: matchCtx });
     }
   } catch (e) { console.error('[mvp]', e); }
 
@@ -552,7 +549,7 @@ export function finishMatch(
       .sort((a, b) => b.total - a.total);
   } catch (e) { console.error('[rewards-breakdown]', e); }
 
-  return { results, rewards, achievements, matchAchievements, awards, bets: betResults, mvpVoting, predictions: predictionResults, rewardsBreakdown };
+  return { matchId: match.matchId, results, rewards, achievements, matchAchievements, awards, bets: betResults, mvp, predictions: predictionResults, rewardsBreakdown };
 }
 
 export function broadcastGameState(roomId: number, io: any): void {
@@ -594,13 +591,12 @@ export function broadcastMatchUpdate(
   if (ended) {
     io.to(`room:${roomId}`).emit('game:finished', { results: ended.results });
 
-    // Награды партии + голосование за MVP
-    if ((ended.awards && ended.awards.length) || ended.mvpVoting) {
+    // Награды партии (MVP считается отдельно — событие match:mvp-result)
+    if (ended.awards && ended.awards.length) {
       io.to(`room:${roomId}`).emit('match:awards', {
         roomId,
-        matchId: ended.mvpVoting?.matchId ?? null,
+        matchId: ended.matchId ?? null,
         awards: ended.awards || [],
-        mvpVoting: ended.mvpVoting,
       });
     }
 
@@ -618,7 +614,7 @@ export function broadcastMatchUpdate(
     if (ended.rewardsBreakdown && ended.rewardsBreakdown.length) {
       io.to(`room:${roomId}`).emit('match:rewards', {
         roomId,
-        matchId: ended.mvpVoting?.matchId ?? null,
+        matchId: ended.matchId ?? null,
         breakdown: ended.rewardsBreakdown,
       });
     }

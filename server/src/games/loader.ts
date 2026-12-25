@@ -14,7 +14,8 @@ export async function loadGameModules() {
   const entries = fs.readdirSync(config.gamesDir, { withFileTypes: true });
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    if (entry.name.startsWith('.')) continue;
+    // '_'-префикс — служебные папки (шаблоны вроде _template), не игровые модули
+    if (entry.name.startsWith('.') || entry.name.startsWith('_')) continue;
 
     const indexPath = path.join(config.gamesDir, entry.name, 'index.ts');
     const indexPathJs = path.join(config.gamesDir, entry.name, 'index.js');

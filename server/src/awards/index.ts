@@ -13,8 +13,7 @@ export interface AwardConfig {
   mostSuspicious: number;  // жьгъе за «Самый подозрительный»
   bestMafia: number;       // жьгъе за «Чужак матча» (лучшая роль мафии)
   bestTown: number;        // жьгъе за «Горец матча» (лучшая мирная роль)
-  mvp: number;             // жьгъе за MVP по голосам игроков
-  mvpVoteSeconds: number;  // сколько секунд длится голосование за MVP
+  mvp: number;             // жьгъе за MVP (рассчитывается алгоритмом автоматически)
   enabled: boolean;
 }
 
@@ -25,7 +24,6 @@ export const DEFAULT_AWARD_CONFIG: AwardConfig = {
   bestMafia: 20,
   bestTown: 20,
   mvp: 40,
-  mvpVoteSeconds: 60,
   enabled: true,
 };
 
@@ -38,7 +36,6 @@ export function getAwardConfig(): AwardConfig {
     bestMafia: clampInt(raw.bestMafia, DEFAULT_AWARD_CONFIG.bestMafia, 0, 10000),
     bestTown: clampInt(raw.bestTown, DEFAULT_AWARD_CONFIG.bestTown, 0, 10000),
     mvp: clampInt(raw.mvp, DEFAULT_AWARD_CONFIG.mvp, 0, 10000),
-    mvpVoteSeconds: clampInt(raw.mvpVoteSeconds, DEFAULT_AWARD_CONFIG.mvpVoteSeconds, 15, 300),
     enabled: raw.enabled !== false,
   };
 }
@@ -254,7 +251,8 @@ export function computeAutoAwards(
 //   6. Умение уходить от подозрения (чужак): против тебя голосовали, но выстоял — плюс
 //   7. Коэффициент сложности роли (играть следопытом/лекарем сложнее — вес выше)
 //
-// Итоговый MVP = 60% объективного рейтинга + 40% народного голосования.
+// Итоговый MVP = 100% объективного рейтинга: рассчитывается алгоритмом
+// автоматически сразу после матча, без голосования игроков.
 
 export interface MvpFactor { label: string; points: number; }
 
@@ -375,133 +373,58 @@ export function computeMvpRatings(
 
   return out.sort((a, b) => b.rating - a.rating);
 }
+// ==================== MVP: АВТОРАСЧЁТ ПО МНОГОФАКТОРНОМУ АЛГОРИТМУ ====================
+// Никакого голосования: MVP определяется алгоритмом сразу по завершении матча.
+// Игрокам не нужно голосовать — рейтинг считает сервер по статистике каждого игрока.
 
-// ==================== ГОЛОСОВАНИЕ ЗА MVP ====================
-
-export interface MvpSession {
-  roomId: number;
-  matchId: number;
-  moduleId: string;
-  endsAt: number;
-  candidates: Array<{ userId: number; nickname: string }>;
-  votes: Map<number, number>;       // voterId -> targetUserId
-  timer: NodeJS.Timeout | null;
-  ratings: MvpRating[];             // объективный рейтинг по многофакторному алгоритму
+export interface MvpResult {
+  userId: number;
+  nickname: string;
+  prize: number;
+  rating: number | null;
+  topFactors: string[];
 }
 
-export const mvpSessions = new Map<number, MvpSession>(); // roomId -> session
-
-export function startMvpVoting(
+/**
+ * Автоматический выбор MVP по итоговому рейтингу алгоритма.
+ * Вызывается один раз при завершении матча; результат сразу уходит всем в комнату.
+ */
+export function decideMvp(
   roomId: number,
   matchId: number,
   moduleId: string,
   participants: Array<{ userId: number; nickname: string }>,
   broadcast: (event: string, data: any) => void,
   performance?: { results: ResultsRow[]; ctx: any } | null,
-): MvpSession | null {
+): MvpResult | null {
   const cfg = getAwardConfig();
   if (!cfg.enabled || participants.length < 4) return null; // MVP — только в больших компаниях
 
-  // Объективный рейтинг каждого игрока (многофакторный алгоритм)
+  // Многофакторный рейтинг каждого игрока
   let ratings: MvpRating[] = [];
   try {
     ratings = computeMvpRatings(moduleId, performance?.results || [], performance?.ctx || null);
   } catch (e) { console.error('[mvp-rating]', e); }
 
-  const session: MvpSession = {
-    roomId, matchId, moduleId,
-    endsAt: now() + cfg.mvpVoteSeconds * 1000,
-    candidates: participants,
-    votes: new Map(),
-    timer: null,
-    ratings,
-  };
-  mvpSessions.set(roomId, session);
-
-  broadcast('match:awards:update', mvpView(session));
-
-  session.timer = setTimeout(() => finishMvpVoting(roomId, broadcast), cfg.mvpVoteSeconds * 1000);
-  return session;
-}
-
-export function castMvpVote(roomId: number, voterId: number, targetUserId: number): { ok: boolean; error?: string } {
-  const s = mvpSessions.get(roomId);
-  if (!s) return { ok: false, error: 'Голосование за MVP не активно' };
-  if (now() > s.endsAt) return { ok: false, error: 'Время голосования истекло' };
-  if (!s.candidates.some(c => c.userId === targetUserId)) return { ok: false, error: 'Такого кандидата нет' };
-  if (voterId === targetUserId) return { ok: false, error: 'За себя голосовать нельзя' };
-  // голосовать могут только участники матча
-  if (!s.candidates.some(c => c.userId === voterId)) return { ok: false, error: 'Ты не участвовал в этом матче' };
-  s.votes.set(voterId, targetUserId);
-  return { ok: true };
-}
-
-export function mvpView(s: MvpSession) {
-  const counts: Record<number, number> = {};
-  for (const target of s.votes.values()) counts[target] = (counts[target] || 0) + 1;
-  const ratingByUser = new Map(s.ratings.map(r => [r.userId, r.rating]));
-  return {
-    roomId: s.roomId,
-    matchId: s.matchId,
-    endsAt: s.endsAt,
-    candidates: s.candidates
-      .map(c => ({ ...c, rating: ratingByUser.get(c.userId) ?? null }))
-      .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1)),
-    counts,
-    votedCount: s.votes.size,
-    totalVoters: s.candidates.length,
-  };
-}
-
-/**
- * Итог MVP: 60% объективного рейтинга (многофакторный алгоритм) + 40% голосов игроков.
- * Если никто не голосовал, но алгоритм доступен — MVP присуждается по алгоритму.
- */
-export function finishMvpVoting(roomId: number, broadcast: (event: string, data: any) => void): void {
-  const s = mvpSessions.get(roomId);
-  if (!s) return;
-  mvpSessions.delete(roomId);
-  if (s.timer) clearTimeout(s.timer);
-
-  const counts: Record<number, number> = {};
-  for (const target of s.votes.values()) counts[target] = (counts[target] || 0) + 1;
-  const maxVotes = Math.max(0, ...s.candidates.map(c => counts[c.userId] || 0));
-  const maxRating = Math.max(0, ...s.ratings.map(r => r.rating), 1);
-  const ratingByUser = new Map(s.ratings.map(r => [r.userId, r.rating]));
-
-  let winnerId: number | null = null;
-  let bestScore = -1;
-  let bestVotes = 0;
-  for (const c of s.candidates) {
-    const v = counts[c.userId] || 0;
-    const r = ratingByUser.get(c.userId) ?? 0;
-    const voteShare = maxVotes > 0 ? v / maxVotes : 0;
-    const ratingShare = s.ratings.length > 0 ? r / maxRating : 0;
-    const score = s.ratings.length > 0
-      ? Math.round(ratingShare * 60 + voteShare * 40)
-      : v * 100; // нет алгоритма (другая игра) — считаем только по голосам
-    if (score > bestScore || (score === bestScore && v > bestVotes)) {
-      bestScore = score; bestVotes = v; winnerId = c.userId;
-    }
+  if (!ratings.length) {
+    broadcast('match:mvp-result', { roomId, matchId, mvp: null, message: 'Нет данных для расчёта — MVP не присуждён' });
+    return null;
   }
 
-  if (winnerId === null || (maxVotes === 0 && s.ratings.length === 0)) {
-    broadcast('match:mvp-result', { roomId: s.roomId, matchId: s.matchId, mvp: null, message: 'Никто не набрал голосов — MVP не присуждён' });
-    return;
-  }
-
-  const cfg = getAwardConfig();
-  const nickname = s.candidates.find(c => c.userId === winnerId)?.nickname || `#${winnerId}`;
-  const rating = ratingByUser.get(winnerId) ?? null;
-  const topFactors = (s.ratings.find(r => r.userId === winnerId)?.factors || [])
-    .filter(f => f.points > 0).slice(0, 3).map(f => `${f.label}: +${f.points}`);
+  const winner = ratings[0]; // список уже отсортирован по рейтингу (убывание)
+  const winnerId = winner.userId;
+  const nickname = participants.find(p => p.userId === winnerId)?.nickname || `#${winnerId}`;
+  const topFactors = winner.factors
+    .filter(f => f.points > 0)
+    .slice(0, 3)
+    .map(f => `${f.label}: +${f.points}`);
 
   if (cfg.mvp > 0) {
     try {
       credit(winnerId, cfg.mvp, {
-        reason: 'MVP партии (алгоритм + голоса)',
+        reason: 'MVP партии (алгоритм)',
         sourceType: 'award_mvp',
-        sourceId: s.matchId,
+        sourceId: matchId,
       });
     } catch (e) { console.error('[mvp] credit failed', e); }
   }
@@ -509,28 +432,32 @@ export function finishMvpVoting(roomId: number, broadcast: (event: string, data:
   try {
     db.prepare(`
       INSERT INTO match_awards (match_id, room_id, type, title, user_id, votes, prize, auto, created_at)
-      VALUES (?, ?, 'mvp', 'MVP партии', ?, ?, ?, 0, ?)
-    `).run(s.matchId, s.roomId, winnerId, maxVotes, cfg.mvp, now());
+      VALUES (?, ?, 'mvp', 'MVP партии', ?, NULL, ?, 1, ?)
+    `).run(matchId, roomId, winnerId, cfg.mvp, now());
   } catch (e) { console.error('[mvp] insert failed', e); }
 
   try {
     recordChronicleEvent({
       type: 'award',
-      title: `MVP партии — ${nickname}` + (rating !== null ? ` (рейтинг ${rating}, ${maxVotes} гол.)` : ` (${maxVotes} гол.)`),
-      gameModuleId: s.moduleId,
-      roomId: s.roomId,
-      matchId: s.matchId,
+      title: `MVP партии — ${nickname} (рейтинг ${winner.rating})`,
+      gameModuleId: moduleId,
+      roomId,
+      matchId,
       actorUserId: winnerId,
       payload: {
-        awardType: 'mvp', votes: maxVotes, prize: cfg.mvp,
-        rating, topFactors,
+        awardType: 'mvp', prize: cfg.mvp,
+        rating: winner.rating, topFactors, auto: true,
       },
     });
   } catch {}
 
-  broadcast('match:mvp-result', {
-    roomId: s.roomId,
-    matchId: s.matchId,
-    mvp: { userId: winnerId, nickname, votes: maxVotes, prize: cfg.mvp, rating, topFactors },
-  });
+  const result: MvpResult = {
+    userId: winnerId,
+    nickname,
+    prize: cfg.mvp,
+    rating: winner.rating,
+    topFactors,
+  };
+  broadcast('match:mvp-result', { roomId, matchId, mvp: result });
+  return result;
 }

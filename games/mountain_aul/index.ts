@@ -1,4 +1,5 @@
 import type { GameModule, PlayerInfo, MatchResult, GameEvent } from '../../shared/src/index.ts';
+import { betPctByNight } from '../../shared/src/index.ts';
 import { pickPhrase } from './phrases.ts';
 import { ROLES, type RoleId } from './roles.ts';
 
@@ -735,7 +736,7 @@ const game: GameModule = {
     betsEnabled: { type: 'boolean', default: true, label: 'Ставки наблюдателей в этом лобби' },
     betsMinStake: { type: 'number', default: 10, label: 'Ставки: минимум жьгъэ' },
     betsMaxStake: { type: 'number', default: 200, label: 'Ставки: максимум жьгъэ' },
-    betsPayoutPct: { type: 'number', default: 100, label: 'Ставки: % выигрыша (100 = ×2)' },
+    betsPayoutPct: { type: 'number', default: 100, label: 'Ставки: макс. % выигрыша (день 1, 100 = ×2). Дальше с каждой ночью меньше' },
     voiceRate: { type: 'number', default: 0.9, label: 'Голос: скорость (0.5–1.5)' },
     voicePitch: { type: 'number', default: 0.8, label: 'Голос: тон (0.5–1.5)' },
     voiceVolume: { type: 'number', default: 1, label: 'Голос: громкость (0–1)' },
@@ -1120,12 +1121,14 @@ const game: GameModule = {
         showDeadRole: state.settings.showDeadRole,
         speechesEnabled: state.settings.speechesEnabled,
         speechSeconds: state.settings.speechSeconds,
-        // Ставки наблюдателей — проценты из лобби
+        // Ставки наблюдателей — проценты из лобби (день 1) + текущий по ночному алгоритму
         bets: {
           enabled: state.settings.betsEnabled,
           minStake: state.settings.betsMinStake,
           maxStake: state.settings.betsMaxStake,
           payoutPct: state.settings.betsPayoutPct,
+          currentPct: betPctByNight(state.settings.betsPayoutPct, state.dayNumber, aliveIds(state).length),
+          dayNumber: state.dayNumber,
           multiplier: Math.round((1 + state.settings.betsPayoutPct / 100) * 100) / 100,
         },
         // Голос ведущего — ТВ берёт эти значения как базу (локальные настройки ТВ их перекрывают)
@@ -1289,12 +1292,14 @@ const game: GameModule = {
       })) : undefined,
       allPlayers: state.players.map(pp => ({ userId: pp.userId, nickname: pp.nickname })),
       myStats: state.stats[playerId] || emptyStats(),
-      // Настройки ставок лобби (для экрана мёртвого игрока)
+      // Настройки ставок лобби (для экрана мёртвого игрока) + текущий % по ночному алгоритму
       bets: {
         enabled: state.settings.betsEnabled,
         minStake: state.settings.betsMinStake,
         maxStake: state.settings.betsMaxStake,
         payoutPct: state.settings.betsPayoutPct,
+        currentPct: betPctByNight(state.settings.betsPayoutPct, state.dayNumber, aliveIds(state).length),
+        dayNumber: state.dayNumber,
         multiplier: Math.round((1 + state.settings.betsPayoutPct / 100) * 100) / 100,
       },
     };

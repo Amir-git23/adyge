@@ -2,6 +2,7 @@ import { db, now } from '../db/db.ts';
 import { getSetting, setSetting } from '../db/db.ts';
 import { credit, debit, getBalance } from '../economy/wallet.ts';
 import { AppError } from '../utils/errors.ts';
+import { betPctByNight } from '../../../shared/src/index.ts';
 
 // ==================== СТАВКИ НАБЛЮДАТЕЛЕЙ (выбывшие игроки) ====================
 
@@ -32,7 +33,9 @@ export function getBetsConfig(): BetsConfig {
 /**
  * Настройки ставок конкретного лобби (проценты задаёт ведущий в админке комнаты).
  * Ключи в settings_json комнаты: betsEnabled, betsMinStake, betsMaxStake, betsPayoutPct.
- * betsPayoutPct — процент выигрыша: 100 => ставка ×2 (возврат + 100%), 50 => ×1.5.
+ * betsPayoutPct — максимальный процент выигрыша (день 1): 100 => ставка ×2.
+ * С каждой ночью процент уменьшается (betPctByNight) — ставка фиксируется в момент
+ * размещения, поэтому меняешь проценты в лобби — уже сделанные ставки не пересчитаются.
  * Глобальный конфиг остаётся рамками (глобальный min/max ограничивают лобби).
  */
 export function resolveBetsConfig(roomSettings: Record<string, any> | null | undefined): BetsConfig & { payoutPct: number | null } {
@@ -84,6 +87,8 @@ export interface BetRow {
   payout: number;
   settled: boolean;
   won: boolean | null;
+  dayNumber: number;      // день матча, в который сделана ставка
+  payoutPct: number | null; // зафиксированный процент выигрыша (null — старые ставки до миграции)
 }
 
 function mapBet(r: any): BetRow {
@@ -97,6 +102,8 @@ function mapBet(r: any): BetRow {
     payout: r.payout,
     settled: r.settled === 1,
     won: r.won === null || r.won === undefined ? null : r.won === 1,
+    dayNumber: r.day_number ?? 1,
+    payoutPct: r.payout_pct === null || r.payout_pct === undefined ? null : Number(r.payout_pct),
   };
 }
 
@@ -114,6 +121,9 @@ export function listBets(matchId: number): BetRow[] {
  *  - только в активном матче (game_module_id = mountain_aul)
  *  - только игроку, который уже выбыл (мёртв) — «ставки наблюдателей»
  *  - одна ставка на матч (изменить нельзя)
+ *
+ * Процент выигрыша фиксируется в момент ставки по ночному алгоритму:
+ * чем позже ставка, тем меньше процент (betPctByNight).
  */
 export function placeBet(
   roomId: number,
@@ -164,12 +174,30 @@ export function placeBet(
     sourceId: match.matchId,
   });
 
+  // Ночной алгоритм: фиксируем процент в момент ставки.
+  // День 1 — максимум (процент ведущего), дальше с каждой ночью меньше.
+  const dayNumber = Number(match.state?.dayNumber) || 1;
+  const basePct = cfg.payoutPct !== null
+    ? cfg.payoutPct
+    : Math.round((cfg.multiplier - 1) * 100);
+  const aliveCount = aliveCountOf(match.state);
+  const payoutPct = betPctByNight(basePct, dayNumber, aliveCount);
+
   const info = db.prepare(`
-    INSERT INTO match_bets (match_id, room_id, user_id, prediction, stake, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(match.matchId, roomId, userId, prediction === 'mafia' ? 'mafia' : 'town', s, now());
+    INSERT INTO match_bets (match_id, room_id, user_id, prediction, stake, day_number, payout_pct, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(match.matchId, roomId, userId, prediction === 'mafia' ? 'mafia' : 'town', s, dayNumber, payoutPct, now());
 
   return mapBet(db.prepare('SELECT * FROM match_bets WHERE id = ?').get(Number(info.lastInsertRowid)));
+}
+
+function aliveCountOf(state: any): number {
+  if (Array.isArray(state?.players) && Array.isArray(state?.deaths)) {
+    return state.players.filter(
+      (p: any) => !state.deaths.some((d: any) => d.userId === p.userId),
+    ).length;
+  }
+  return 10;
 }
 
 function isPlayerDead(state: any, userId: number): boolean {
@@ -185,7 +213,9 @@ function isPlayerDead(state: any, userId: number): boolean {
 }
 
 /**
- * Расчёт ставок по завершении матча. winner: 'town' | 'mafia' | null
+ * Расчёт ставок по завершении матча. winner: 'town' | 'mafia' | null.
+ * Процент берётся зафиксированный в момент ставки (payout_pct),
+ * для старых ставок (до миграции) — из текущего конфига.
  */
 export function settleBets(
   matchId: number,
@@ -199,11 +229,14 @@ export function settleBets(
 
   for (const b of bets) {
     const won = b.prediction === winner;
-    const prize = won ? Math.round(b.stake * cfg.multiplier) : 0;
+    const mult = b.payoutPct !== null
+      ? 1 + b.payoutPct / 100
+      : cfg.multiplier;
+    const prize = won ? Math.round(b.stake * mult) : 0;
     if (won && prize > 0) {
       try {
         credit(b.userId, prize, {
-          reason: `Выигрыш ставки (чужаки/аул: ${winner})`,
+          reason: `Выигрыш ставки (${b.prediction === 'mafia' ? 'чужаки' : 'аул'}, ${b.payoutPct !== null ? `+${b.payoutPct}%` : 'конфиг'})`,
           sourceType: 'bet_win',
           sourceId: matchId,
         });

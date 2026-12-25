@@ -12,7 +12,6 @@ const cfgSchema = z.object({
   bestMafia: z.number().int().min(0).max(10000).optional(),
   bestTown: z.number().int().min(0).max(10000).optional(),
   mvp: z.number().int().min(0).max(10000).optional(),
-  mvpVoteSeconds: z.number().int().min(15).max(300).optional(),
   enabled: z.boolean().optional(),
 });
 

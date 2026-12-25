@@ -78,7 +78,7 @@ export default function App() {
   const [achUnlock, setAchUnlock] = useState<any>(null);
   const [connLost, setConnLost] = useState(false);
   const [playerProfileId, setPlayerProfileId] = useState<number | null>(null);
-  const [awards, setAwards] = useState<{ awards: any[]; mvpVoting: any } | null>(null);
+  const [awards, setAwards] = useState<{ awards: any[] } | null>(null);
   const [mvpResult, setMvpResult] = useState<any>(null);
   // Разбивка заработка за матч: «за что именно выданы жьгъэ»
   const [rewardsBreakdown, setRewardsBreakdown] = useState<any[]>([]);
@@ -159,13 +159,11 @@ export default function App() {
       else if (ev.type === 'timer_extended') addToast(`Таймер +${ev.data?.seconds} сек`, 'info');
     });
 
-    // ==================== Награды партии (MVP + номинации) ====================
+    // ==================== Награды партии (номинации) ====================
+    // MVP больше не голосование — его считает алгоритм (match:mvp-result)
     s.on('match:awards', (d: any) => {
       setMvpResult(null);
-      setAwards({ awards: d.awards || [], mvpVoting: d.mvpVoting || null });
-    });
-    s.on('match:awards:update', (v: any) => {
-      setAwards(prev => (prev ? { ...prev, mvpVoting: v } : { awards: [], mvpVoting: v }));
+      setAwards({ awards: d.awards || [] });
     });
     s.on('match:mvp-result', (d: any) => {
       setAwards(null);
@@ -178,7 +176,8 @@ export default function App() {
     // ==================== Ставки наблюдателей ====================
     s.on('bet:placed', (b: any) => {
       if (b.userId === userRef.current?.id) {
-        addToast(`Ставка принята: ${b.stake} жьгъе на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}`, 'info');
+        const pct = b.payoutPct !== undefined && b.payoutPct !== null ? ` — зафиксировано +${b.payoutPct}%` : '';
+        addToast(`Ставка принята: ${b.stake} жьгъе на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}${pct}`, 'info');
       }
     });
     s.on('bet:settled', (d: any) => {
@@ -299,19 +298,14 @@ export default function App() {
     <>
       {awards && (
         <MatchAwardsModal
-          awards={awards.awards} mvpVoting={awards.mvpVoting} mvpResult={null}
+          awards={awards.awards} mvpResult={null}
           myUserId={user.id}
           rewardsBreakdown={rewardsBreakdown}
-          onVote={(targetUserId: number) => {
-            socketRef.current?.emit('awards:vote', { targetUserId }, (res: any) => {
-              if (!res?.ok) addToast(res?.error?.message || 'Ошибка голосования', 'error');
-            });
-          }}
           onClose={() => setAwards(null)} />
       )}
       {mvpResult && (
-        <MatchAwardsModal awards={[]} mvpVoting={null} mvpResult={mvpResult} myUserId={user.id}
-          onVote={() => {}} onClose={() => setMvpResult(null)} />
+        <MatchAwardsModal awards={[]} mvpResult={mvpResult} myUserId={user.id}
+          onClose={() => setMvpResult(null)} />
       )}
     </>
   );
@@ -698,12 +692,7 @@ const ACH_RARITY: Record<string, { name: string; color: string }> = {
 };
 
 const ACH_CSS = `
-@keyframes ach-card-in { 0% { transform: scale(0.4) rotate(-10deg); opacity: 0; } 55% { transform: scale(1.12) rotate(4deg); opacity: 1; } 75% { transform: scale(0.96) rotate(-2deg); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
-@keyframes ach-burst { 0% { transform: scale(0); opacity: 0.9; } 100% { transform: scale(2.6); opacity: 0; } }
-@keyframes ach-shine { 0% { background-position: -220% 0; } 100% { background-position: 220% 0; } }
-@keyframes ach-glow { 0%, 100% { box-shadow: 0 0 18px var(--ac), 0 10px 40px rgba(0,0,0,0.5); } 50% { box-shadow: 0 0 42px var(--ac), 0 10px 40px rgba(0,0,0,0.5); } }
-@keyframes ach-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
-@keyframes ach-fade-in { from { opacity: 0; } to { opacity: 1; } }
+// Декоративные анимации карточек достижений удалены.
 `;
 
 function AchievementsTab() {
@@ -818,7 +807,6 @@ function AchievementDetail({ a, onClose }: { a: any; onClose: () => void }) {
         position: 'fixed', inset: 0, zIndex: 5000,
         background: 'rgba(0,0,0,0.78)', backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-        animation: 'ach-fade-in 0.25s ease-out both',
       }}
     >
       <div
@@ -829,18 +817,9 @@ function AchievementDetail({ a, onClose }: { a: any; onClose: () => void }) {
           padding: 26, borderRadius: 20, textAlign: 'center',
           background: `linear-gradient(160deg, var(--card-bg), ${rar.color}18)`,
           border: `2px solid ${rar.color}`,
-          animation: 'ach-card-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) both, ach-glow 2.4s ease-in-out 0.6s infinite',
           color: 'var(--text-color, #e8ecf5)',
         }}
       >
-        {/* разлетающиеся кольца */}
-        {a.unlocked && [0, 0.25, 0.5].map(d => (
-          <div key={d} style={{
-            position: 'absolute', top: 74, left: '50%', width: 90, height: 90,
-            marginLeft: -45, borderRadius: '50%', border: `2px solid ${rar.color}`,
-            animation: `ach-burst 1.4s ease-out ${d}s both`, pointerEvents: 'none',
-          }} />
-        ))}
 
         <button
           onClick={onClose}
@@ -864,7 +843,6 @@ function AchievementDetail({ a, onClose }: { a: any; onClose: () => void }) {
           background: `radial-gradient(circle, ${rar.color}33, transparent 72%)`,
           border: `2.5px solid ${rar.color}`,
           boxShadow: `0 0 26px ${rar.color}77`,
-          animation: 'ach-float 2.4s ease-in-out infinite',
         }}>
           {a.unlocked
             ? <Icon name={(a.icon as any) || 'medal'} size={52} color={rar.color} strokeWidth={1.5} />
@@ -877,7 +855,6 @@ function AchievementDetail({ a, onClose }: { a: any; onClose: () => void }) {
             background: `linear-gradient(90deg, #f2f4fb 30%, ${rar.color} 50%, #f2f4fb 70%)`,
             backgroundSize: '200% 100%',
             WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-            animation: 'ach-shine 2.6s linear infinite',
           } : {}),
         }}>
           {a.name}
@@ -935,7 +912,6 @@ function AchievementUnlockOverlay({ a, onClose }: { a: any; onClose: () => void 
       position: 'fixed', inset: 0, zIndex: 6000, pointerEvents: 'auto',
       background: 'rgba(0,0,0,0.82)', backdropFilter: 'blur(4px)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-      animation: 'ach-fade-in 0.25s ease-out both',
     }}>
       <div style={{
         ['--ac' as any]: `${color}bb`,
@@ -943,23 +919,14 @@ function AchievementUnlockOverlay({ a, onClose }: { a: any; onClose: () => void 
         padding: 26, borderRadius: 20, textAlign: 'center',
         background: 'linear-gradient(160deg, #12172e, #1c1030)',
         border: `2.5px solid ${color}`,
-        animation: 'ach-card-in 0.7s cubic-bezier(0.2, 1.35, 0.4, 1) both, ach-glow 2.2s ease-in-out 0.7s infinite',
         color: '#f2f4fb',
       }}>
-        {[0, 0.3].map(d => (
-          <div key={d} style={{
-            position: 'absolute', top: 84, left: '50%', width: 100, height: 100,
-            marginLeft: -50, borderRadius: '50%', border: `2px solid ${color}`,
-            animation: `ach-burst 1.5s ease-out ${d}s both`, pointerEvents: 'none',
-          }} />
-        ))}
         <div style={{ fontSize: 11, letterSpacing: 4, opacity: 0.75, fontWeight: 800 }}>НОВОЕ ДОСТИЖЕНИЕ</div>
         <div style={{
           margin: '16px auto 10px', width: 96, height: 96, borderRadius: '50%',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: `radial-gradient(circle, ${color}33, transparent 72%)`,
           border: `2.5px solid ${color}`, boxShadow: `0 0 30px ${color}88`,
-          animation: 'ach-float 2.2s ease-in-out infinite',
         }}>
           <Icon name={(a.icon as any) || 'medal'} size={54} color={color} strokeWidth={1.5} />
         </div>
@@ -968,7 +935,6 @@ function AchievementUnlockOverlay({ a, onClose }: { a: any; onClose: () => void 
           background: `linear-gradient(90deg, #f2f4fb 30%, ${color} 50%, #f2f4fb 70%)`,
           backgroundSize: '200% 100%',
           WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-          animation: 'ach-shine 2.6s linear infinite',
         }}>
           {a.name}
         </div>

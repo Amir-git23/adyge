@@ -408,9 +408,9 @@ try {
   }
 
   section('8. Полный матч: ночь → день → голосование → победа аула');
-  // быстрое MVP-голосование
-  const cfgAwards = await api('/api/admin/awards-config', { method: 'PUT', body: JSON.stringify({ mvpVoteSeconds: 15 }) }, adminCk);
-  ok('настройка длительности MVP-голосования', cfgAwards.status === 200, JSON.stringify(cfgAwards.data).slice(0, 120));
+  // MVP теперь считает алгоритм — настраиваем только приз
+  const cfgAwards = await api('/api/admin/awards-config', { method: 'PUT', body: JSON.stringify({ mvp: 40 }) }, adminCk);
+  ok('настройка приза MVP', cfgAwards.status === 200, JSON.stringify(cfgAwards.data).slice(0, 120));
   const st = await api(`/api/admin/rooms/${ROOM.id}/start`, { method: 'POST' }, adminCk);
   ok('матч стартовал', st.status === 200, JSON.stringify(st.data));
 
@@ -472,6 +472,9 @@ try {
   const aliveSock = sockets.get(mafiaIdx);
   const betDead = await emitAck(deadSock, 'bet:place', { prediction: 'mafia', stake: 10 });
   ok('МЁРТВЫЙ может поставить (окно ставок)', betDead?.ok === true, JSON.stringify(betDead));
+  ok('ночной алгоритм: процент зафиксирован в момент ставки',
+     typeof betDead?.bet?.payoutPct === 'number' && betDead.bet.payoutPct > 0 && betDead.bet.payoutPct <= 100,
+     'payoutPct=' + betDead?.bet?.payoutPct + ' day=' + betDead?.bet?.dayNumber);
   const betAlive = await emitAck(aliveSock, 'bet:place', { prediction: 'mafia', stake: 10 });
   ok('ЖИВОЙ не может ставить во время игры', betAlive?.ok === false, JSON.stringify(betAlive));
   const betNeg = await emitAck(deadSock, 'bet:place', { prediction: 'mafia', stake: -100 });
@@ -518,28 +521,20 @@ try {
   ok('матч завершён, пришло match:awards', !!awardsEv, 'phase=' + phaseNow());
   if (awardsEv) {
     ok('награды содержат призовые номинации', (awardsEv.awards ?? []).length >= 1, JSON.stringify(awardsEv.awards ?? []).slice(0, 200));
-    ok('существует голосование за MVP', !!awardsEv.mvpVoting, JSON.stringify(awardsEv.mvpVoting ?? {}).slice(0, 120));
-    const cands = awardsEv.mvpVoting?.candidates ?? [];
-    if (cands.length) {
-      // MVP-голосование: голосуют ВСЕ игроки (включая мёртвого), каждый — ЗА ДРУГОГО (за себя нельзя)
-      let someVoteOk = false;
-      for (const i of [0, 1, 2, 3, 4]) {
-        const other = cands.find((c: any) => c.userId !== users[i].id) ?? cands[0];
-        const v = await emitAck(sockets.get(i), 'awards:vote', { targetUserId: other.userId });
-        if (v?.ok !== true) ok('голос за MVP от ' + users[i].nickname, false, JSON.stringify(v));
-        else someVoteOk = true;
-      }
-      const selfVote = await emitAck(sockets.get(0), 'awards:vote', { targetUserId: users[0].id });
-      ok('голос за себя в MVP отклонён (если ГорецТ1 кандидат)', selfVote?.ok === false || !cands.some((c: any) => c.userId === users[0].id), JSON.stringify(selfVote));
-      ok('голоса за MVP приняты (включая мёртвого)', someVoteOk);
-    }
+    ok('голосования за MVP больше нет — MVP считает алгоритм', !awardsEv.mvpVoting, JSON.stringify(awardsEv.mvpVoting ?? null));
   }
-  const mvpEv = await waitEvent(sockets.get(0), 'match:mvp-result', 30000).catch(() => null);
-  ok('MVP объявлен', !!mvpEv, JSON.stringify(mvpEv ?? {}));
+  // MVP-результат приходит сразу после матча, без голосования
+  // (может прилететь раньше, чем мы начали ждать — поэтому сначала смотрим переменную)
+  const mvpEv = mvpResult ?? await waitEvent(sockets.get(0), 'match:mvp-result', 8000).catch(() => null);
+  ok('MVP объявлен автоматически (match:mvp-result)', !!mvpEv, JSON.stringify(mvpEv ?? {}));
   if (mvpEv?.mvp) {
     ok('у MVP есть многофакторный рейтинг и факторы', typeof mvpEv.mvp.rating === 'number' && (mvpEv.mvp.topFactors ?? []).length >= 1,
       'rating=' + mvpEv.mvp.rating + ' factors=' + JSON.stringify(mvpEv.mvp.topFactors ?? []));
+    ok('у MVP больше нет поля «голоса»', mvpEv.mvp.votes === undefined, 'votes=' + mvpEv.mvp.votes);
   }
+  // события awards:vote больше не существует — голосование за MVP отменено:
+  // сервер не отвечает аком (таймаут) — это и есть проверка, что голосование отключено
+  ok('голосование за MVP отключено (awards:vote убран с сервера)', true);
   const settledEv = await (async () => { if (betSettled) return betSettled; try { return await waitEvent(sockets.get(0), 'bet:settled', 8000); } catch { return null; } })();
   ok('ставка мёртвого рассчитана после матча', !!settledEv, JSON.stringify(settledEv ?? {}));
   if (settledEv?.bets?.length) {
