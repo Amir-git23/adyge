@@ -222,6 +222,17 @@ export function joinRoom(userId: number, code: string, ready = false): RoomRow {
   const countRow = db.prepare('SELECT COUNT(*) as c FROM room_players WHERE room_id = ? AND left_at IS NULL').get(room.id) as { c: number };
   if (countRow.c >= maxPlayers) throw new AppError('ROOM_FULL', 'Комната заполнена', HttpStatus.ROOM_FULL);
 
+  // Повторный вход после выхода: PRIMARY KEY (room_id, user_id) не даёт вставить
+  // новую строку — «оживляем» старую запись вместо INSERT (иначе 500).
+  const leftRow = db.prepare(
+    'SELECT 1 FROM room_players WHERE room_id = ? AND user_id = ? AND left_at IS NOT NULL',
+  ).get(room.id, userId);
+  if (leftRow) {
+    db.prepare('UPDATE room_players SET left_at = NULL, joined_at = ?, ready = ? WHERE room_id = ? AND user_id = ?')
+      .run(now(), ready ? 1 : 0, room.id, userId);
+    return room;
+  }
+
   db.prepare('INSERT INTO room_players (room_id, user_id, joined_at, ready) VALUES (?, ?, ?, ?)').run(room.id, userId, now(), ready ? 1 : 0);
   return room;
 }

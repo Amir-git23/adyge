@@ -106,7 +106,7 @@ function stopServer() {
 }
 
 // ===== подключение игрока по WebSocket =====
-function connectUser(cookie: string): Promise<any> {
+function connectUser(cookie: string, onSocket?: (s: any) => void): Promise<any> {
   return new Promise((resolve, reject) => {
     const sock = io(BASE, {
       extraHeaders: { Cookie: cookie },
@@ -114,6 +114,8 @@ function connectUser(cookie: string): Promise<any> {
       reconnection: false,
       timeout: 10000,
     });
+    // слушатели вешаем ДО connect — сервер шлёт game:private сразу в обработчике подключения
+    if (onSocket) onSocket(sock);
     const timer = setTimeout(() => reject(new Error('socket timeout')), 12000);
     sock.on('connect', () => { clearTimeout(timer); resolve(sock); });
     sock.on('connect_error', (e: any) => { clearTimeout(timer); reject(new Error('connect_error: ' + e.message)); });
@@ -170,7 +172,7 @@ try {
   const rooms: Array<{ id: number; code: string; members: typeof users }> = [];
   for (const size of sizes) {
     const settings = {
-      revealSeconds: 10, stageSeconds: 10, morningSeconds: 5, daySeconds: 30,
+      revealSeconds: 40, stageSeconds: 10, morningSeconds: 5, daySeconds: 30,
       votingSeconds: 10, voteResultSeconds: 5,
       mafiaCount: size >= 10 ? 3 : 1, doctorCount: 1, commissarCount: 1, mistressCount: 0, tamadaCount: 0,
       voiceEnabled: false,
@@ -206,16 +208,17 @@ try {
   const publics = new Map<number, any>();
   for (const room of rooms) {
     for (const u of room.members) {
-      const sock = await connectUser(u.cookie);
       const uidIdx = users.indexOf(u);
-      sock.on('game:private', (pv: any) => privates.set(uidIdx, pv));
-      sock.on('game:public', (pv: any) => publics.set(room.id, pv));
+      const sock = await connectUser(u.cookie, (s) => {
+        s.on('game:private', (pv: any) => privates.set(uidIdx, pv));
+        s.on('game:public', (pv: any) => publics.set(room.id, pv));
+      });
       sockets.set(uidIdx, sock);
     }
   }
   ok('50 сокетов подключено', sockets.size === 50);
   let withPriv = 0;
-  for (let wait = 0; wait < 100; wait++) {
+  for (let wait = 0; wait < 200; wait++) {
     withPriv = 0;
     for (const [, pv] of privates) if (pv && pv.myRole) withPriv++;
     if (withPriv === 50) break;

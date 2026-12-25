@@ -245,7 +245,9 @@ function aliveIds(state: AulState): number[] {
 }
 
 function isAlive(state: AulState, userId: number): boolean {
-  return !state.deaths.some(d => d.userId === userId);
+  // игрок должен существовать в матче И не быть в списке смертей —
+  // иначе можно выбрать/проголосовать за несуществующего пользователя (id 999999)
+  return !!playerById(state, userId) && !state.deaths.some(d => d.userId === userId);
 }
 
 function playerById(state: AulState, userId: number): PlayerSlot | undefined {
