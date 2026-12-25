@@ -221,3 +221,23 @@ export function settleBets(
 export function getUserBetForMatch(matchId: number, userId: number): BetRow | null {
   return getBet(matchId, userId);
 }
+
+/** Все ставки матча с никнеймами — чтобы мёртвые видели, кто на что поставил. */
+export function listBetsDetailed(matchId: number): Array<BetRow & { nickname: string; prize: number }> {
+  const rows = (db.prepare(`
+    SELECT b.*, u.nickname
+    FROM match_bets b
+    LEFT JOIN users u ON u.id = b.user_id
+    WHERE b.match_id = ?
+    ORDER BY b.created_at ASC
+  `).all(matchId) as any[]).map(r => {
+    const b = mapBet(r);
+    const won = b.won;
+    return {
+      ...b,
+      nickname: r.nickname || `#${b.userId}`,
+      prize: won ? b.payout : 0,
+    };
+  });
+  return rows;
+}

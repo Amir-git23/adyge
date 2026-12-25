@@ -61,7 +61,8 @@ const require2 = createRequire('/home/z/my-project/adyge/server/package.json');
 const Database = require2('better-sqlite3');
 
 function cleanupTestUsers(): void {
-  const db = new Database('/home/z/my-project/adyge/data/adyge.db');
+  const dbPath = process.env.DB_PATH || '/home/z/my-project/adyge/data/adyge.db';
+  const db = new Database(dbPath);
   db.pragma('foreign_keys = OFF');
   const users = db.prepare("SELECT id FROM users WHERE nickname LIKE 'БТ%'").all();
   for (const u of users) {
@@ -214,7 +215,7 @@ async function main() {
   console.log('UPDATES AFTER VOTES:', JSON.stringify(events.filter(e => e.ev === 'match:awards:update')));
   await new Promise(r => setTimeout(r, 15000));
 
-  const db = new Database('/home/z/my-project/adyge/data/adyge.db');
+  const db = new Database(process.env.DB_PATH || '/home/z/my-project/adyge/data/adyge.db');
   const mvp = db.prepare("SELECT * FROM match_awards WHERE type='mvp' ORDER BY id DESC LIMIT 1").get();
   console.log('MVP DB row:', mvp);
   const bets = db.prepare('SELECT * FROM match_bets ORDER BY id DESC LIMIT 3').all();

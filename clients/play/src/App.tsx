@@ -11,6 +11,7 @@ import { AreaChart, MiniBarChart, Sparkline } from './components/charts';
 import { MountainAulPhone } from './MountainAul';
 import { GuidesScreen } from './screens/GuidesScreen';
 import { MatchAwardsModal } from './components/MatchAwards';
+import { TournamentAfterMatch } from './components/TournamentAfterMatch';
 import { Icon } from './icons';
 import { roleLabel } from './screens/ui';
 
@@ -385,7 +386,7 @@ export default function App() {
     <div style={rootStyle}>
       {ToastLayer}
       {AwardsLayer}
-      <FinishedScreen results={results} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }} />
+      <FinishedScreen results={results} players={room?.players} myUserId={user.id} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }} />
     </div>
   );
 
@@ -1457,22 +1458,32 @@ function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, on
   );
 }
 
-function FinishedScreen({ results, onBack }: any) {
+function FinishedScreen({ results, players, myUserId, onBack }: any) {
+  // Никнеймы из состояния комнаты (results содержат только id)
+  const nickById = new Map<number, string>((players || []).map((p: any) => [p.userId, p.nickname]));
+  const sorted = [...(results || [])].sort((a: any, b: any) => (a.place ?? 99) - (b.place ?? 99));
+
   return (
     <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <h1 style={{ fontSize: 26, textAlign: 'center', fontWeight: 800 }}>Матч завершён</h1>
       <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
-        {results?.map((r: any) => (
+        {sorted.map((r: any) => (
           <div key={r.userId} style={{
-            display: 'flex', justifyContent: 'space-between',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
             padding: '9px 0', borderBottom: '1px solid var(--card-border)',
+            fontWeight: r.userId === myUserId ? 800 : 500,
+            color: r.userId === myUserId ? 'var(--accent)' : 'inherit',
           }}>
-            <span>#{r.place}</span>
-            <span>user {r.userId}</span>
+            <span style={{ width: 34, fontWeight: 800 }}>#{r.place}</span>
+            <span style={{ flex: 1 }}>{nickById.get(r.userId) || `горец #${r.userId}`}</span>
             <span style={{ color: 'var(--accent)' }}>{r.score}</span>
           </div>
         ))}
       </div>
+
+      {/* Если ты в турнире — сетка, твоё место и код следующего матча */}
+      <TournamentAfterMatch myUserId={myUserId} />
+
       <button onClick={onBack} style={{ ...btn('primary'), padding: 18, fontSize: 17 }}>На главную</button>
     </div>
   );

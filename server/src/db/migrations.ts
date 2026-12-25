@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS items (
   sell_price INTEGER,
   soulbound INTEGER NOT NULL DEFAULT 0,
   in_shop INTEGER NOT NULL DEFAULT 0,
+  color TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   archived_at INTEGER,
   created_at INTEGER NOT NULL,
@@ -225,6 +226,7 @@ CREATE TABLE IF NOT EXISTS cases (
   code TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
   description TEXT,
+  color TEXT,
   key_item_id INTEGER NOT NULL REFERENCES items(id),
   active INTEGER NOT NULL DEFAULT 1,
   archived_at INTEGER,
@@ -703,6 +705,14 @@ export function ensureAlterMigrations(db: any): void {
   // items.preview_config — JSON с параметрами визуала предмета
   if (!hasCol('items', 'preview_config')) {
     db.exec(`ALTER TABLE items ADD COLUMN preview_config TEXT`);
+  }
+
+  // items.color / cases.color — цвет предмета и кейса (ключ подкрашивается под кейс)
+  if (!hasCol('items', 'color')) {
+    db.exec(`ALTER TABLE items ADD COLUMN color TEXT`);
+  }
+  if (!hasCol('cases', 'color')) {
+    db.exec(`ALTER TABLE cases ADD COLUMN color TEXT`);
   }
 
   // cases.kind — 'box' (ключ) | 'lottery' (валюта)

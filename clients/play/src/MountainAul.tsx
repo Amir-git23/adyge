@@ -1366,18 +1366,94 @@ function PredictionPanel({ priv, myUserId, onPredict }: { priv: any; myUserId?: 
 }
 
 function DeadView({ priv, phase, onBet, onPredict, myUserId, balance }: { priv: any; phase: string; onBet?: any; onPredict?: any; myUserId?: number; balance?: number }) {
+  // Мёртвый — наблюдатель: главный экран — ставка на исход, прогнозы — во второй вкладке
+  const [tab, setTab] = useState<'bet' | 'predict'>('bet');
+
+  const phaseHint =
+    phase === 'night' ? 'Ночь. Аул спит. Ты наблюдаешь с небес.'
+    : phase === 'voting' ? 'Голосование идёт без тебя. Смотри на ТВ.'
+    : phase === 'day' ? 'Обсуждение идёт без тебя.'
+    : phase === 'speeches' ? 'Выступления идут. Ты можешь только наблюдать.'
+    : phase === 'morning' ? 'Утро. Смотри новости на ТВ.'
+    : 'Теперь ты наблюдатель — можешь поставить на исход партии.';
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+      <div className="ap-shake" style={{
+        padding: '18px 20px', borderRadius: 18, textAlign: 'center',
+        background: 'rgba(0,0,0,0.55)',
+        border: '1px solid rgba(248,113,113,0.35)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+          <Icon name="person" size={30} color="#f87171" strokeWidth={1.4} />
+          <div style={{ fontSize: 18, fontWeight: 800, color: '#f87171' }}>Ты мёртв — ты наблюдатель</div>
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>{phaseHint}</div>
+      </div>
+
+      {/* Вкладки: ставка на исход / прогнозы ролей */}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button
+          onClick={() => setTab('bet')}
+          style={{
+            flex: 1, padding: 12, borderRadius: 14, fontSize: 14, fontWeight: 800, cursor: 'pointer',
+            background: tab === 'bet' ? 'rgba(34,211,238,0.16)' : 'rgba(255,255,255,0.05)',
+            border: tab === 'bet' ? '2px solid #22d3ee' : '1px solid rgba(255,255,255,0.15)',
+            color: tab === 'bet' ? '#22d3ee' : '#7c86a6',
+          }}
+        >
+          Ставка на исход
+        </button>
+        <button
+          onClick={() => setTab('predict')}
+          style={{
+            flex: 1, padding: 12, borderRadius: 14, fontSize: 14, fontWeight: 800, cursor: 'pointer',
+            background: tab === 'predict' ? 'rgba(192,132,252,0.16)' : 'rgba(255,255,255,0.05)',
+            border: tab === 'predict' ? '2px solid #c084fc' : '1px solid rgba(255,255,255,0.15)',
+            color: tab === 'predict' ? '#c084fc' : '#7c86a6',
+          }}
+        >
+          Прогноз роли
+        </button>
+      </div>
+
+      {tab === 'bet'
+        ? <ObserverBetWindow priv={priv} onBet={onBet} balance={balance} />
+        : <PredictionPanel priv={priv} myUserId={myUserId} onPredict={onPredict} />}
+
+      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center', marginTop: 'auto' }}>
+        Твоя роль была: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
+      </div>
+    </div>
+  );
+}
+
+/* ==================== Ставка наблюдателя (мёртвый игрок) ==================== */
+
+function ObserverBetWindow({ priv, onBet, balance }: { priv: any; onBet?: any; balance?: number }) {
   const [cfg, setCfg] = useState<any>(null);
   const [myBet, setMyBet] = useState<any>(null);
+  const [allBets, setAllBets] = useState<any[]>([]);
   const [pred, setPred] = useState<'town' | 'mafia'>('town');
   const [stake, setStake] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
-  useEffect(() => {
-    api('/api/bets/config').then(setCfg).catch(() => {});
+  const loadBets = () => {
+    api('/api/bets/list')
+      .then((d: any) => setAllBets(d.bets || []))
+      .catch(() => {});
     api('/api/bets/my')
       .then((d: any) => { if (d.bet) setMyBet(d.bet); })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    api('/api/bets/config').then(setCfg).catch(() => {});
+    loadBets();
+    // список ставок обновляется сам: кто-то ещё поставил — увидим
+    const t = setInterval(loadBets, 6000);
+    return () => clearInterval(t);
   }, []);
 
   function placeBet() {
@@ -1397,136 +1473,189 @@ function DeadView({ priv, phase, onBet, onPredict, myUserId, balance }: { priv: 
     if (b && b.enabled !== undefined) return { ...cfg, ...b };
     return cfg;
   })();
+  if (betsCfg && betsCfg.enabled === false) {
+    return (
+      <div style={{ padding: 16, borderRadius: 16, background: 'rgba(255,255,255,0.04)', border: '1px dashed rgba(255,255,255,0.2)', fontSize: 13, opacity: 0.65, textAlign: 'center' }}>
+        Ведущий отключил ставки в этом лобби.
+      </div>
+    );
+  }
+
   const minStake = betsCfg?.minStake ?? 10;
-  const maxStake = Math.min(betsCfg?.maxStake ?? 200, Math.max(0, (balance ?? 0)));
+  const maxStake = betsCfg?.maxStake ?? 200;
+  const bal = Math.max(0, balance ?? 0);
   const stakeNum = parseInt(stake, 10) || 0;
-  const canBet = betsCfg?.enabled && !myBet && stakeNum >= minStake && stakeNum <= maxStake;
+  const canBet = betsCfg?.enabled && !myBet && stakeNum >= minStake && stakeNum <= maxStake && stakeNum <= bal;
+
+  // Процент выигрыша (betsPayoutPct из лобби приоритетнее)
+  const payoutPct = betsCfg?.payoutPct !== undefined && betsCfg?.payoutPct !== null
+    ? Number(betsCfg.payoutPct)
+    : null;
+  const multiplier = payoutPct !== null
+    ? Math.round((1 + payoutPct / 100) * 100) / 100
+    : (Number(betsCfg?.multiplier) || 2);
+  const potentialReturn = stakeNum > 0 ? Math.round(stakeNum * multiplier) : null;
+  const potentialProfit = potentialReturn !== null ? potentialReturn - stakeNum : null;
+
+  const totals = allBets.reduce(
+    (acc, b) => {
+      if (b.prediction === 'mafia') acc.mafia += b.stake; else acc.town += b.stake;
+      return acc;
+    },
+    { town: 0, mafia: 0 },
+  );
+  const quickAmounts = Array.from(new Set([
+    minStake,
+    Math.min(maxStake, minStake * 2),
+    Math.min(maxStake, Math.round(bal / 2)),
+    Math.min(maxStake, bal),
+  ])).filter(v => v >= minStake && v <= maxStake && v > 0);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
-      <div className="ap-shake" style={{
-        padding: 30, borderRadius: 20, textAlign: 'center',
-        background: 'rgba(0,0,0,0.55)',
-        border: '1px solid rgba(248,113,113,0.35)',
-      }}>
-        <div className="ap-float" style={{ display: 'flex', justifyContent: 'center' }}><Icon name="person" size={64} color="#f87171" strokeWidth={1.4} /></div>
-        <div style={{ fontSize: 20, fontWeight: 800, marginTop: 10, color: '#f87171' }}>
-          Ты мёртв
-        </div>
-        <div style={{ fontSize: 13, opacity: 0.75, marginTop: 8, lineHeight: 1.5 }}>
-          {phase === 'night' && 'Ночь. Аул спит. Ты наблюдаешь с небес.'}
-          {phase === 'voting' && 'Голосование идёт без тебя. Смотри на ТВ.'}
-          {phase === 'day' && 'Обсуждение идёт без тебя.'}
-          {phase === 'speeches' && 'Выступления идут. Ты можешь только наблюдать.'}
-          {phase === 'morning' && 'Утро. Смотри новости на ТВ.'}
-        </div>
+    <div className="ap-in" style={{
+      padding: 16, borderRadius: 16, flex: 1,
+      background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.4)',
+    }}>
+      <div style={{ fontSize: 12, fontWeight: 800, color: '#22d3ee', letterSpacing: 1, marginBottom: 8 }}>
+        СТАВКА НАБЛЮДАТЕЛЯ · КТО ПОБЕДИТ?
       </div>
 
-      {/* Прогнозы ролей: мёртвому тоже интересно угадывать роли */}
-      <PredictionPanel priv={priv} myUserId={myUserId} onPredict={onPredict} />
-
-      {/* Ставка наблюдателя: прогноз на исход за жьгъэ (проценты из лобби) */}
-      {betsCfg?.enabled && (
-        <div className="ap-in" style={{
-          padding: 16, borderRadius: 16,
-          background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.4)',
-        }}>
-          <div style={{ fontSize: 12, fontWeight: 800, color: '#22d3ee', letterSpacing: 1, marginBottom: 6 }}>
-            СТАВКА НАБЛЮДАТЕЛЯ
-          </div>
-          <div style={{ fontSize: 12, opacity: 0.7, lineHeight: 1.5, marginBottom: 12 }}>
-            Кто победит в этой партии? Угадаешь — вернёшь ставку
-            {betsCfg.payoutPct !== undefined && betsCfg.payoutPct !== null
-              ? ` +${betsCfg.payoutPct}%`
-              : ` ×${betsCfg.multiplier ?? 2}`} жьгъэ.
-          </div>
-
-          {myBet ? (
-            <div style={{
-              padding: 12, borderRadius: 12, textAlign: 'center', fontSize: 14, fontWeight: 700,
-              background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.4)',
-            }}>
-              Ставка принята: <b>{myBet.stake} жьгъэ</b> на{' '}
-              <b style={{ color: myBet.prediction === 'mafia' ? '#f87171' : '#4ade80' }}>
-                {myBet.prediction === 'mafia' ? 'чужаков' : 'аул'}
-              </b>
-              <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
-                Итоги будут объявлены на ТВ в конце партии.
-              </div>
+      {myBet ? (
+        <>
+          <div style={{
+            padding: 14, borderRadius: 12, textAlign: 'center', fontSize: 14, fontWeight: 700,
+            background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.4)',
+          }}>
+            Ставка принята: <b>{myBet.stake} жьгъэ</b> на{' '}
+            <b style={{ color: myBet.prediction === 'mafia' ? '#f87171' : '#4ade80' }}>
+              {myBet.prediction === 'mafia' ? 'чужаков' : 'аул'}
+            </b>
+            <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>
+              Если угадаешь — получишь <b>{Math.round(myBet.stake * multiplier)} жьгъэ</b>.
+              Итоги объявят на ТВ в конце партии.
             </div>
-          ) : (
-            <>
-              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                <button
-                  onClick={() => setPred('town')}
-                  style={{
-                    flex: 1, padding: 14, borderRadius: 12, fontSize: 14, fontWeight: 800,
-                    background: pred === 'town' ? 'rgba(74,222,128,0.18)' : 'rgba(255,255,255,0.05)',
-                    border: pred === 'town' ? '2px solid #4ade80' : '1px solid rgba(255,255,255,0.15)',
-                    color: '#f1f5f9', cursor: 'pointer',
-                  }}
-                >
-                  Аул (мирные)
-                </button>
-                <button
-                  onClick={() => setPred('mafia')}
-                  style={{
-                    flex: 1, padding: 14, borderRadius: 12, fontSize: 14, fontWeight: 800,
-                    background: pred === 'mafia' ? 'rgba(239,68,68,0.18)' : 'rgba(255,255,255,0.05)',
-                    border: pred === 'mafia' ? '2px solid #ef4444' : '1px solid rgba(255,255,255,0.15)',
-                    color: '#f1f5f9', cursor: 'pointer',
-                  }}
-                >
-                  Чужаки
-                </button>
-              </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* 1. Кому веришь — два больших бока */}
+          <div style={{ fontSize: 12, opacity: 0.65, marginBottom: 8 }}>1. Кому веришь?</div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <button
+              onClick={() => setPred('town')}
+              style={{
+                flex: 1, padding: 14, borderRadius: 12, fontSize: 14, fontWeight: 800,
+                background: pred === 'town' ? 'rgba(74,222,128,0.18)' : 'rgba(255,255,255,0.05)',
+                border: pred === 'town' ? '2px solid #4ade80' : '1px solid rgba(255,255,255,0.15)',
+                color: '#f1f5f9', cursor: 'pointer', textAlign: 'center',
+              }}
+            >
+              Аул (мирные)
+              {totals.town > 0 && (
+                <div style={{ fontSize: 10, opacity: 0.6, marginTop: 4, fontWeight: 700 }}>уже ставят {totals.town}</div>
+              )}
+            </button>
+            <button
+              onClick={() => setPred('mafia')}
+              style={{
+                flex: 1, padding: 14, borderRadius: 12, fontSize: 14, fontWeight: 800,
+                background: pred === 'mafia' ? 'rgba(239,68,68,0.18)' : 'rgba(255,255,255,0.05)',
+                border: pred === 'mafia' ? '2px solid #ef4444' : '1px solid rgba(255,255,255,0.15)',
+                color: '#f1f5f9', cursor: 'pointer', textAlign: 'center',
+              }}
+            >
+              Чужаки
+              {totals.mafia > 0 && (
+                <div style={{ fontSize: 10, opacity: 0.6, marginTop: 4, fontWeight: 700 }}>уже ставят {totals.mafia}</div>
+              )}
+            </button>
+          </div>
 
-              <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                <input
-                  value={stake}
-                  onChange={e => setStake(e.target.value.replace(/\D/g, ''))}
-                  placeholder={`Ставка (${minStake}–${betsCfg?.maxStake ?? 200})`}
-                  inputMode="numeric"
-                  style={{
-                    flex: 1, padding: '12px 14px', fontSize: 15, fontWeight: 700,
-                    background: 'rgba(0,0,0,0.4)', color: '#f1f5f9',
-                    border: '1px solid rgba(255,255,255,0.18)', borderRadius: 12, outline: 'none',
-                  }}
-                />
-                {[minStake, 50, 100].filter((v, i, a) => v >= minStake && v <= (betsCfg?.maxStake ?? 200) && a.indexOf(v) === i).map(v => (
-                  <button key={v} onClick={() => setStake(String(v))} style={{
-                    padding: '8px 12px', borderRadius: 10, fontSize: 12, fontWeight: 800,
-                    background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.4)',
-                    color: '#22d3ee', cursor: 'pointer', flexShrink: 0,
-                  }}>{v}</button>
-                ))}
-              </div>
+          {/* 2. Сколько ставишь */}
+          <div style={{ fontSize: 12, opacity: 0.65, marginBottom: 8 }}>
+            2. Сколько ставишь? (на счету {bal} жьгъэ)
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+            <input
+              value={stake}
+              onChange={e => setStake(e.target.value.replace(/\D/g, ''))}
+              placeholder={`${minStake}–${maxStake}`}
+              inputMode="numeric"
+              style={{
+                flex: 1, padding: '12px 14px', fontSize: 15, fontWeight: 700,
+                background: 'rgba(0,0,0,0.4)', color: '#f1f5f9',
+                border: '1px solid rgba(255,255,255,0.18)', borderRadius: 12, outline: 'none',
+              }}
+            />
+            {quickAmounts.map(v => (
+              <button key={v} onClick={() => setStake(String(v))} style={{
+                padding: '8px 12px', borderRadius: 10, fontSize: 12, fontWeight: 800,
+                background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.4)',
+                color: '#22d3ee', cursor: 'pointer', flexShrink: 0,
+              }}>{v}</button>
+            ))}
+          </div>
 
-              {err && <div style={{ fontSize: 12, color: '#f87171', marginBottom: 8 }}>{err}</div>}
+          {/* 3. Сколько вернёшь — живой пересчёт */}
+          <div style={{
+            padding: '10px 14px', borderRadius: 12, fontSize: 13, fontWeight: 700,
+            background: 'rgba(0,0,0,0.35)', border: '1px solid rgba(34,211,238,0.25)',
+            color: '#a5f3fc', marginBottom: 12,
+          }}>
+            {stakeNum >= minStake && stakeNum <= maxStake && stakeNum <= bal
+              ? `Ставишь ${stakeNum} → вернёшь ${potentialReturn} (+${potentialProfit} чистыми)`
+              : `Минимум ${minStake}, максимум ${maxStake}. Выигрыш: ×${multiplier} к ставке.`}
+          </div>
 
-              <button
-                disabled={!canBet || busy}
-                onClick={placeBet}
-                style={{
-                  width: '100%', padding: 15, fontSize: 16, fontWeight: 800,
-                  background: canBet ? 'linear-gradient(90deg, #22d3ee, #0e7490)' : 'rgba(255,255,255,0.08)',
-                  color: canBet ? '#04252b' : '#7c86a6',
-                  border: 'none', borderRadius: 14, cursor: canBet ? 'pointer' : 'not-allowed',
-                }}
-              >
-                {busy ? 'Ставим…' : `Поставить ${stakeNum || minStake} жьгъэ на ${pred === 'mafia' ? 'чужаков' : 'аул'}`}
-              </button>
-              <div style={{ fontSize: 11, opacity: 0.55, marginTop: 8, textAlign: 'center' }}>
-                Баланс: {balance ?? 0} жьгъэ · одна ставка на партию, изменить нельзя
-              </div>
-            </>
-          )}
-        </div>
+          {err && <div style={{ fontSize: 12, color: '#f87171', marginBottom: 8 }}>{err}</div>}
+
+          {/* 4. Подтверждение */}
+          <button
+            disabled={!canBet || busy}
+            onClick={placeBet}
+            style={{
+              width: '100%', padding: 15, fontSize: 16, fontWeight: 800,
+              background: canBet ? 'linear-gradient(90deg, #22d3ee, #0e7490)' : 'rgba(255,255,255,0.08)',
+              color: canBet ? '#04252b' : '#7c86a6',
+              border: 'none', borderRadius: 14, cursor: canBet ? 'pointer' : 'not-allowed',
+            }}
+          >
+            {busy ? 'Ставим…'
+              : stakeNum >= minStake && stakeNum <= maxStake
+                ? `Поставить ${stakeNum} жьгъэ на ${pred === 'mafia' ? 'чужаков' : 'аул'}`
+                : 'Введи сумму ставки'}
+          </button>
+          <div style={{ fontSize: 11, opacity: 0.55, marginTop: 8, textAlign: 'center' }}>
+            Одна ставка на партию, изменить нельзя. Живые игроки ставить не могут.
+          </div>
+        </>
       )}
 
-      <div style={{ fontSize: 11, opacity: 0.5, textAlign: 'center', marginTop: 'auto' }}>
-        Твоя роль была: <RoleIcon role={priv.myRole} size={13} /> {priv.myRoleName}
-      </div>
+      {/* Кто на что поставил */}
+      {allBets.length > 0 && (
+        <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid rgba(34,211,238,0.25)' }}>
+          <div style={{ fontSize: 11, fontWeight: 800, color: '#22d3ee', letterSpacing: 1, marginBottom: 8 }}>
+            КТО НА ЧТО ПОСТАВИЛ ({allBets.length})
+          </div>
+          {allBets.map((b: any) => (
+            <div key={b.id} style={{
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+              padding: '6px 10px', borderRadius: 10, marginBottom: 4,
+              background: 'rgba(0,0,0,0.25)', fontSize: 13,
+            }}>
+              <span style={{ fontWeight: 700 }}>{b.nickname}</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{
+                  fontSize: 11, fontWeight: 800, padding: '2px 8px', borderRadius: 8,
+                  background: b.prediction === 'mafia' ? 'rgba(239,68,68,0.15)' : 'rgba(74,222,128,0.15)',
+                  color: b.prediction === 'mafia' ? '#f87171' : '#4ade80',
+                }}>{b.prediction === 'mafia' ? 'чужаки' : 'аул'}</span>
+                <b style={{ color: '#22d3ee' }}>{b.stake}</b>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

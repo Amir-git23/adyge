@@ -125,11 +125,21 @@ export function ItemPreview({ item, size = 'md' }: { item: any; size?: 'sm' | 'm
   }
 
   if (cat === 'key') {
+    // Цвет ключа = цвет кейса, к которому он подходит (item.color), иначе редкость/золото
+    const keyColor: string = item.color || cfg.color || item.rarityColor || '#f59e0b';
     return (
-      <div style={{
-        width: dim, height: dim, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: font, filter: 'drop-shadow(0 0 12px #f59e0b)',
-      }}>🔑</div>
+      <>
+        <style>{`@keyframes keyshim_${uid} { 0%,100%{filter:drop-shadow(0 0 8px ${keyColor})} 50%{filter:drop-shadow(0 0 20px ${keyColor})} }`}</style>
+        <div style={{
+          width: dim, height: dim, display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: font, borderRadius: 14,
+          background: `radial-gradient(circle, ${keyColor}26, transparent 72%)`,
+          border: `1px solid ${keyColor}55`,
+          animation: `keyshim_${uid} 2.2s ease-in-out infinite`,
+        }}>
+          <span style={{ color: keyColor, textShadow: `0 0 14px ${keyColor}` }}>🔑</span>
+        </div>
+      </>
     );
   }
 

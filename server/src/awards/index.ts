@@ -241,6 +241,141 @@ export function computeAutoAwards(
   return awards;
 }
 
+// ==================== MVP-РЕЙТИНГ (многофакторный алгоритм) ====================
+//
+// Объективный рейтинг игрока за матч по множеству факторов:
+//   1. Результат команды (победа/поражение)
+//   2. Выживаемость (прожил весь матч / дольше продержался — больше очков)
+//   3. Польза роли: убийства чужаков, верные проверки следопыта, спасения лекаря,
+//      блокировки заговорщика
+//   4. Точность голосований: голосовал за чужака, которого изгнали — плюс;
+//      изгнали невиновного с твоим голосом — минус
+//   5. Участие в голосованиях (не сидел молча)
+//   6. Умение уходить от подозрения (чужак): против тебя голосовали, но выстоял — плюс
+//   7. Коэффициент сложности роли (играть следопытом/лекарем сложнее — вес выше)
+//
+// Итоговый MVP = 60% объективного рейтинга + 40% народного голосования.
+
+export interface MvpFactor { label: string; points: number; }
+
+export interface MvpRating {
+  userId: number;
+  rating: number;
+  role: string | null;
+  factors: MvpFactor[];
+}
+
+export function computeMvpRatings(
+  moduleId: string,
+  results: ResultsRow[],
+  ctx: any,
+): MvpRating[] {
+  if (moduleId !== 'mountain_aul' || !results.length || !ctx?.players) return [];
+
+  const ROLE_MULTIPLIER: Record<string, number> = {
+    civilian: 1.0,
+    tamada: 1.1,
+    mistress: 1.1,
+    mafia: 1.05,
+    commissar: 1.15,
+    doctor: 1.15,
+  };
+
+  const statsByUser = new Map<number, Record<string, any>>();
+  for (const r of results) statsByUser.set(r.userId, r.stats || {});
+
+  // Сколько голосов было подано против каждого игрока по всем раундам
+  const votesAgainst: Record<number, number> = {};
+  if (Array.isArray(ctx.votes)) {
+    for (const v of ctx.votes) {
+      for (const targetId of Object.values(v.cast || {})) {
+        if (targetId !== null && targetId !== undefined) {
+          votesAgainst[targetId as number] = (votesAgainst[targetId as number] || 0) + 1;
+        }
+      }
+    }
+  }
+
+  const maxDeathDay = Math.max(
+    1,
+    ...ctx.players.map((p: any) => p.deathDay || 0),
+    ctx.dayNumber || 1,
+  );
+
+  const out: MvpRating[] = [];
+
+  for (const p of ctx.players) {
+    const st = statsByUser.get(p.userId) || {};
+    const factors: MvpFactor[] = [];
+    let base = 0;
+    const add = (label: string, points: number) => {
+      if (points === 0) return;
+      base += points;
+      factors.push({ label, points: Math.round(points * 10) / 10 });
+    };
+
+    // 1. Результат команды
+    if (ctx.winner === 'town' || ctx.winner === 'mafia') {
+      add(ctx.winner === p.team ? 'Победа команды' : 'Поражение команды', ctx.winner === p.team ? 25 : 0);
+    }
+
+    // 2. Выживаемость
+    if (p.survived) add('Прожил весь матч', 10);
+    else if (p.deathDay) add('Продержался до дня ' + p.deathDay, Math.round((p.deathDay / maxDeathDay) * 7 * 10) / 10);
+
+    // 3. Польза роли
+    if (p.team === 'mafia') {
+      add('Успешные ночные удары', (st.kills ?? 0) * 8);
+      if (p.survived && !p.exiledByVote) add('Ни разу не раскрыт', 6);
+    } else {
+      add('Верные проверки следопыта', (st.correctChecks ?? 0) * 9);
+      add('Спасения лекаря', (st.saves ?? 0) * 10);
+      add('Блокировки заговорщика', (st.blocks ?? 0) * 6);
+    }
+
+    // 4. Точность голосований
+    if (Array.isArray(ctx.votes)) {
+      let correctLynch = 0;
+      let wrongLynch = 0;
+      let castCount = 0;
+      for (const v of ctx.votes) {
+        const myVote = (v.cast || {})[p.userId];
+        if (myVote === null || myVote === undefined) continue;
+        castCount++;
+        if (v.eliminated !== null && v.eliminated !== undefined) {
+          if (myVote === v.eliminated) {
+            if (v.eliminatedTeam === 'mafia') correctLynch++;
+            else wrongLynch++;
+          }
+        }
+      }
+      add('Точный голос (изгнал чужака)', correctLynch * 5);
+      if (wrongLynch > 0) add('Голосовал на изгнание невиновного', -wrongLynch * 3);
+      add('Участие в голосованиях', Math.min(castCount * 1, 5));
+    }
+
+    // 6. Уход от подозрения / давление на игрока
+    const suspicion = votesAgainst[p.userId] || 0;
+    if (suspicion > 0) {
+      if (p.team === 'mafia' && !p.exiledByVote) add('Выстоял под подозрением (блеф)', suspicion * 1.5);
+      else if (p.team === 'town' && !p.exiledByVote) add('Под подозрением аула', -suspicion * 1);
+    }
+
+    // 7. Коэффициент сложности роли
+    const mult = ROLE_MULTIPLIER[p.role] ?? 1.0;
+    const rating = Math.round(base * mult * 10) / 10;
+
+    out.push({
+      userId: p.userId,
+      rating: Math.max(0, rating),
+      role: p.role ?? null,
+      factors: factors.sort((a, b) => Math.abs(b.points) - Math.abs(a.points)),
+    });
+  }
+
+  return out.sort((a, b) => b.rating - a.rating);
+}
+
 // ==================== ГОЛОСОВАНИЕ ЗА MVP ====================
 
 export interface MvpSession {
@@ -251,6 +386,7 @@ export interface MvpSession {
   candidates: Array<{ userId: number; nickname: string }>;
   votes: Map<number, number>;       // voterId -> targetUserId
   timer: NodeJS.Timeout | null;
+  ratings: MvpRating[];             // объективный рейтинг по многофакторному алгоритму
 }
 
 export const mvpSessions = new Map<number, MvpSession>(); // roomId -> session
@@ -261,9 +397,16 @@ export function startMvpVoting(
   moduleId: string,
   participants: Array<{ userId: number; nickname: string }>,
   broadcast: (event: string, data: any) => void,
+  performance?: { results: ResultsRow[]; ctx: any } | null,
 ): MvpSession | null {
   const cfg = getAwardConfig();
   if (!cfg.enabled || participants.length < 4) return null; // MVP — только в больших компаниях
+
+  // Объективный рейтинг каждого игрока (многофакторный алгоритм)
+  let ratings: MvpRating[] = [];
+  try {
+    ratings = computeMvpRatings(moduleId, performance?.results || [], performance?.ctx || null);
+  } catch (e) { console.error('[mvp-rating]', e); }
 
   const session: MvpSession = {
     roomId, matchId, moduleId,
@@ -271,6 +414,7 @@ export function startMvpVoting(
     candidates: participants,
     votes: new Map(),
     timer: null,
+    ratings,
   };
   mvpSessions.set(roomId, session);
 
@@ -295,17 +439,24 @@ export function castMvpVote(roomId: number, voterId: number, targetUserId: numbe
 export function mvpView(s: MvpSession) {
   const counts: Record<number, number> = {};
   for (const target of s.votes.values()) counts[target] = (counts[target] || 0) + 1;
+  const ratingByUser = new Map(s.ratings.map(r => [r.userId, r.rating]));
   return {
     roomId: s.roomId,
     matchId: s.matchId,
     endsAt: s.endsAt,
-    candidates: s.candidates,
+    candidates: s.candidates
+      .map(c => ({ ...c, rating: ratingByUser.get(c.userId) ?? null }))
+      .sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1)),
     counts,
     votedCount: s.votes.size,
     totalVoters: s.candidates.length,
   };
 }
 
+/**
+ * Итог MVP: 60% объективного рейтинга (многофакторный алгоритм) + 40% голосов игроков.
+ * Если никто не голосовал, но алгоритм доступен — MVP присуждается по алгоритму.
+ */
 export function finishMvpVoting(roomId: number, broadcast: (event: string, data: any) => void): void {
   const s = mvpSessions.get(roomId);
   if (!s) return;
@@ -314,25 +465,41 @@ export function finishMvpVoting(roomId: number, broadcast: (event: string, data:
 
   const counts: Record<number, number> = {};
   for (const target of s.votes.values()) counts[target] = (counts[target] || 0) + 1;
+  const maxVotes = Math.max(0, ...s.candidates.map(c => counts[c.userId] || 0));
+  const maxRating = Math.max(0, ...s.ratings.map(r => r.rating), 1);
+  const ratingByUser = new Map(s.ratings.map(r => [r.userId, r.rating]));
+
   let winnerId: number | null = null;
-  let maxVotes = 0;
+  let bestScore = -1;
+  let bestVotes = 0;
   for (const c of s.candidates) {
-    const cnt = counts[c.userId] || 0;
-    if (cnt > maxVotes) { maxVotes = cnt; winnerId = c.userId; }
+    const v = counts[c.userId] || 0;
+    const r = ratingByUser.get(c.userId) ?? 0;
+    const voteShare = maxVotes > 0 ? v / maxVotes : 0;
+    const ratingShare = s.ratings.length > 0 ? r / maxRating : 0;
+    const score = s.ratings.length > 0
+      ? Math.round(ratingShare * 60 + voteShare * 40)
+      : v * 100; // нет алгоритма (другая игра) — считаем только по голосам
+    if (score > bestScore || (score === bestScore && v > bestVotes)) {
+      bestScore = score; bestVotes = v; winnerId = c.userId;
+    }
   }
 
-  if (winnerId === null || maxVotes === 0) {
+  if (winnerId === null || (maxVotes === 0 && s.ratings.length === 0)) {
     broadcast('match:mvp-result', { roomId: s.roomId, matchId: s.matchId, mvp: null, message: 'Никто не набрал голосов — MVP не присуждён' });
     return;
   }
 
   const cfg = getAwardConfig();
   const nickname = s.candidates.find(c => c.userId === winnerId)?.nickname || `#${winnerId}`;
+  const rating = ratingByUser.get(winnerId) ?? null;
+  const topFactors = (s.ratings.find(r => r.userId === winnerId)?.factors || [])
+    .filter(f => f.points > 0).slice(0, 3).map(f => `${f.label}: +${f.points}`);
 
   if (cfg.mvp > 0) {
     try {
       credit(winnerId, cfg.mvp, {
-        reason: 'MVP по голосам игроков',
+        reason: 'MVP партии (алгоритм + голоса)',
         sourceType: 'award_mvp',
         sourceId: s.matchId,
       });
@@ -349,18 +516,21 @@ export function finishMvpVoting(roomId: number, broadcast: (event: string, data:
   try {
     recordChronicleEvent({
       type: 'award',
-      title: `MVP партии — ${nickname} (${maxVotes} гол.)`,
+      title: `MVP партии — ${nickname}` + (rating !== null ? ` (рейтинг ${rating}, ${maxVotes} гол.)` : ` (${maxVotes} гол.)`),
       gameModuleId: s.moduleId,
       roomId: s.roomId,
       matchId: s.matchId,
       actorUserId: winnerId,
-      payload: { awardType: 'mvp', votes: maxVotes, prize: cfg.mvp },
+      payload: {
+        awardType: 'mvp', votes: maxVotes, prize: cfg.mvp,
+        rating, topFactors,
+      },
     });
   } catch {}
 
   broadcast('match:mvp-result', {
     roomId: s.roomId,
     matchId: s.matchId,
-    mvp: { userId: winnerId, nickname, votes: maxVotes, prize: cfg.mvp },
+    mvp: { userId: winnerId, nickname, votes: maxVotes, prize: cfg.mvp, rating, topFactors },
   });
 }

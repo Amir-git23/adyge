@@ -1,224 +1,538 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+
+// ==================== Вкладка «Кейсы» ====================
+// Карточки кейсов + полноценный редактор: шансы, предметы, pity, лимиты,
+// версии содержимого и симулятор. Цвет кейса подкрашивает его ключ.
+
+const COLOR_PRESETS = ['#22d3ee', '#8b5cf6', '#ec4899', '#f59e0b', '#ef4444', '#4ade80', '#eab308', '#f97316', '#94a3b8', '#facc15'];
 
 export function CasesTab() {
   const [cases, setCases] = useState<any[]>([]);
   const [items, setItems] = useState<any[]>([]);
   const [rarities, setRarities] = useState<any[]>([]);
   const [showNew, setShowNew] = useState(false);
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [err, setErr] = useState('');
 
   async function load() {
-    const [c, i, r] = await Promise.all([
-      api('/api/admin/cases'),
-      api('/api/admin/items?includeArchived=1'),
-      api('/api/admin/items/rarities'),
-    ]);
-    setCases(c.cases); setItems(i.items); setRarities(r.rarities);
+    try {
+      const [c, i, r] = await Promise.all([
+        api('/api/admin/cases'),
+        api('/api/admin/items?includeArchived=1'),
+        api('/api/admin/items/rarities'),
+      ]);
+      setCases(c.cases || []); setItems(i.items || []); setRarities(r.rarities || []);
+      setErr('');
+    } catch (e: any) { setErr(e.message); }
   }
   useEffect(() => { load(); }, []);
 
-  async function simulate(id: number) {
-    try {
-      const r = await api(`/api/admin/cases/${id}/simulate`, { method: 'POST', body: JSON.stringify({ n: 10000 }) });
-      const rr = r.result;
-      const top = Object.entries(rr.byRarity).sort((a: any, b: any) => b[1] - a[1])
-        .map(([k, v]: any) => `${k}: ${(v / rr.total * 100).toFixed(2)}%`).join('\n');
-      alert(`Симуляция ${rr.total}:\n${top}\n\nPity сработал: ${rr.pityTriggers}`);
-    } catch (e: any) { alert(e.message); }
-  }
-  async function toggle(c: any) {
-    await api(`/api/admin/cases/${c.id}`, { method: 'PATCH', body: JSON.stringify({ active: !c.active }) });
-    load();
-  }
+  const itemsById = useMemo(() => new Map(items.map((i: any) => [i.id, i])), [items]);
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h1 style={{ fontSize: 26, margin: 0 }}>Кейсы и лотереи</h1>
-        <button onClick={() => setShowNew(!showNew)} style={btn}>{showNew ? 'Отмена' : '+ Новый'}</button>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h1 style={{ fontSize: 26, margin: 0 }}>Кейсы и лотереи</h1>
+          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 4 }}>
+            {cases.filter(c => c.active).length} активных из {cases.length} · цвет кейса автоматически красит его ключ
+          </div>
+        </div>
+        <button onClick={() => { setShowNew(!showNew); setOpenId(null); }} style={btn}>{showNew ? 'Свернуть форму' : '+ Создать кейс'}</button>
       </div>
+      {err && <div style={{ padding: 10, background: '#ef444422', border: '1px solid #ef444455', borderRadius: 9, marginBottom: 12, fontSize: 12, color: '#f87171' }}>{err}</div>}
 
-      {showNew && <NewCaseForm items={items} rarities={rarities} onCreated={() => { setShowNew(false); load(); }} />}
+      {showNew && (
+        <CaseEditor
+          mode="new"
+          items={items} rarities={rarities}
+          onDone={() => { setShowNew(false); load(); }}
+          onCancel={() => setShowNew(false)}
+        />
+      )}
 
-      <div style={cardStyle}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Тип</th><th style={th}>Стоимость</th><th style={th}>Версия</th><th style={th}>Активен</th><th style={th}></th></tr></thead>
-          <tbody>
-            {cases.map(c => {
-              const isLottery = (c.kind || 'box') === 'lottery';
-              return (
-                <tr key={c.id} style={tbodyRow}>
-                  <td style={td}>{c.id}</td>
-                  <td style={td}><code style={{ fontSize: 11, color: '#22d3ee' }}>{c.code}</code></td>
-                  <td style={td}>{c.name}</td>
-                  <td style={td}>
-                    <span style={{
-                      padding: '2px 8px', fontSize: 10, fontWeight: 700,
-                      background: isLottery ? '#f59e0b33' : '#22d3ee33',
-                      color: isLottery ? '#f59e0b' : '#22d3ee', borderRadius: 6,
-                    }}>{isLottery ? 'ЛОТЕРЕЯ' : 'КЕЙС'}</span>
-                  </td>
-                  <td style={td}>{isLottery ? `${c.ticketPrice} жьгъе` : `🔑 ${c.keyName}`}</td>
-                  <td style={td}>v{c.activeVersionNumber || '?'}</td>
-                  <td style={td}>{c.active ? '✅' : '❌'}</td>
-                  <td style={td}>
-                    <button onClick={() => simulate(c.id)} style={sBtn}>Симулятор</button>{' '}
-                    <button onClick={() => toggle(c)} style={sBtn}>{c.active ? 'Off' : 'On'}</button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {cases.length === 0 && (
+          <div style={{ ...cardStyle, textAlign: 'center', padding: 30, opacity: 0.7 }}>
+            Кейсов пока нет. Нажми «+ Создать кейс».
+          </div>
+        )}
+        {cases.map(c => (
+          <CaseCard
+            key={c.id}
+            c={c}
+            items={items} rarities={rarities} itemsById={itemsById}
+            open={openId === c.id}
+            onToggleOpen={() => setOpenId(openId === c.id ? null : c.id)}
+            onChanged={load}
+          />
+        ))}
       </div>
     </div>
   );
 }
 
-function NewCaseForm({ items, rarities, onCreated }: any) {
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [kind, setKind] = useState<'box' | 'lottery'>('box');
-  const [ticketPrice, setTicketPrice] = useState('');
-  const [keyItemId, setKeyItemId] = useState('');
-  const [tiers, setTiers] = useState<Array<{ rarityId: number; weight: number }>>([]);
-  const [itemsSel, setItemsSel] = useState<Array<{ itemId: number; rarityId: number; weight: number }>>([]);
-  const [pityRarityId, setPityRarityId] = useState('');
-  const [pityN, setPityN] = useState('');
-  const [dailyLimit, setDailyLimit] = useState('');
+// ==================== Карточка кейса ====================
 
-  const keys = items.filter((i: any) => i.category === 'key');
+function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged }: any) {
+  const isLottery = (c.kind || 'box') === 'lottery';
+  const color: string = c.color || (isLottery ? '#f59e0b' : '#22d3ee');
+  const tiers = c.tiers || [];
+  const contents = c.items || [];
+  const tierTotal = tiers.reduce((s: number, t: any) => s + (t.weight || 0), 0);
+  const pity = (c.pityRules && c.pityRules[0]) || null;
+  const rarityById = new Map(rarities.map((r: any) => [r.id, r]));
+  const pityRarityName = pity ? rarityById.get(pity.minRarityId)?.name : null;
 
-  function addTier() {
-    if (!rarities.length) return;
-    setTiers([...tiers, { rarityId: rarities[0].id, weight: 10 }]);
-  }
-  function addItem() {
-    if (!items.length || !rarities.length) return;
-    setItemsSel([...itemsSel, { itemId: items[0].id, rarityId: rarities[0].id, weight: 10 }]);
-  }
+  // Шанс каждого предмета = доля редкости × доля внутри редкости
+  const chances = useMemo(() => {
+    const tierProb: Record<number, number> = {};
+    for (const t of tiers) tierProb[t.rarityId] = tierTotal > 0 ? t.weight / tierTotal : 0;
+    return contents.map((it: any) => {
+      const siblings = contents.filter((x: any) => x.rarityId === it.rarityId);
+      const sTotal = siblings.reduce((s: number, x: any) => s + (x.weight || 0), 0);
+      return { ...it, chance: (tierProb[it.rarityId] || 0) * (sTotal > 0 ? (it.weight || 0) / sTotal : 0) };
+    }).sort((a: any, b: any) => b.chance - a.chance);
+  }, [tiers, contents, tierTotal]);
 
-  async function create() {
-    if (!code || !name || !keyItemId) return alert('Заполни code/name/ключ');
-    if (!tiers.length || !itemsSel.length) return alert('Добавь веса и предметы');
-    if (kind === 'lottery' && !ticketPrice) return alert('Для лотереи укажи цену билета');
+  async function simulate() {
     try {
-      await api('/api/admin/cases', {
-        method: 'POST',
-        body: JSON.stringify({
-          code: code.trim(), name: name.trim(), keyItemId: parseInt(keyItemId, 10),
-          kind,
-          ticketPrice: kind === 'lottery' ? parseInt(ticketPrice, 10) : null,
-          tiers, items: itemsSel,
-          pity: pityRarityId && pityN ? { minRarityId: parseInt(pityRarityId, 10), thresholdN: parseInt(pityN, 10) } : null,
-          dailyLimit: dailyLimit ? parseInt(dailyLimit, 10) : null,
-        }),
-      });
-      onCreated();
+      const r = await api(`/api/admin/cases/${c.id}/simulate`, { method: 'POST', body: JSON.stringify({ n: 10000 }) });
+      const rr = r.result;
+      const top = Object.entries(rr.byRarity).sort((a: any, b: any) => b[1] - a[1])
+        .map(([k, v]: any) => `  ${k}: ${(v / rr.total * 100).toFixed(2)}%`).join('\n');
+      alert(`Симуляция ${rr.total} открытий:\n${top}\n\nPity сработал: ${rr.pityTriggers} раз`);
     } catch (e: any) { alert(e.message); }
+  }
+  async function toggleActive() {
+    try { await api(`/api/admin/cases/${c.id}`, { method: 'PATCH', body: JSON.stringify({ active: !c.active }) }); onChanged(); }
+    catch (e: any) { alert(e.message); }
+  }
+  async function archive() {
+    if (!confirm(`Архивировать «${c.name}»? Кейс скроется из магазина и сrossoff.`)) return;
+    try { await api(`/api/admin/cases/${c.id}/archive`, { method: 'POST' }); onChanged(); }
+    catch (e: any) { alert(e.message); }
   }
 
   return (
-    <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid #22d3ee55' }}>
-      <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>Новый кейс / лотерея</div>
+    <div style={{
+      ...cardStyle,
+      borderLeft: `4px solid ${color}`,
+      boxShadow: open ? `0 0 24px ${color}33` : 'none',
+    }}>
+      {/* Шапка карточки */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{
+          width: 46, height: 46, borderRadius: 12, flexShrink: 0, fontSize: 24,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          background: `${color}1c`, border: `1px solid ${color}55`,
+          filter: `drop-shadow(0 0 6px ${color}66)`,
+        }}>{isLottery ? '🎟' : '🎁'}</div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        {(['box', 'lottery'] as const).map(k => (
-          <button key={k} onClick={() => setKind(k)} style={{
-            flex: 1, padding: '12px 16px', fontSize: 13, fontWeight: 700,
-            background: kind === k ? 'linear-gradient(90deg,#22d3ee,#8b5cf6)' : '#12172e',
-            color: kind === k ? '#fff' : '#a9b2cc',
-            border: kind === k ? 'none' : '1px solid #242b52',
-            borderRadius: 10, cursor: 'pointer',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
-          }}>
-            <span style={{ fontSize: 22 }}>{k === 'box' ? '🎁' : '🎟'}</span>
-            <span>{k === 'box' ? 'Кейс (рулетка)' : 'Лотерея (билет)'}</span>
-            <span style={{ fontSize: 10, opacity: 0.7, fontWeight: 400 }}>
-              {k === 'box' ? 'Открывается за ключ' : 'Открывается за валюту'}
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 16, fontWeight: 800 }}>{c.name}</span>
+            <span style={{ padding: '2px 8px', fontSize: 10, fontWeight: 800, background: `${color}2a`, color, borderRadius: 6, letterSpacing: 1 }}>
+              {isLottery ? 'ЛОТЕРЕЯ' : 'КЕЙС'}
             </span>
-          </button>
-        ))}
+            {!c.active && <span style={{ padding: '2px 8px', fontSize: 10, fontWeight: 800, background: '#ef44442a', color: '#f87171', borderRadius: 6 }}>ВЫКЛ</span>}
+            {c.archivedAt && <span style={{ padding: '2px 8px', fontSize: 10, fontWeight: 800, background: '#94a3b82a', color: '#94a3b8', borderRadius: 6 }}>АРХИВ</span>}
+          </div>
+          <div style={{ fontSize: 11, opacity: 0.6, marginTop: 3, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <code style={{ color }}>{c.code}</code>
+            <span>{isLottery ? `билет ${c.ticketPrice} жьгъе` : `🔑 ${c.keyName}`}</span>
+            <span>v{c.activeVersionNumber || '—'}</span>
+            <span>{contents.length} предметов</span>
+            {pity && <span>pity: {pity.thresholdN}+ → {pityRarityName || `редкость ${pity.minRarityId}`}</span>}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button onClick={onToggleOpen} style={{ ...sBtn, background: open ? '#8b5cf6' : '#22d3ee' }}>{open ? 'Закрыть' : 'Редактор'}</button>
+          <button onClick={simulate} style={ghostBtn}>Симулятор</button>
+          <button onClick={toggleActive} style={ghostBtn}>{c.active ? 'Выключить' : 'Включить'}</button>
+          <button onClick={archive} style={{ ...ghostBtn, color: '#f87171', borderColor: '#ef444455' }}>Архив</button>
+        </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
-        <input placeholder="code" value={code} onChange={e => setCode(e.target.value)} style={inp()} />
-        <input placeholder="Название" value={name} onChange={e => setName(e.target.value)} style={inp()} />
-        {kind === 'box' ? (
-          <select value={keyItemId} onChange={e => setKeyItemId(e.target.value)} style={inp()}>
-            <option value="">— ключ —</option>
-            {keys.map((k: any) => <option key={k.id} value={k.id}>{k.name} (#{k.id})</option>)}
-          </select>
-        ) : (
-          <input placeholder="Цена билета (жьгъе)" value={ticketPrice}
-            onChange={e => setTicketPrice(e.target.value.replace(/\D/g, ''))} style={inp()} />
-        )}
-      </div>
-
-      {kind === 'lottery' && (
-        <div style={{ padding: 10, background: '#f59e0b15', border: '1px solid #f59e0b44', borderRadius: 10, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
-          💡 Лотерея всё равно требует поле <code>keyItemId</code> в БД — выбери любой существующий ключ как заглушку. Игроки будут платить валюту, а не ключ.
+      {/* Мини-превью содержимого */}
+      {!open && chances.length > 0 && (
+        <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {chances.slice(0, 8).map((it: any) => (
+            <span key={it.itemId} style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5,
+              fontSize: 10.5, fontWeight: 700, padding: '3px 8px', borderRadius: 7,
+              background: 'rgba(0,0,0,0.3)', border: `1px solid ${(it.rarityColor || '#94a3b8')}44`,
+            }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
+              {(itemsById.get(it.itemId)?.name) || `#${it.itemId}`}
+              <span style={{ opacity: 0.6 }}>{(it.chance * 100).toFixed(1)}%</span>
+            </span>
+          ))}
+          {chances.length > 8 && <span style={{ fontSize: 10.5, opacity: 0.5, alignSelf: 'center' }}>+{chances.length - 8} ещё</span>}
         </div>
       )}
 
-      {kind === 'lottery' && (
-        <div style={{ marginBottom: 12 }}>
-          <select value={keyItemId} onChange={e => setKeyItemId(e.target.value)} style={inp()}>
-            <option value="">— заглушка-ключ —</option>
-            {keys.map((k: any) => <option key={k.id} value={k.id}>{k.name} (#{k.id})</option>)}
-          </select>
-        </div>
+      {/* Редактор */}
+      {open && (
+        <CaseEditor
+          mode="edit"
+          c={c} items={items} rarities={rarities}
+          onDone={() => { onChanged(); }}
+          onCancel={onToggleOpen}
+        />
       )}
-
-      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Веса редкостей</div>
-      {tiers.map((t, i) => (
-        <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
-          <select value={t.rarityId} onChange={e => { const n = [...tiers]; n[i].rarityId = parseInt(e.target.value, 10); setTiers(n); }} style={inp()}>
-            {rarities.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
-          <input type="number" value={t.weight} onChange={e => { const n = [...tiers]; n[i].weight = parseInt(e.target.value) || 1; setTiers(n); }} style={inp(90)} />
-          <button onClick={() => setTiers(tiers.filter((_, j) => j !== i))} style={sBtn}>✕</button>
-        </div>
-      ))}
-      <button onClick={addTier} style={sBtn}>+ редкость</button>
-
-      <div style={{ fontSize: 13, fontWeight: 700, margin: '16px 0 8px' }}>Предметы</div>
-      {itemsSel.map((it, i) => (
-        <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
-          <select value={it.itemId} onChange={e => { const n = [...itemsSel]; n[i].itemId = parseInt(e.target.value, 10); setItemsSel(n); }} style={inp()}>
-            {items.map(itm => <option key={itm.id} value={itm.id}>{itm.name} (#{itm.id})</option>)}
-          </select>
-          <select value={it.rarityId} onChange={e => { const n = [...itemsSel]; n[i].rarityId = parseInt(e.target.value, 10); setItemsSel(n); }} style={inp()}>
-            {rarities.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-          </select>
-          <input type="number" value={it.weight} onChange={e => { const n = [...itemsSel]; n[i].weight = parseInt(e.target.value) || 1; setItemsSel(n); }} style={inp(90)} />
-          <button onClick={() => setItemsSel(itemsSel.filter((_, j) => j !== i))} style={sBtn}>✕</button>
-        </div>
-      ))}
-      <button onClick={addItem} style={sBtn}>+ предмет</button>
-
-      <div style={{ marginTop: 16, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <select value={pityRarityId} onChange={e => setPityRarityId(e.target.value)} style={inp(180)}>
-          <option value="">— pity редкость —</option>
-          {rarities.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
-        <input placeholder="pity через N" value={pityN} onChange={e => setPityN(e.target.value.replace(/\D/g, ''))} style={inp(140)} />
-        <input placeholder="Дневной лимит" value={dailyLimit} onChange={e => setDailyLimit(e.target.value.replace(/\D/g, ''))} style={inp(140)} />
-      </div>
-
-      <button onClick={create} style={{ ...btn, marginTop: 16 }}>Создать</button>
     </div>
   );
 }
+
+// ==================== Редактор кейса (создание / правка) ====================
+
+function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
+  const isNew = mode === 'new';
+  const isLottery0 = isNew ? 'box' : (c.kind || 'box');
+  const [kind, setKind] = useState<'box' | 'lottery'>(isLottery0);
+  const [name, setName] = useState(isNew ? '' : c.name);
+  const [code, setCode] = useState(isNew ? '' : c.code);
+  const [description, setDescription] = useState(isNew ? '' : (c.description || ''));
+  const [ticketPrice, setTicketPrice] = useState(isNew ? '' : String(c.ticketPrice || ''));
+  const [keyItemId, setKeyItemId] = useState(isNew ? '' : String(c.keyItemId || ''));
+  const [color, setColor] = useState<string>(isNew ? COLOR_PRESETS[0] : (c.color || COLOR_PRESETS[0]));
+  const [dailyLimit, setDailyLimit] = useState(isNew ? '' : String(((c as any).dailyLimit ?? '') === 'null' ? '' : ((c as any).dailyLimit ?? '')));
+  const [tiers, setTiers] = useState<Array<{ rarityId: number; weight: number }>>(
+    isNew
+      ? rarities.map((r: any, i: number) => ({ rarityId: r.id, weight: [50, 30, 12, 6, 2][i] ?? 5 }))
+      : (c.tiers || []).map((t: any) => ({ rarityId: t.rarityId, weight: t.weight })),
+  );
+  const [contents, setContents] = useState<Array<{ itemId: number; rarityId: number; weight: number }>>(
+    isNew ? [] : (c.items || []).map((it: any) => ({ itemId: it.itemId, rarityId: it.rarityId, weight: it.weight })),
+  );
+  const [pityRarityId, setPityRarityId] = useState(isNew ? '' : String((c.pityRules?.[0]?.minRarityId) || ''));
+  const [pityN, setPityN] = useState(isNew ? '' : String((c.pityRules?.[0]?.thresholdN) || ''));
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [okMsg, setOkMsg] = useState('');
+  const [search, setSearch] = useState('');
+
+  const keys = items.filter((i: any) => i.category === 'key' && !i.archived);
+  const filteredItems = items.filter((i: any) => {
+    if (i.archived) return false;
+    if (!search.trim()) return true;
+    return String(i.name).toLowerCase().includes(search.toLowerCase()) || String(i.code || '').includes(search.toLowerCase());
+  });
+  const rarityById = useMemo(() => new Map(rarities.map((r: any) => [r.id, r])), [rarities]);
+
+  const tierTotal = tiers.reduce((s, t) => s + t.weight, 0);
+  const tierProb = (rid: number) => {
+    const t = tiers.find(x => x.rarityId === rid);
+    return tierTotal > 0 && t ? t.weight / tierTotal : 0;
+  };
+  const itemChance = (rid: number, weight: number) => {
+    const siblings = contents.filter(x => x.rarityId === rid);
+    const sTotal = siblings.reduce((s, x) => s + x.weight, 0);
+    return tierProb(rid) * (sTotal > 0 ? weight / sTotal : 0);
+  };
+
+  // Общие веса редкости в предметах — чтобы видеть, что какая редкость заполнена
+  const rarityCoverage = useMemo(() => {
+    const m: Record<number, number> = {};
+    for (const it of contents) m[it.rarityId] = (m[it.rarityId] || 0) + 1;
+    return m;
+  }, [contents]);
+
+  function autoCode() {
+    if (!isNew) return;
+    const base = name.trim().toLowerCase()
+      .replace(/[^a-zа-я0-9\s_-]/gi, '')
+      .replace(/\s+/g, '_');
+    setCode(base || code);
+  }
+
+  async function saveMain() {
+    setBusy(true); setErr(''); setOkMsg('');
+    try {
+      if (isNew) {
+        if (!code.trim() || !name.trim() || !keyItemId) throw new Error('Заполни код, название и выбери ключ');
+        if (!tiers.length || !contents.length) throw new Error('Добавь редкости и хотя бы один предмет');
+        if (kind === 'lottery' && !ticketPrice) throw new Error('Для лотереи нужна цена билета');
+        await api('/api/admin/cases', {
+          method: 'POST',
+          body: JSON.stringify({
+            code: code.trim(), name: name.trim(), description: description.trim() || undefined,
+            keyItemId: parseInt(keyItemId, 10), kind,
+            ticketPrice: kind === 'lottery' ? parseInt(ticketPrice, 10) : null,
+            color, tiers, items: contents,
+            pity: pityRarityId && pityN ? { minRarityId: parseInt(pityRarityId, 10), thresholdN: parseInt(pityN, 10) } : null,
+            dailyLimit: dailyLimit ? parseInt(dailyLimit, 10) : null,
+          }),
+        });
+        onDone();
+      } else {
+        const patch: any = {
+          name: name.trim(), description: description.trim(),
+          color, kind, active: c.active,
+        };
+        if (kind === 'lottery') {
+          if (!ticketPrice) throw new Error('Для лотереи нужна цена билета');
+          patch.ticketPrice = parseInt(ticketPrice, 10);
+        }
+        if (keyItemId) patch.keyItemId = parseInt(keyItemId, 10);
+        await api(`/api/admin/cases/${c.id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+        if (dailyLimit) await api(`/api/admin/cases/${c.id}/limits`, { method: 'POST', body: JSON.stringify({ defaultDailyLimit: parseInt(dailyLimit, 10) }) });
+        setOkMsg('Основное сохранено');
+        onDone();
+      }
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  async function saveVersion(activate: boolean) {
+    setBusy(true); setErr(''); setOkMsg('');
+    try {
+      if (!contents.length) throw new Error('Добавь хотя бы один предмет');
+      if (!tiers.length) throw new Error('Нужны веса редкостей');
+      await api(`/api/admin/cases/${c.id}/versions`, {
+        method: 'POST',
+        body: JSON.stringify({
+          tiers, items: contents,
+          pity: pityRarityId && pityN ? { minRarityId: parseInt(pityRarityId, 10), thresholdN: parseInt(pityN, 10) } : null,
+          activate,
+        }),
+      });
+      setOkMsg(activate ? 'Новая версия создана и активирована' : 'Черновик версии сохранён (не активен)');
+      onDone();
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  const colorLabel = color.toUpperCase();
+
+  return (
+    <div style={{ marginTop: 14, borderTop: `1px solid ${color}33`, paddingTop: 14 }}>
+      {/* Тип */}
+      {isNew && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          {(['box', 'lottery'] as const).map(k => (
+            <button key={k} onClick={() => setKind(k)} style={{
+              flex: 1, padding: 12, fontSize: 13, fontWeight: 700, cursor: 'pointer',
+              background: kind === k ? `${color}22` : '#0a0e1f',
+              color: kind === k ? color : '#a9b2cc',
+              border: kind === k ? `1px solid ${color}` : '1px solid #242b52',
+              borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+            }}>
+              <span style={{ fontSize: 22 }}>{k === 'box' ? '🎁' : '🎟'}</span>
+              <span>{k === 'box' ? 'Кейс — открывается ключом' : 'Лотерея — открывается за жьгъэ'}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Основные поля */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginBottom: 10 }}>
+        {isNew ? (
+          <>
+            <input placeholder="Название, напр. «Золотой аул»" value={name} onChange={e => { setName(e.target.value); autoCode(); }} style={inp()} />
+            <input placeholder="Код (a-z, цифры, _)" value={code} onChange={e => setCode(e.target.value)} style={inp()} />
+          </>
+        ) : (
+          <input placeholder="Название" value={name} onChange={e => setName(e.target.value)} style={inp()} />
+        )}
+        {kind === 'box' ? (
+          <select value={keyItemId} onChange={e => setKeyItemId(e.target.value)} style={inp()}>
+            <option value="">— ключ для открытия —</option>
+            {keys.map((k: any) => <option key={k.id} value={k.id}>{k.name} (#{k.id}){k.color ? '' : ' · без цвета'}</option>)}
+          </select>
+        ) : (
+          <input placeholder="Цена билета (жьгъе)" value={ticketPrice} onChange={e => setTicketPrice(e.target.value.replace(/\D/g, ''))} style={inp()} />
+        )}
+        <input placeholder="Дневной лимит открытий (пусто = без лимита)" value={dailyLimit} onChange={e => setDailyLimit(e.target.value.replace(/\D/g, ''))} style={inp()} />
+      </div>
+
+      <div style={{ marginBottom: 10 }}>
+        <input placeholder="Описание (показывается игрокам)" value={description} onChange={e => setDescription(e.target.value)} style={inp()} />
+      </div>
+
+      {/* Цвет кейса */}
+      <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75 }}>Цвет кейса (и его ключа):</div>
+        {COLOR_PRESETS.map(cl => (
+          <button key={cl} onClick={() => setColor(cl)} title={cl} style={{
+            width: 26, height: 26, borderRadius: '50%', cursor: 'pointer',
+            background: cl, border: color === cl ? '2px solid #fff' : '1px solid rgba(255,255,255,0.3)',
+            boxShadow: color === cl ? `0 0 10px ${cl}` : 'none',
+          }} />
+        ))}
+        <input type="color" value={colorLabel} onChange={e => setColor(e.target.value)} style={{ width: 34, height: 26, cursor: 'pointer', border: 'none', background: 'transparent' }} />
+        <span style={{ fontSize: 11, opacity: 0.5 }}>{colorLabel} · ключ «🔑» будет светиться этим цветом</span>
+      </div>
+
+      {/* Веса редкостей */}
+      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
+        <span>Шансы редкостей</span>
+        <span style={{ opacity: 0.6, fontWeight: 500 }}>сумма весов: {tierTotal}</span>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+        {tiers.map((t, i) => {
+          const r = rarityById.get(t.rarityId);
+          const pct = tierTotal > 0 ? (t.weight / tierTotal * 100) : 0;
+          return (
+            <div key={i} style={{
+              display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px',
+              borderRadius: 10, background: 'rgba(0,0,0,0.3)', border: `1px solid ${(r?.color || '#94a3b8')}55`,
+            }}>
+              <span style={{ width: 10, height: 10, borderRadius: '50%', background: r?.color || '#94a3b8' }} />
+              <select value={t.rarityId} onChange={e => { const n = [...tiers]; n[i].rarityId = parseInt(e.target.value, 10); setTiers(n); }} style={{ ...inp(110), padding: 6 }}>
+                {rarities.map((r2: any) => <option key={r2.id} value={r2.id}>{r2.name}</option>)}
+              </select>
+              <input type="number" min={1} value={t.weight} onChange={e => { const n = [...tiers]; n[i].weight = Math.max(1, parseInt(e.target.value) || 1); setTiers(n); }} style={{ ...inp(64), padding: 6 }} title="Вес" />
+              <span style={{ fontSize: 12, fontWeight: 800, color: r?.color, width: 52, textAlign: 'right' }}>{pct.toFixed(1)}%</span>
+              <button onClick={() => setTiers(tiers.filter((_, j) => j !== i))} style={delBtn}>✕</button>
+            </div>
+          );
+        })}
+        {rarities.length > 0 && (
+          <button onClick={() => {
+            const missing = rarities.find((r: any) => !tiers.some(t => t.rarityId === r.id));
+            if (missing) setTiers([...tiers, { rarityId: missing.id, weight: 5 }]);
+          }} style={addBtn}>+ редкость</button>
+        )}
+      </div>
+      {tiers.length > 0 && contents.length > 0 && (
+        <div style={{ height: 10, borderRadius: 5, overflow: 'hidden', display: 'flex', marginBottom: 14 }}>
+          {tiers.map((t, i) => {
+            const r = rarityById.get(t.rarityId);
+            const pct = tierTotal > 0 ? (t.weight / tierTotal * 100) : 0;
+            return <div key={i} style={{ width: `${pct}%`, background: r?.color || '#94a3b8' }} title={`${r?.name}: ${pct.toFixed(1)}%`} />;
+          })}
+        </div>
+      )}
+
+      {/* Предметы */}
+      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>
+        Предметы в кейсе {contents.length > 0 && <span style={{ opacity: 0.6, fontWeight: 500 }}>({contents.length})</span>}
+      </div>
+
+      {/* Поиск и добавление */}
+      {isNew && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+          <input placeholder="Поиск предмета…" value={search} onChange={e => setSearch(e.target.value)} style={inp()} />
+        </div>
+      )}
+      {isNew && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10, maxHeight: 150, overflowY: 'auto', padding: 6, background: 'rgba(0,0,0,0.25)', borderRadius: 10 }}>
+          {filteredItems.map((it: any) => (
+            <button key={it.id} onClick={() => {
+              if (contents.some(x => x.itemId === it.id)) return;
+              setContents([...contents, { itemId: it.id, rarityId: it.rarityId || rarities[0]?.id, weight: 10 }]);
+            }} style={{
+              display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700,
+              padding: '5px 9px', borderRadius: 8, cursor: 'pointer',
+              background: contents.some(x => x.itemId === it.id) ? `${it.rarityColor || '#94a3b8'}33` : 'rgba(255,255,255,0.05)',
+              border: `1px solid ${(it.rarityColor || '#94a3b8')}55`, color: '#e8ecf5',
+              opacity: contents.some(x => x.itemId === it.id) ? 0.45 : 1,
+            }}>
+              <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
+              {it.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Список положенных предметов с шансами */}
+      {contents.map((sel, i) => {
+        const info: any = [...items].find(x => x.id === sel.itemId);
+        const r = rarityById.get(sel.rarityId);
+        const ch = itemChance(sel.rarityId, sel.weight);
+        return (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
+            <span style={{ width: 14, height: 14, borderRadius: '50%', background: r?.color || '#94a3b8', flexShrink: 0 }} />
+            <select value={sel.itemId} onChange={e => {
+              const n = [...contents];
+              const newItemId = parseInt(e.target.value, 10);
+              const info2: any = [...items].find(x => x.id === newItemId);
+              n[i] = { itemId: newItemId, rarityId: info2?.rarityId || n[i].rarityId, weight: n[i].weight };
+              setContents(n);
+            }} style={{ ...inp(), maxWidth: 240 }} disabled={!isNew}>
+              {items.map((itm: any) => <option key={itm.id} value={itm.id}>{itm.name} (#{itm.id})</option>)}
+            </select>
+            <select value={sel.rarityId} onChange={e => { const n = [...contents]; n[i].rarityId = parseInt(e.target.value, 10); setContents(n); }} style={inp(120)}>
+              {rarities.map((r2: any) => <option key={r2.id} value={r2.id}>{r2.name}</option>)}
+            </select>
+            <input type="number" min={1} value={sel.weight} onChange={e => { const n = [...contents]; n[i].weight = Math.max(1, parseInt(e.target.value) || 1); setContents(n); }} style={inp(70)} title="Вес внутри редкости" />
+            <span style={{ fontSize: 12.5, fontWeight: 800, color: r?.color, width: 64, textAlign: 'right' }}>
+              {(ch * 100).toFixed(2)}%
+            </span>
+            <button onClick={() => setContents(contents.filter((_, j) => j !== i))} style={delBtn}>✕</button>
+            {info && <span style={{ fontSize: 10, opacity: 0.45 }}>{info.category}</span>}
+          </div>
+        );
+      })}
+      {!isNew && contents.length === 0 && (
+        <div style={{ fontSize: 12, opacity: 0.55, padding: '8px 0' }}>
+          Предметы берутся из активной версии. Добавь предметы и сохрани как новую версию.
+        </div>
+      )}
+      {!isNew && (
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0' }}>
+          <select value="" onChange={e => {
+            if (!e.target.value) return;
+            const id = parseInt(e.target.value, 10);
+            if (contents.some(x => x.itemId === id)) return;
+            const info: any = [...items].find(x => x.id === id);
+            setContents([...contents, { itemId: id, rarityId: info?.rarityId || rarities[0]?.id, weight: 10 }]);
+            setSearch('');
+          }} style={inp(220)}>
+            <option value="">+ добавить предмет в кейс…</option>
+            {items.filter((it: any) => !it.archived).map((it: any) => <option key={it.id} value={it.id}>{it.name} (#{it.id})</option>)}
+          </select>
+        </div>
+      )}
+
+      {/* Pity */}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75 }}>Pity (гарантия):</div>
+        <select value={pityRarityId} onChange={e => setPityRarityId(e.target.value)} style={inp(150)}>
+          <option value="">— выкл —</option>
+          {rarities.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+        <span style={{ fontSize: 12, opacity: 0.6 }}>не выпадало</span>
+        <input placeholder="N открытий" value={pityN} onChange={e => setPityN(e.target.value.replace(/\D/g, ''))} style={inp(110)} />
+        <span style={{ fontSize: 12, opacity: 0.6 }}>подряд → гарантированно</span>
+      </div>
+
+      {/* Ошибки / успех */}
+      {err && <div style={{ marginTop: 10, padding: 10, background: '#ef444422', border: '1px solid #ef444455', borderRadius: 9, fontSize: 12, color: '#f87171' }}>{err}</div>}
+      {okMsg && <div style={{ marginTop: 10, padding: 10, background: '#4ade8022', border: '1px solid #4ade8055', borderRadius: 9, fontSize: 12, color: '#4ade80' }}>{okMsg}</div>}
+
+      {/* Кнопки */}
+      <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {isNew ? (
+          <button onClick={saveMain} disabled={busy} style={btn}>{busy ? 'Создаём…' : 'Создать кейс'}</button>
+        ) : (
+          <>
+            <button onClick={saveMain} disabled={busy} style={btn}>Сохранить основное</button>
+            <button onClick={() => saveVersion(true)} disabled={busy} style={{ ...btn, background: 'linear-gradient(90deg,#8b5cf6,#ec4899)' }}>Сохранить предметы как новую версию (активировать)</button>
+            <button onClick={() => saveVersion(false)} disabled={busy} style={ghostBtn}>Черновик версии</button>
+          </>
+        )}
+        <button onClick={onCancel} style={ghostBtn}>{isNew ? 'Отмена' : 'Закрыть'}</button>
+      </div>
+      {!isNew && (
+        <div style={{ fontSize: 11, opacity: 0.5, marginTop: 8 }}>
+          «Сохранить основное» меняет название/цвет/ключ/лимит. Изменения предметов и шансов вступают в силу только через новую версию — так игроки не видят полусохранённые шансы.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ==================== Стили ====================
 
 const cardStyle: CSSProperties = {
   background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
   border: '1px solid #1f2544', borderRadius: 18, padding: 18,
 };
-const theadRow: CSSProperties = { textAlign: 'left', opacity: 0.6, fontSize: 11 };
-const tbodyRow: CSSProperties = { borderTop: '1px solid #1a2040', fontSize: 12 };
-const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
-const td: CSSProperties = { padding: '9px 10px' };
 const inp = (w?: number): CSSProperties => ({
   padding: 10, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5',
   border: '1px solid #242b52', borderRadius: 9, outline: 'none', width: w ?? '100%',
@@ -229,6 +543,21 @@ const btn: CSSProperties = {
   border: 'none', borderRadius: 9, cursor: 'pointer',
 };
 const sBtn: CSSProperties = {
-  padding: '6px 10px', fontSize: 11, fontWeight: 700,
+  padding: '6px 12px', fontSize: 11, fontWeight: 700,
   background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer',
+};
+const ghostBtn: CSSProperties = {
+  padding: '6px 12px', fontSize: 11, fontWeight: 700,
+  background: 'transparent', color: '#a9b2cc',
+  border: '1px solid #242b52', borderRadius: 6, cursor: 'pointer',
+};
+const delBtn: CSSProperties = {
+  padding: '4px 9px', fontSize: 11, fontWeight: 700,
+  background: '#ef444433', color: '#f87171',
+  border: '1px solid #ef444455', borderRadius: 6, cursor: 'pointer', flexShrink: 0,
+};
+const addBtn: CSSProperties = {
+  padding: '6px 12px', fontSize: 11, fontWeight: 700,
+  background: '#4ade8022', color: '#4ade80',
+  border: '1px solid #4ade8055', borderRadius: 6, cursor: 'pointer',
 };

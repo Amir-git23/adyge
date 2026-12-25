@@ -257,25 +257,32 @@ function CasesSection() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {cases.map(c => {
           const isLottery = (c.kind || 'box') === 'lottery';
+          const cColor: string = c.color || (isLottery ? '#f59e0b' : '#22d3ee');
           return (
             <button key={c.id} onClick={() => openDetail(c)} style={{
               padding: 14, background: 'var(--card-bg)',
-              borderRadius: 'var(--radius)', border: '1px solid var(--card-border)',
+              borderRadius: 'var(--radius)', border: `1px solid ${cColor}55`,
+              boxShadow: `0 0 14px ${cColor}22`,
               textAlign: 'left', color: 'var(--text)', width: '100%', cursor: 'pointer',
               display: 'flex', alignItems: 'center', gap: 10,
             }}>
-              <div style={{ fontSize: 28 }}>{isLottery ? '🎟' : '🎁'}</div>
+              <div style={{ fontSize: 28, filter: `drop-shadow(0 0 8px ${cColor})` }}>{isLottery ? '🎟' : '🎁'}</div>
               <div style={{ flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontWeight: 700 }}>{c.name}</span>
                   <span style={{
                     padding: '1px 6px', fontSize: 9, fontWeight: 700, letterSpacing: 1,
-                    background: isLottery ? '#f59e0b33' : '#22d3ee33',
-                    color: isLottery ? '#f59e0b' : '#22d3ee', borderRadius: 4,
+                    background: `${cColor}33`,
+                    color: cColor, borderRadius: 4,
                   }}>{isLottery ? 'ЛОТЕРЕЯ' : 'КЕЙС'}</span>
                 </div>
                 <div style={{ fontSize: 11, opacity: 0.65, marginTop: 3 }}>
-                  {isLottery ? `Билет: ${c.ticketPrice} жьгъе` : `Ключей: ${c.keysOwned}`}
+                  {!isLottery && (
+                    <span style={{ color: cColor, fontWeight: 700 }}>
+                      🔑 {c.keyName}: {c.keysOwned}
+                    </span>
+                  )}
+                  {isLottery && `Билет: ${c.ticketPrice} жьгъе`}
                   {c.dailyLimitRemaining !== null && ` · Осталось: ${c.dailyLimitRemaining}`}
                 </div>
               </div>

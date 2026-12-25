@@ -30,6 +30,15 @@ interface AwardsInfo {
   mvpVoting: any | null;
 }
 
+// Выбранный IP сохраняется на ТВ — чтобы после перезагрузки не сбрасывался
+const IP_PREF_KEY = 'adyge_tv_ip';
+function loadPreferredIp(): string {
+  try { return localStorage.getItem(IP_PREF_KEY) || ''; } catch { return ''; }
+}
+function savePreferredIp(ip: string) {
+  try { localStorage.setItem(IP_PREF_KEY, ip); } catch {}
+}
+
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
   const loc = window.location;
   const proto = loc.protocol;
@@ -204,6 +213,8 @@ function App() {
   // Полная разбивка заработка за матч (за что выданы жьгъэ)
   const [matchRewards, setMatchRewards] = useState<any>(null);
   const [lanIps, setLanIps] = useState<string[]>([]);
+  // Индекс выбранного IP (если их несколько — можно переключить, если один не работает)
+  const [ipIdx, setIpIdx] = useState(0);
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
@@ -342,7 +353,10 @@ function App() {
       setMvpResult(d);
       setTimeout(() => setMvpResult(prev => (prev === d ? null : prev)), 12000);
       if (d.mvp) {
-        speak(`MVP партии по голосам горцев — ${d.mvp.nickname}! ${d.mvp.votes} голосов. Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
+        const ratingTxt = d.mvp.rating !== null && d.mvp.rating !== undefined
+          ? ` Рейтинг по алгоритму: ${d.mvp.rating}` + (d.mvp.topFactors?.length ? `. ${d.mvp.topFactors.join('. ')}.` : '')
+          : '';
+        speak(`MVP партии — ${d.mvp.nickname}! ${d.mvp.votes} голосов и лучший рейтинг игры.${ratingTxt} Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
       }
     });
 
@@ -442,9 +456,22 @@ function App() {
     }
   }, [room]);
 
+  // Если список IP обновился — сначала подставляем сохранённый ранее адрес
+  useEffect(() => {
+    if (!lanIps.length) return;
+    const preferred = loadPreferredIp();
+    const i = preferred ? lanIps.findIndex(x => x === preferred) : -1;
+    setIpIdx(i >= 0 ? i : 0);
+  }, [lanIps]);
+
+  function chooseIp(i: number) {
+    setIpIdx(i);
+    if (lanIps[i]) savePreferredIp(lanIps[i]);
+  }
+
   const playLink = room
-    ? buildPlayUrls(lanIps, room.joinCode)[0]
-    : buildPlayUrls(lanIps)[0];
+    ? buildPlayUrls(lanIps, room.joinCode)[Math.min(ipIdx, Math.max(0, lanIps.length - 1))]
+    : buildPlayUrls(lanIps)[Math.min(ipIdx, Math.max(0, lanIps.length - 1))] || null;
 
   // Голос: настройки комнаты — базовые (локальные настройки ТВ их перекрывают)
   const rs = room?.settings || {};
@@ -530,7 +557,8 @@ function App() {
             ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchRewards={matchRewards} />
             : <GameScreen room={room} game={gamePublic} />
         ) : (
-          <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} />
+          <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url}
+            ipIdx={ipIdx} onChooseIp={chooseIp} />
         )}
       </div>
 
@@ -642,6 +670,24 @@ function App() {
               <QRCodeCanvas value={playLink.url} size={150} />
             </div>
             <div style={{ fontSize: 11, color: 'var(--tv-accent)', marginTop: 6, fontWeight: 700 }}>{playLink.label}</div>
+            {lanIps.length > 1 && (
+              <div style={{ marginTop: 8, display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
+                {lanIps.map((ip: string, i: number) => (
+                  <button
+                    key={ip}
+                    onClick={() => chooseIp(i)}
+                    style={{
+                      cursor: 'pointer', fontSize: 10, fontWeight: 700, padding: '4px 9px',
+                      borderRadius: 8,
+                      background: i === ipIdx ? 'var(--tv-accent)' : 'transparent',
+                      color: i === ipIdx ? '#0b0b12' : 'var(--tv-text)',
+                      border: '1px solid var(--tv-border)',
+                      opacity: i === ipIdx ? 1 : 0.6,
+                    }}
+                  >{i + 1}: {ip}</button>
+                ))}
+              </div>
+            )}
             {room && (
               <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
                 Код: <b style={{ color: '#facc15', letterSpacing: 2 }}>{room.joinCode}</b>
@@ -906,7 +952,7 @@ function PlayerCard({ p }: { p: any }) {
 
 // ─── Лобби — главное «игровое поле» ──────────────────────────────────────────
 
-function LobbyScreen({ room, lanIps, collectiveCase, playUrl }: any) {
+function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChooseIp }: any) {
   const links = buildPlayUrls(lanIps, room.joinCode);
   const isAul = room.gameModuleId === 'mountain_aul';
   const rolesPreview = isAul ? previewAulRoles(room.players.length, room.settings) : null;
@@ -992,11 +1038,33 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl }: any) {
               ВОЙТИ С ТЕЛЕФОНА
             </div>
             <div style={{ background: '#fff', padding: 12, borderRadius: 14, display: 'inline-block' }}>
-              <QRCodeCanvas value={links[0]?.url || ''} size={links.length > 1 ? 180 : 240} />
+              <QRCodeCanvas value={links[ipIdx]?.url || ''} size={links.length > 1 ? 180 : 240} />
             </div>
             <div style={{ fontSize: 14, marginTop: 10, fontWeight: 700, color: 'var(--tv-accent)' }}>
-              {links[0]?.label}
+              {links[ipIdx]?.label}
             </div>
+            {links.length > 1 && (
+              <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {links.map((l: PlayLink, i: number) => (
+                  <button
+                    key={l.ip}
+                    onClick={() => onChooseIp?.(i)}
+                    style={{
+                      cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: '7px 14px',
+                      borderRadius: 10, letterSpacing: 1,
+                      background: i === ipIdx ? 'var(--tv-accent)' : 'transparent',
+                      color: i === ipIdx ? '#0b0b12' : 'var(--tv-text)',
+                      border: `1px solid ${i === ipIdx ? 'var(--tv-accent)' : 'var(--tv-border)'}`,
+                      boxShadow: i === ipIdx ? '0 0 14px var(--tv-glow)' : 'none',
+                      opacity: i === ipIdx ? 1 : 0.7,
+                    }}
+                  >{l.label}</button>
+                ))}
+                <div style={{ width: '100%', fontSize: 11, opacity: 0.55 }}>
+                  Не открывается? Нажмите другой адрес — QR переключится.
+                </div>
+              </div>
+            )}
             <div style={{ fontSize: 13, opacity: 0.75, marginTop: 4 }}>
               или введите код <b style={{ color: '#facc15', letterSpacing: 2 }}>{room.joinCode}</b>
             </div>

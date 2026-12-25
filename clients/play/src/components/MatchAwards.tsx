@@ -7,7 +7,7 @@ interface AutoAward {
 }
 interface MvpView {
   endsAt: number;
-  candidates: Array<{ userId: number; nickname: string }>;
+  candidates: Array<{ userId: number; nickname: string; rating?: number | null }>;
   counts: Record<number, number>;
   votedCount: number; totalVoters: number;
 }
@@ -184,7 +184,15 @@ export function MatchAwardsModal({
                         display: 'flex', justifyContent: 'space-between', gap: 6,
                       }}>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.nickname}</span>
-                        {cnt > 0 && <span style={{ color: '#4ade80' }}>{cnt}</span>}
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {c.rating !== null && c.rating !== undefined && (
+                            <span style={{
+                              fontSize: 10, fontWeight: 800, padding: '2px 6px', borderRadius: 7,
+                              background: 'rgba(250,204,21,0.12)', border: '1px solid #facc1544', color: '#facc15',
+                            }} title="Рейтинг по алгоритму (вклад в игру)">{c.rating}</span>
+                          )}
+                          {cnt > 0 && <span style={{ color: '#4ade80' }}>{cnt}</span>}
+                        </span>
                       </button>
                     );
                   })}

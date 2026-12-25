@@ -488,7 +488,7 @@ export function finishMatch(
     `).all(match.matchId) as Array<{ user_id: number; nickname: string }>;
     const mvpCandidates = participants.map(p => ({ userId: p.user_id, nickname: p.nickname }));
     if (mvpCandidates.length >= 4) {
-      const session = startMvpVoting(roomId, match.matchId, match.moduleId, mvpCandidates, (event, data) => emitToRoom(roomId, event, data));
+      const session = startMvpVoting(roomId, match.matchId, match.moduleId, mvpCandidates, (event, data) => emitToRoom(roomId, event, data), { results, ctx: matchCtx });
       mvpVoting = session ? {
         endsAt: session.endsAt,
         candidates: session.candidates,

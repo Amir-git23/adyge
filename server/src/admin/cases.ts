@@ -13,10 +13,13 @@ adminCasesRouter.get('/', (_req, res) => {
   res.json({
     cases: cases.map(c => {
       const av = getActiveVersion(c.id);
+      const lim = db.prepare('SELECT default_daily_limit FROM case_limits WHERE case_id = ?').get(c.id) as any;
       return {
         id: c.id, code: c.code, name: c.name, description: c.description,
         kind: c.kind || 'box', ticketPrice: c.ticket_price,
+        color: c.color || null,
         keyItemId: c.key_item_id, keyName: c.key_name,
+        dailyLimit: lim?.default_daily_limit ?? null,
         active: c.active === 1, archivedAt: c.archived_at,
         activeVersionId: av?.id || null, activeVersionNumber: av?.version || null,
         tiers: av?.tiers || [], items: av?.items || [], pityRules: av?.pityRules || [],
@@ -32,6 +35,7 @@ adminCasesRouter.post('/', (req, res, next) => {
       keyItemId: z.number().int(),
       kind: z.enum(['box', 'lottery']).default('box'),
       ticketPrice: z.number().int().positive().nullable().optional(),
+      color: z.string().nullable().optional(),
       tiers: z.array(z.object({ rarityId: z.number().int(), weight: z.number().int().positive() })),
       items: z.array(z.object({ itemId: z.number().int(), rarityId: z.number().int(), weight: z.number().int().positive() })),
       pity: z.object({ minRarityId: z.number().int(), thresholdN: z.number().int().positive() }).nullable().optional(),
@@ -47,9 +51,9 @@ adminCasesRouter.post('/', (req, res, next) => {
     const ts = now();
     const caseId = db.transaction(() => {
       const ci = db.prepare(`
-        INSERT INTO cases (code,name,description,key_item_id,kind,ticket_price,active,created_at)
-        VALUES (?,?,?,?,?,?,1,?)
-      `).run(b.code, b.name, b.description || null, b.keyItemId, b.kind, b.ticketPrice ?? null, ts);
+        INSERT INTO cases (code,name,description,key_item_id,kind,ticket_price,color,active,created_at)
+        VALUES (?,?,?,?,?,?,?,1,?)
+      `).run(b.code, b.name, b.description || null, b.keyItemId, b.kind, b.ticketPrice ?? null, b.color || null, ts);
       const cid = Number(ci.lastInsertRowid);
       const vi = db.prepare('INSERT INTO case_versions (case_id,version,active,created_by,created_at) VALUES (?,1,1,?,?)')
         .run(cid, req.adminUser!.userId, ts);
@@ -58,6 +62,8 @@ adminCasesRouter.post('/', (req, res, next) => {
       for (const it of b.items) db.prepare('INSERT INTO case_items (version_id,item_id,rarity_id,weight) VALUES (?,?,?,?)').run(vid, it.itemId, it.rarityId, it.weight);
       if (b.pity) db.prepare('INSERT INTO case_pity_rules (version_id,min_rarity_id,threshold_n,active) VALUES (?,?,?,1)').run(vid, b.pity.minRarityId, b.pity.thresholdN);
       if (b.dailyLimit != null) db.prepare('INSERT INTO case_limits (case_id,default_daily_limit) VALUES (?,?)').run(cid, b.dailyLimit);
+      // Ключ подкрашивается под кейс — у каждого кейса свой цвет ключа
+      if (b.color) db.prepare('UPDATE items SET color = ? WHERE id = ? AND category = ?').run(b.color, b.keyItemId, 'key');
       return cid;
     })();
     res.json({ ok: true, id: caseId });
@@ -72,6 +78,7 @@ adminCasesRouter.patch('/:id', (req, res, next) => {
       active: z.boolean().optional(), keyItemId: z.number().int().optional(),
       kind: z.enum(['box', 'lottery']).optional(),
       ticketPrice: z.number().int().positive().nullable().optional(),
+      color: z.string().nullable().optional(),
     }).parse(req.body);
     if (!db.prepare('SELECT id FROM cases WHERE id = ?').get(id)) throw new AppError('NOT_FOUND', 'Кейс не найден', 404);
     const sets: string[] = []; const v: any[] = [];
@@ -81,7 +88,15 @@ adminCasesRouter.patch('/:id', (req, res, next) => {
     if (b.keyItemId !== undefined) { sets.push('key_item_id = ?'); v.push(b.keyItemId); }
     if (b.kind !== undefined) { sets.push('kind = ?'); v.push(b.kind); }
     if (b.ticketPrice !== undefined) { sets.push('ticket_price = ?'); v.push(b.ticketPrice); }
+    if (b.color !== undefined) { sets.push('color = ?'); v.push(b.color || null); }
     if (sets.length) { sets.push('updated_at = ?'); v.push(now()); v.push(id); db.prepare(`UPDATE cases SET ${sets.join(', ')} WHERE id = ?`).run(...v); }
+    // Синхронизация ключа с цветом кейса
+    if (b.color !== undefined || b.keyItemId !== undefined) {
+      const c = db.prepare('SELECT key_item_id, color FROM cases WHERE id = ?').get(id) as any;
+      if (c?.key_item_id && c?.color) {
+        db.prepare('UPDATE items SET color = ? WHERE id = ? AND category = ?').run(c.color, c.key_item_id, 'key');
+      }
+    }
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

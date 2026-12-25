@@ -8,6 +8,7 @@ export interface Item {
   assetPath: string | null; previewConfig: any;
   price: number | null; sellPrice: number | null;
   soulbound: boolean; inShop: boolean; active: boolean; archivedAt: number | null;
+  color: string | null;
 }
 
 const SEL = `SELECT i.*, r.name as rarity_name, r.color as rarity_color, r.sort_order as rarity_order
@@ -27,6 +28,7 @@ const map = (r: any): Item => ({
   price: r.price, sellPrice: r.sell_price,
   soulbound: r.soulbound === 1, inShop: r.in_shop === 1,
   active: r.active === 1, archivedAt: r.archived_at,
+  color: r.color ?? null,
 });
 
 export function getItem(id: number): Item | null {
@@ -46,18 +48,19 @@ export function createItem(d: {
   code: string; name: string; description?: string; category: string;
   rarityId?: number | null; assetPath?: string | null; previewConfig?: any;
   price?: number | null; sellPrice?: number | null;
-  soulbound?: boolean; inShop?: boolean;
+  soulbound?: boolean; inShop?: boolean; color?: string | null;
 }): Item {
   if (!/^[a-z0-9_]+$/i.test(d.code)) throw new AppError('VALIDATION', 'Код предмета: буквы/цифры/_', 422);
   if (db.prepare('SELECT id FROM items WHERE code = ?').get(d.code)) throw new AppError('CONFLICT', 'Код занят', 409);
   const i = db.prepare(`
-    INSERT INTO items (code,name,description,category,rarity_id,asset_path,preview_config,
+    INSERT INTO items (code,name,description,category,rarity_id,asset_path,preview_config,color,
                        price,sell_price,soulbound,in_shop,active,created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?)
   `).run(
     d.code, d.name, d.description || null, d.category,
     d.rarityId ?? null, d.assetPath ?? null,
     d.previewConfig ? JSON.stringify(d.previewConfig) : null,
+    d.color || null,
     d.price ?? null, d.sellPrice ?? null,
     d.soulbound ? 1 : 0, d.inShop ? 1 : 0, now(),
   );
@@ -68,7 +71,7 @@ export function updateItem(id: number, d: Partial<{
   name: string; description: string; category: string;
   rarityId: number | null; assetPath: string | null; previewConfig: any;
   price: number | null; sellPrice: number | null;
-  soulbound: boolean; inShop: boolean; active: boolean;
+  soulbound: boolean; inShop: boolean; active: boolean; color: string | null;
 }>): Item {
   if (!getItem(id)) throw new AppError('NOT_FOUND', 'Предмет не найден', 404);
   const sets: string[] = []; const v: any[] = [];
@@ -86,6 +89,7 @@ export function updateItem(id: number, d: Partial<{
   if (d.soulbound !== undefined) { sets.push('soulbound = ?'); v.push(d.soulbound ? 1 : 0); }
   if (d.inShop !== undefined) { sets.push('in_shop = ?'); v.push(d.inShop ? 1 : 0); }
   if (d.active !== undefined) { sets.push('active = ?'); v.push(d.active ? 1 : 0); }
+  if (d.color !== undefined) { sets.push('color = ?'); v.push(d.color || null); }
   if (sets.length) {
     sets.push('updated_at = ?'); v.push(now()); v.push(id);
     db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...v);
