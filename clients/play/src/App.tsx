@@ -174,7 +174,7 @@ export default function App() {
     // ==================== Ставки наблюдателей ====================
     s.on('bet:placed', (b: any) => {
       if (b.userId === userRef.current?.id) {
-        addToast(`Ставка принята: ${b.stake} жьгъе на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}`, 'info');
+        addToast(`Ставка принята: ${b.stake} жьгъе на ${b.prediction === 'mafia' ? 'альмастов' : 'аул'}`, 'info');
       }
     });
     s.on('bet:settled', (d: any) => {
@@ -1317,7 +1317,7 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 13 }}>
               <div style={{ padding: 8, borderRadius: 8, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef444455' }}>
-                🌑 Чужаков: <b>{rp.mafia}</b>
+                🌑 Альмастов: <b>{rp.mafia}</b>
               </div>
               <div style={{ padding: 8, borderRadius: 8, background: 'rgba(96,165,250,0.12)', border: '1px solid #60a5fa55' }}>
                 🔍 Следопыт: <b>{rp.commissar}</b>

@@ -530,7 +530,7 @@ export function finishMatch(
     for (const b of betResults) {
       const row = rowOf(b.userId);
       const pctPart = b.payoutPct ? ` ×${(1 + b.payoutPct / 100).toFixed(1)}` : '';
-      if (b.won && b.prize > 0) row.items.push({ label: `Выигрыш ставки (${b.prediction === 'mafia' ? 'чужаки' : 'аул'}, ночь ${b.dayNumber})${pctPart}`, amount: b.prize });
+      if (b.won && b.prize > 0) row.items.push({ label: `Выигрыш ставки (${b.prediction === 'mafia' ? 'альмасты' : 'аул'}, ночь ${b.dayNumber})${pctPart}`, amount: b.prize });
       else row.items.push({ label: 'Ставка не сыграла', amount: -b.stake });
     }
     for (const p of predictionResults) {

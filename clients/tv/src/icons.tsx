@@ -7,7 +7,7 @@ export type IconKey =
   | 'mountain' | 'dagger' | 'eagle' | 'horse' | 'saber' | 'crown'
   | 'papakha' | 'hood' | 'jug' | 'path' | 'moon' | 'sun'
   | 'scroll' | 'urn' | 'trophy' | 'flame' | 'cards' | 'scales'
-  | 'medal' | 'person' | 'chat';
+  | 'medal' | 'person' | 'chat' | 'coins';
 
 const PATHS: Record<IconKey, JSX.Element> = {
   mountain: (
@@ -151,6 +151,13 @@ const PATHS: Record<IconKey, JSX.Element> = {
     <>
       <path d="M4 5.5 H15.5 V12.5 H8 L4 15.5 Z" />
       <path d="M17.5 9.5 H20 V15 L17 12.8 H10.5" />
+    </>
+  ),
+  coins: (
+    <>
+      <circle cx="8.5" cy="8.5" r="4.2" />
+      <circle cx="15.5" cy="15.5" r="4.2" />
+      <path d="M12.4 6.9 C13.6 6.2 15.2 6.3 16.3 7.2" />
     </>
   ),
 };

@@ -189,7 +189,7 @@ interface NightRecord {
   doctorActions: NightActionRec[];
   mistressActions: Array<{ id: number; target: number }>;
   commissarActions: NightActionRec[];
-  /** Цель чужаков до учёта спасения (null — не выбирали/все заблокированы) */
+  /** Цель альмастов до учёта спасения (null — не выбирали/все заблокированы) */
   killTarget: number | null;
   killed: number | null;
   saved: boolean;
@@ -203,11 +203,11 @@ interface VoteRecord {
 }
 
 interface PlayerStats {
-  kills: number;         // чужаки: успешные ночные убийства (командные)
+  kills: number;         // альмасты: успешные ночные убийства (командные)
   heals: number;         // лекарь: сколько раз выбрал цель
   saves: number;         // лекарь: сколько раз спас от убийства
   checks: number;        // следопыт: количество проверок
-  correctChecks: number; // следопыт: найдено чужаков
+  correctChecks: number; // следопыт: найдено альмастов
   blocks: number;        // заговорщик: количество блокировок
   votes: number;         // голосований с участием (не воздержался)
 }
@@ -266,6 +266,31 @@ interface AulState {
   log: LogEntry[];
   /** Тёмный субтитр утра: до revealAt имя погибшего никому не показывается */
   morningReveal: { revealAt: number; names: string[]; dayNumber: number } | null;
+  /** Мгновенный результат проверки следопыта: ночь → (следопыт → результат).
+   *  Игрок видит свою проверку СРАЗУ после подтверждения, не дожидаясь конца ночи. */
+  nightCheckReveals?: Record<number, Record<number, { targetId: number; isMafia: boolean }>>;
+}
+
+/** Полная длительность текущей фазы в секундах (сервер знает точно). */
+function phaseTotalFor(state: AulState): number {
+  const s = state.settings;
+  switch (state.phase) {
+    case 'reveal': return s.revealSeconds;
+    case 'night': return s.stageSeconds;
+    case 'morning': return s.morningSeconds;
+    case 'speeches': return s.speechSeconds;
+    case 'day': return s.daySeconds;
+    case 'voting': return s.votingSeconds;
+    case 'vote_result': return s.voteResultSeconds;
+    default: return 0;
+  }
+}
+
+/** Сколько секунд осталось до конца фазы — считает СЕРВЕР по своим часам,
+ *  чтобы ТВ/телефон с неправильно настроенными часами не показывали чушь. */
+function phaseSecondsLeftFor(state: AulState): number {
+  if (!state.phaseEndsAt) return 0;
+  return Math.max(0, Math.ceil((state.phaseEndsAt - Date.now()) / 1000));
 }
 
 function aliveIds(state: AulState): number[] {
@@ -367,7 +392,7 @@ function resolveNight(state: AulState, events: GameEvent[]) {
   for (const [tid, cnt] of Object.entries(mafiaVotes)) {
     if (cnt > maxV) { maxV = cnt; killed = Number(tid); }
   }
-  // Цель чужаков до учёта спасения — нужна для достижений
+  // Цель альмастов до учёта спасения — нужна для достижений
   const killTarget = killed;
 
   let saved = false;
@@ -402,7 +427,7 @@ function resolveNight(state: AulState, events: GameEvent[]) {
       };
       newDeaths.push(d);
       state.deaths.push(d);
-      // Команда чужаков получает общую отметку об убийстве
+      // Команда альмастов получает общую отметку об убийстве
       for (const uid of aliveIds(state)) {
         if (state.assignments[uid] === 'mafia') statOf(state, uid).kills += 1;
       }
@@ -493,18 +518,15 @@ function startNextStage(state: AulState, events: GameEvent[]) {
   state.phaseEndsAt = Date.now() + state.settings.stageSeconds * 1000;
   const phrase = setPhrase(state, 'stage_' + role);
   state.lastAction = { type: 'night_stage', text: phrase };
-  const pending = stageMembers(state, role)
-    .filter(uid => !state.nightActions[role as keyof typeof state.nightActions][uid])
-    .map(uid => {
-      const p = playerById(state, uid)!;
-      return { userId: uid, nickname: p.nickname };
-    });
+  // В событии — только число отставших, без имён: имя выдаёт роль на ТВ
+  const pendingCount = stageMembers(state, role)
+    .filter(uid => !state.nightActions[role as keyof typeof state.nightActions][uid]).length;
   events.push({
     type: 'night_stage',
     data: {
       role, roleName: ROLES[role].name, emoji: ROLES[role].emoji, icon: ROLES[role].icon,
       stageNumber: next + 1, totalStages: state.nightStageOrder.length,
-      pending, phrase, dayNumber: state.dayNumber,
+      pendingCount, phrase, dayNumber: state.dayNumber,
     },
   });
 }
@@ -749,7 +771,7 @@ const game: GameModule = {
     daySeconds: { type: 'number', default: 120, label: 'День (сек)' },
     votingSeconds: { type: 'number', default: 30, label: 'Голосование (сек)' },
     voteResultSeconds: { type: 'number', default: 15, label: 'Итог голосования (сек)' },
-    mafiaCount: { type: 'number', default: 1, label: 'Чужаков (1–10)' },
+    mafiaCount: { type: 'number', default: 1, label: 'Альмастов (1–10)' },
     doctorCount: { type: 'number', default: 1, label: 'Лекарей (0–3)' },
     commissarCount: { type: 'number', default: 1, label: 'Следопытов (0–3)' },
     mistressCount: { type: 'number', default: 1, label: 'Заговорщиков (0–2)' },
@@ -848,7 +870,7 @@ const game: GameModule = {
         if (targetId === playerId && role !== 'doctor') throw new Error('Нельзя выбрать себя');
 
         if (role === 'mafia') {
-          if (targetId === playerId) throw new Error('Чужак не может выбрать себя');
+          if (targetId === playerId) throw new Error('Альмаст не может выбрать себя');
           state.nightActions.mafia[playerId] = targetId;
         }
         else if (role === 'doctor') {
@@ -860,7 +882,17 @@ const game: GameModule = {
           }
           state.nightActions.doctor[playerId] = targetId;
         }
-        else if (role === 'commissar') state.nightActions.commissar[playerId] = targetId;
+        else if (role === 'commissar') {
+          state.nightActions.commissar[playerId] = targetId;
+          // Мгновенная проверка: следопыт видит результат СРАЗУ, не дожидаясь конца ночи.
+          // (В официальный учёт результат идёт из resolveNight — тут только показ.)
+          if (!state.nightCheckReveals) state.nightCheckReveals = {};
+          if (!state.nightCheckReveals[state.dayNumber]) state.nightCheckReveals[state.dayNumber] = {};
+          state.nightCheckReveals[state.dayNumber][playerId] = {
+            targetId,
+            isMafia: ROLES[state.assignments[targetId]].team === 'mafia',
+          };
+        }
         else if (role === 'mistress') {
           if (state.lastBlock[playerId] === targetId) {
             throw new Error('Нельзя блокировать того же игрока две ночи подряд');
@@ -871,7 +903,7 @@ const game: GameModule = {
         events.push({ type: 'night_action_submitted', data: { userId: playerId } });
 
         // Все живые участники стадии выбрали — сразу переходим к следующей стадии.
-        // Исключение — чужаки: если их несколько, они приходят к СОВМЕСТНОМУ решению:
+        // Исключение — альмасты: если их несколько, они приходят к СОВМЕСТНОМУ решению:
         // выбор можно менять до конца стадии, досрочно — только при полном согласии.
         const acts = state.nightActions[stageRole as keyof typeof state.nightActions];
         const members = stageMembers(state, stageRole);
@@ -952,11 +984,11 @@ const game: GameModule = {
           && !lcMembers.every(uid => lcActs[uid] === lcActs[lcMembers[0]]);
         if ((pending.length > 0 || jointDisagree) && secLeft <= 5 && secLeft > 0 && state.lastCallKey !== key) {
           state.lastCallKey = key;
-          const names = (pending.length > 0 ? pending : lcMembers)
-            .map(uid => playerById(state, uid)!.nickname).join(', ');
+          // Обращаемся к РОЛИ, а не к именам: имя отставшего раскрыло бы его роль всем
+          const who = lcRole === 'mafia' ? 'альмасты' : ROLES[lcRole].name;
           const phrase = jointDisagree
-            ? setPhrase(state, 'night_joint_warn', { names })
-            : setPhrase(state, 'night_last_call', { names });
+            ? setPhrase(state, 'night_joint_warn', { names: who })
+            : setPhrase(state, 'night_last_call', { names: who });
           state.lastAction = { type: 'night_last_call', text: phrase };
           lcEvents.push({ type: 'night_last_call', data: { pending: pending.length, phrase } });
           return { state, events: lcEvents };
@@ -1043,11 +1075,20 @@ const game: GameModule = {
     const stageRole = state.phase === 'night' && state.nightStageIndex >= 0
       ? state.nightStageOrder[state.nightStageIndex]
       : null;
+    // СКОЛЬКО участников стадии ещё не выбрали — БЕЗ ИМЁН.
+    // Имя отставшего игрока сразу раскрывает его роль всем зрителям ТВ!
+    let nightPendingCount = 0;
+    if (stageRole) {
+      const acts = state.nightActions[stageRole as keyof typeof state.nightActions];
+      nightPendingCount = stageMembers(state, stageRole)
+        .filter(uid => acts[uid] === null || acts[uid] === undefined).length;
+    }
+
     let joint: any = null;
     if (stageRole) {
       const members = stageMembers(state, stageRole);
       if (stageRole === 'mafia' && members.length > 1) {
-        // Совместное решение чужаков: показываем прогресс согласия (без имён целей)
+        // Совместное решение альмастов: показываем прогресс согласия (без имён целей)
         const acts = state.nightActions.mafia;
         const picks = members.map(uid => acts[uid] ?? null);
         const picked = picks.filter(t => t !== null).length;
@@ -1070,15 +1111,8 @@ const game: GameModule = {
       stageNumber: state.nightStageIndex + 1,
       totalStages: state.nightStageOrder.length,
       joint,
-      pending: stageMembers(state, stageRole)
-        .filter(uid => {
-          const t = state.nightActions[stageRole as keyof typeof state.nightActions][uid];
-          return t === null || t === undefined;
-        })
-        .map(uid => {
-          const p = playerById(state, uid)!;
-          return { userId: uid, nickname: p.nickname };
-        }),
+      // Только количество — никаких имён (имя = раскрытая роль)
+      pendingCount: nightPendingCount,
     } : null;
 
     // Голосование: кто ещё не проголосовал (имена для озвучки)
@@ -1109,6 +1143,9 @@ const game: GameModule = {
     return {
       phase: state.phase,
       phaseEndsAt: state.phaseEndsAt,
+      // Серверные секунды: клиенты считают остаток по ним, а не по своим часам
+      phaseSecondsLeft: phaseSecondsLeftFor(state),
+      phaseTotalSeconds: phaseTotalFor(state),
       dayNumber: state.dayNumber,
       alive,
       aliveCount,
@@ -1292,6 +1329,13 @@ const game: GameModule = {
       doctorSelfHeal: state.settings.doctorSelfHeal,
       showDeadRole: state.settings.showDeadRole,
       checkResults: state.checkResults[playerId] || [],
+      // Мгновенная карточка проверки следопыта в текущую ночь (или последняя ночью)
+      nightCheckResult: role === 'commissar'
+        ? (state.nightCheckReveals?.[state.dayNumber]?.[playerId] ?? null)
+        : null,
+      // Серверные секунды: таймер считают по часам сервера, а не телефона
+      phaseSecondsLeft: phaseSecondsLeftFor(state),
+      phaseTotalSeconds: phaseTotalFor(state),
       myVote,
       phrase: state.currentPhrase,
       alivePlayers: aliveList,

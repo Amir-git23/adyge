@@ -199,7 +199,7 @@ function App() {
   const [achPopups, setAchPopups] = useState<AchPopup[]>([]);
   const [awardsInfo, setAwardsInfo] = useState<AwardsInfo | null>(null);
   const [mvpResult, setMvpResult] = useState<any>(null);
-  // Анонс прогноза роли («Амир: „X — Чужак!"») — драма дня на ТВ
+  // Анонс прогноза роли («Амир: „X — Альмаст!"») — драма дня на ТВ
   const [predictionBanner, setPredictionBanner] = useState<any>(null);
   // Полная разбивка заработка за матч (за что выданы жьгъэ)
   const [matchRewards, setMatchRewards] = useState<any>(null);
@@ -348,8 +348,8 @@ function App() {
 
     // ==================== Ставки наблюдателей ====================
     s.on('bet:placed', (b: any) => {
-      pushBanner(`Ставка: ${b.nickname} ставит ${b.stake} на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}`, 'info', 3600);
-      speak(`${b.nickname} ставит ${b.stake} жыгъе на ${b.prediction === 'mafia' ? 'чужаков' : 'аул'}.`, { interrupt: false });
+      pushBanner(`Ставка: ${b.nickname} ставит ${b.stake} на ${b.prediction === 'mafia' ? 'альмастов' : 'аул'}`, 'info', 3600);
+      speak(`${b.nickname} ставит ${b.stake} жыгъе на ${b.prediction === 'mafia' ? 'альмастов' : 'аул'}.`, { interrupt: false });
     });
     s.on('bet:settled', (d: any) => {
       const winners = (d.bets || []).filter((b: any) => b.won);
@@ -1049,7 +1049,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl }: any) {
               {rolesPreview && (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 14 }}>
                   <div style={{ padding: 8, borderRadius: 8, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef444455', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <RoleIcon role="mafia" size={17} color="#f87171" /> Чужаков: <b>{rolesPreview.mafia}</b>
+                    <RoleIcon role="mafia" size={17} color="#f87171" /> Альмастов: <b>{rolesPreview.mafia}</b>
                   </div>
                   <div style={{ padding: 8, borderRadius: 8, background: 'rgba(96,165,250,0.12)', border: '1px solid #60a5fa55', display: 'flex', alignItems: 'center', gap: 7 }}>
                     <RoleIcon role="commissar" size={17} color="#60a5fa" /> Следопыт: <b>{rolesPreview.commissar}</b>
@@ -1415,7 +1415,7 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
         {/* Тест и сброс */}
         <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
           <button
-            onClick={() => preview('Горцы! Ночь опускается на аул. Чужаки, сделайте свой выбор — осталось десять секунд.')}
+            onClick={() => preview('Горцы! Ночь опускается на аул. Альмасты, сделайте свой выбор — осталось десять секунд.')}
             style={{
               padding: '12px 22px', fontSize: 15, fontWeight: 800, borderRadius: 12,
               background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff',

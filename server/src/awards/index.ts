@@ -27,7 +27,7 @@ export interface MvpScore {
  *  1. «Вклад в итог»     — очки модуля (победа, выживание, бонусы ролей)
  *  2. «Раскрыватель»     — верные проверки следопыта ×4
  *  3. «Спаситель»        — спасения лекаря ×5
- *  4. «Ночные удары»     — успешные убийства чужаков ×3
+ *  4. «Ночные удары»     — успешные убийства альмастов ×3
  *  5. «Блокировщик»      — блокировки заговорщика ×2
  *  6. «Мишень дня»       — давление на него голосами (внимание аула) ×1
  *  7. «Живучесть»        — 3 за выживание, +1 за каждую прожитую ночь после 1-й
@@ -131,7 +131,7 @@ export interface AwardConfig {
   bestDetective: number;   // жьгъе за «Лучший детектив»
   bestLiar: number;        // жьгъе за «Лучший лжец»
   mostSuspicious: number;  // жьгъе за «Самый подозрительный»
-  bestMafia: number;       // жьгъе за «Чужак матча» (лучшая роль мафии)
+  bestMafia: number;       // жьгъе за «Альмаст матча» (лучшая роль мафии)
   bestTown: number;        // жьгъе за «Горец матча» (лучшая мирная роль)
   mvp: number;             // жьгъе за MVP (вычисляется алгоритмами)
   enabled: boolean;
@@ -195,7 +195,7 @@ interface ResultsRow {
  * для других игр возвращает пустой список — шаблоны появятся вместе с играми).
  *
  *  - «Лучший детектив» — больше всех верных проверок (следопыт)
- *  - «Лучший лжец»     — чужак, который продержался дольше всех и не был раскрыт
+ *  - «Лучший лжец»     — альмаст, который продержался дольше всех и не был раскрыт
  *  - «Самый подозрительный» — больше всех голосов против во всех голосованиях
  */
 export function computeAutoAwards(
@@ -233,7 +233,7 @@ export function computeAutoAwards(
       });
     }
 
-    // — Лучший лжец (чужак, продержавшийся дольше всех) —
+    // — Лучший лжец (альмаст, продержавшийся дольше всех) —
     const mafiaRows = results.filter(r => r.stats?.isMafia);
     if (mafiaRows.length) {
       let liar: ResultsRow | null = null;
@@ -249,13 +249,13 @@ export function computeAutoAwards(
           title: 'Лучший лжец',
           userId: liar.userId,
           nickname: nickOf(liar.userId),
-          description: `Чужак, который ${survived} и не был раскрыт`,
+          description: `Альмаст, который ${survived} и не был раскрыт`,
           prize: cfg.bestLiar,
         });
       }
     }
 
-    // — Чужак матча (лучшая роль мафии): больше всего успешных ночных убийств,
+    // — Альмаст матча (лучшая роль мафии): больше всего успешных ночных убийств,
     //     при равенстве — кто дольше продержался —
     const bestMafiaRow = mafiaRows
       .filter(r => (r.stats?.kills ?? 0) > 0)
@@ -267,7 +267,7 @@ export function computeAutoAwards(
     if (bestMafiaRow) {
       awards.push({
         type: 'best_mafia',
-        title: 'Чужак матча',
+        title: 'Альмаст матча',
         userId: bestMafiaRow.userId,
         nickname: nickOf(bestMafiaRow.userId),
         description: `Успешных ночных ударов: ${bestMafiaRow.stats?.kills ?? 0}`,

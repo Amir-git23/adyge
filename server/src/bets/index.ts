@@ -234,7 +234,7 @@ export function settleBets(
     if (won && prize > 0) {
       try {
         credit(b.userId, prize, {
-          reason: `Выигрыш ставки (чужаки/аул: ${winner}, ночь ${b.dayNumber})`,
+          reason: `Выигрыш ставки (альмасты/аул: ${winner}, ночь ${b.dayNumber})`,
           sourceType: 'bet_win',
           sourceId: matchId,
         });

@@ -33,7 +33,9 @@ st = r.state;
 pub = game.getPublicView(st);
 check('night_last_call сработал', pub.phraseCategory === 'night_last_call', pub.phraseCategory);
 check('phraseSeq вырос после предупреждения', pub.phraseSeq > seqBefore, `${seqBefore} -> ${pub.phraseSeq}`);
-check('фраза содержит имена отставших', /Горец/.test(pub.phrase), pub.phrase);
+// Приватность: фраза-предупреждение обращается к РОЛИ, а не к именам игроков
+// (имя отставшего ночью раскрыло бы его роль всем зрителям ТВ)
+check('фраза-предупреждение без имён — только роль', !/Горец/.test(pub.phrase) && /альмасты/i.test(pub.phrase), pub.phrase);
 
 // 4. Выполняем действия ночи всех ролей -> утро: смерть/roles выбывших
 function stageDo(state: any, role: string): any {
@@ -56,6 +58,10 @@ while (st.phase === 'night' && guard++ < 10) st = game.onTick(st, Date.now() + 9
 check('утро наступило', st.phase === 'morning');
 pub = game.getPublicView(st);
 if (st.lastNight && st.lastNight.deaths.length > 0) {
+  // Тёмный субтитр: смерть раскрывается всем одновременно через ~2.5с — ждём (синхронно)
+  const until = Date.now() + 2800;
+  while (Date.now() < until) {}
+  pub = game.getPublicView(st);
   const d = pub.dead[0];
   check('выбывший несёт roleName/roleEmoji/isMafia', d && typeof d.roleName === 'string' && typeof d.roleEmoji === 'string' && typeof d.isMafia === 'boolean', JSON.stringify(d));
 } else {

@@ -129,8 +129,8 @@ function myNightActions(n: CtxNight, kind: 'doctorActions' | 'commissarActions',
 }
 
 /**
- * Ночь, в которой заговорщик перехватил руку чужака:
- * все чужаки, выбравшие жертву, были заблокированы (убийство не прошло),
+ * Ночь, в которой заговорщик перехватил руку альмаста:
+ * все альмасты, выбравшие жертву, были заблокированы (убийство не прошло),
  * и среди них есть заблокированный.
  */
 function killPreventedByBlock(n: CtxNight): boolean {
@@ -162,7 +162,7 @@ function effectiveHeals(ctx: MatchContext, docId: number): Array<{ day: number; 
   return out;
 }
 
-/** Спасения лекаря: цель чужаков была излечена */
+/** Спасения лекаря: цель альмастов была излечена */
 function doctorSaves(ctx: MatchContext, docId: number): Array<{ day: number; target: number }> {
   const out: Array<{ day: number; target: number }> = [];
   for (const n of ctx.nights) {
@@ -191,8 +191,8 @@ export const MATCH_CHECKERS: Record<string, Checker> = {
     return saves.every(s => aliveAtNight(ctx, me.userId, s.day));
   },
 
-  // «Следопыт без права на ошибку»: проверил чужака в 1-ю ночь, не голосовал против
-  // него до изгнания, чужак изгнан голосованием
+  // «Следопыт без права на ошибку»: проверил альмаста в 1-ю ночь, не голосовал против
+  // него до изгнания, альмаст изгнан голосованием
   aul_tracker_no_miss: (ctx, me) => {
     if (ctx.playerCount < MIN_PLAYERS) return false;
     if (me.role !== 'commissar' || ctx.winner !== 'town') return false;
@@ -202,14 +202,14 @@ export const MATCH_CHECKERS: Record<string, Checker> = {
       .find(a => !a.blocked && teamOf(ctx, a.target) === 'mafia');
     if (!check) return false;
     const exile = ctx.votes.find(v => v.eliminated === check.target && v.eliminatedTeam === 'mafia');
-    if (!exile) return false; // чужак не изгнан голосованием
+    if (!exile) return false; // альмаст не изгнан голосованием
     if (!aliveAtVote(ctx, me.userId, exile.dayNumber)) return false;
-    // ни разу не проголосовал против этого чужака до его изгнания
+    // ни разу не проголосовал против этого альмаста до его изгнания
     return votesCastBy(ctx, me.userId)
       .every(v => !(v.target === check.target && v.day <= exile.dayNumber));
   },
 
-  // «Тхамада-диктатор»: два единогласных изгнания подряд (оба — чужаки),
+  // «Тхамада-диктатор»: два единогласных изгнания подряд (оба — альмасты),
   // сам ни разу не голосовал против мирного
   aul_tamada_dictator: (ctx, me) => {
     if (ctx.playerCount < MIN_PLAYERS) return false;
@@ -243,26 +243,26 @@ export const MATCH_CHECKERS: Record<string, Checker> = {
     return ctx.nights.some(n => n.mistressActions.some(a => a.id === me.userId));
   },
 
-  // «Идеальная ночь»: в одну ночь спасение+проверка+блок чужака, все живы,
-  // днём чужак изгнан
+  // «Идеальная ночь»: в одну ночь спасение+проверка+блок альмаста, все живы,
+  // днём альмаст изгнан
   aul_perfect_night: (ctx, me) => {
     if (ctx.playerCount < MIN_PLAYERS) return false;
     if (me.team !== 'town' || ctx.winner !== 'town') return false;
     for (const n of ctx.nights) {
       if (!n.saved || n.killTarget === null) continue;
-      // лекарь спас именно цель чужаков
+      // лекарь спас именно цель альмастов
       const healOk = n.doctorActions.some(a => !a.blocked && a.target === n.killTarget);
       if (!healOk) continue;
-      // следопыт проверил чужака
+      // следопыт проверил альмаста
       const checkOk = n.commissarActions.some(a =>
         !a.blocked && teamOf(ctx, a.target) === 'mafia');
-      // заговорщик заблокировал чужака
+      // заговорщик заблокировал альмаста
       const blockOk = n.mistressActions.some(a =>
         teamOf(ctx, a.target) === 'mafia' && aliveAtNight(ctx, a.target, n.dayNumber));
       if (!checkOk || !blockOk) continue;
       // все выживают этой ночью (killed === null при спасении)
       if (n.killed !== null) continue;
-      // днём чужак изгнан
+      // днём альмаст изгнан
       const exile = ctx.votes.find(v =>
         v.dayNumber === n.dayNumber && v.eliminated !== null && v.eliminatedTeam === 'mafia');
       if (!exile) continue;
@@ -281,12 +281,12 @@ export const MATCH_CHECKERS: Record<string, Checker> = {
     return ctx.players.every(p => p.team !== 'town' || p.deathDay === null);
   },
 
-  // «Чистая работа»: чужаки победили, никого не изгнали, ни одно убийство не заблокировано
+  // «Чистая работа»: альмасты победили, никого не изгнали, ни одно убийство не заблокировано
   aul_clean_job: (ctx, me) => {
     if (ctx.playerCount < MIN_PLAYERS) return false;
     if (me.team !== 'mafia' || ctx.winner !== 'mafia') return false;
     if (!me.survived) return false;
-    // ни один чужак не изгнан голосованием
+    // ни один альмаст не изгнан голосованием
     if (ctx.votes.some(v => v.eliminated !== null && v.eliminatedTeam === 'mafia')) return false;
     // ни одно ночное убийство не заблокировано заговорщиком
     if (ctx.nights.some(n => killPreventedByBlock(n))) return false;
@@ -310,7 +310,7 @@ export const MATCH_CHECKERS: Record<string, Checker> = {
     return false;
   },
 
-  // «Ночь без шума»: дважды перехватил убийство чужаков, не попав под проверку
+  // «Ночь без шума»: дважды перехватил убийство альмастов, не попав под проверку
   aul_silent_night: (ctx, me) => {
     if (ctx.playerCount < MIN_PLAYERS) return false;
     if (me.role !== 'mistress' || ctx.winner !== 'town') return false;
@@ -321,7 +321,7 @@ export const MATCH_CHECKERS: Record<string, Checker> = {
     return nights.every(n => aliveAtNight(ctx, me.userId, n.dayNumber));
   },
 
-  // «Последняя ночь»: в финальную ночь блок убийства, днём чужак изгнан
+  // «Последняя ночь»: в финальную ночь блок убийства, днём альмаст изгнан
   aul_last_night: (ctx, me) => {
     if (ctx.playerCount < MIN_PLAYERS) return false;
     if (me.role !== 'mistress' || ctx.winner !== 'town') return false;

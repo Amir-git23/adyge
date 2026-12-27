@@ -33,12 +33,12 @@ const AUL_DEFAULTS = {
 const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any }> = [
   {
     id: 'fast', name: '⚡ Быстрая (вечерняя)',
-    desc: 'Короткие фазы, 2 чужака, ходы по 15с',
+    desc: 'Короткие фазы, 2 альмаста, ходы по 15с',
     settings: { revealSeconds: 20, stageSeconds: 15, morningSeconds: 10, daySeconds: 60, votingSeconds: 20, voteResultSeconds: 8, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 0, tamadaCount: 0, voiceEnabled: true, speechesEnabled: false },
   },
   {
     id: 'standard', name: '🏔 Стандарт',
-    desc: 'Классический баланс: 1 чужак, все роли',
+    desc: 'Классический баланс: 1 альмаст, все роли',
     settings: { revealSeconds: 30, stageSeconds: 20, morningSeconds: 15, daySeconds: 120, votingSeconds: 30, voteResultSeconds: 15, mafiaCount: 1, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 0, voiceEnabled: true },
   },
   {
@@ -48,17 +48,17 @@ const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any
   },
   {
     id: 'hardcore', name: '🔥 Хардкор',
-    desc: 'Много чужаков, ходы по 12с',
+    desc: 'Много альмастов, ходы по 12с',
     settings: { revealSeconds: 20, stageSeconds: 12, morningSeconds: 8, daySeconds: 45, votingSeconds: 15, voteResultSeconds: 6, mafiaCount: 2, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 0, voiceEnabled: true },
   },
   {
     id: 'big', name: '🎩 Большая компания (10+)',
-    desc: 'Для полного стола: 3 чужака и тхамада с двойным голосом',
+    desc: 'Для полного стола: 3 альмаста и тхамада с двойным голосом',
     settings: { revealSeconds: 35, stageSeconds: 20, morningSeconds: 15, daySeconds: 150, votingSeconds: 40, voteResultSeconds: 15, mafiaCount: 3, doctorCount: 1, commissarCount: 1, mistressCount: 1, tamadaCount: 1, voiceEnabled: true },
   },
   {
     id: 'huge', name: '🏔 Весь аул (20–50)',
-    desc: 'Большая компания: 6 чужаков, по 3 лекаря и следопыта, 2 заговорщика и 2 тхамады',
+    desc: 'Большая компания: 6 альмастов, по 3 лекаря и следопыта, 2 заговорщика и 2 тхамады',
     settings: { revealSeconds: 45, stageSeconds: 18, morningSeconds: 15, daySeconds: 180, votingSeconds: 60, voteResultSeconds: 20, mafiaCount: 6, doctorCount: 3, commissarCount: 3, mistressCount: 2, tamadaCount: 2, voiceEnabled: true },
   },
 ];
@@ -336,7 +336,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
       <div style={{ ...sectionStyle }}>
         <div style={sectionTitleStyle}>🌙 Ночь — ходы по очереди</div>
         <div style={sectionHintStyle}>
-          Ночь идёт по стадиям: чужаки → лекарь → следопыт → заговорщик. Роль делает выбор —
+          Ночь идёт по стадиям: альмасты → лекарь → следопыт → заговорщик. Роль делает выбор —
           и игра сразу переходит к следующей стадии, без ожидания таймера. Если время стадии истечёт,
           идём дальше без отставшего. Ночь ≈ количество активных ролей × {form.stageSeconds}с.
         </div>
@@ -378,7 +378,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
           Роли выдаются случайно. Следопыт и лекарь появляются от 5 игроков, заговорщик — от 8, тхамада — от 10. В компаниях 16+ разрешено по 3 лекаря/следопыта, в 20+ — по 2 заговорщика и тхамады.
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-          <NumField label="🌑 Чужаков (мафия)" value={form.mafiaCount} min={1} max={10} onChange={v => set('mafiaCount', v)} />
+          <NumField label="🌑 Альмастов (мафия)" value={form.mafiaCount} min={1} max={10} onChange={v => set('mafiaCount', v)} />
           <NumField label="💊 Лекарей" value={form.doctorCount} min={0} max={3} onChange={v => set('doctorCount', v)} />
           <NumField label="🔍 Следопытов" value={form.commissarCount} min={0} max={3} onChange={v => set('commissarCount', v)} />
           <NumField label="🎭 Заговорщиков" value={form.mistressCount} min={0} max={2} onChange={v => set('mistressCount', v)} />
@@ -405,7 +405,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
           />
           <BoolField
             label="Показывать роль изгнанного голосованием"
-            hint="Если выключено — после голосования не объявляют, чужак это был или свой (интенсивнее для опытных игроков)."
+            hint="Если выключено — после голосования не объявляют, альмаст это был или свой (интенсивнее для опытных игроков)."
             checked={!!form.showDeadRole} onChange={v => set('showDeadRole', v)}
           />
           <NumField
@@ -449,7 +449,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
 
       <div style={{ padding: 10, background: '#0a0e1f', borderRadius: 8, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
         Предпросмотр при {playersCount} игроках:
-        🌑 Чужаков: <b>{preview.mafia}</b> · 🔍 Следопыт: <b>{preview.commissar}</b> · 💊 Лекарь: <b>{preview.doctor}</b> · 🎭 Заговорщик: <b>{preview.mistress}</b>{preview.tamada > 0 && <> · 🎩 Тхамада: <b>{preview.tamada}</b></>} · 🏔 Горцев: <b>{preview.civilians}</b>
+        🌑 Альмастов: <b>{preview.mafia}</b> · 🔍 Следопыт: <b>{preview.commissar}</b> · 💊 Лекарь: <b>{preview.doctor}</b> · 🎭 Заговорщик: <b>{preview.mistress}</b>{preview.tamada > 0 && <> · 🎩 Тхамада: <b>{preview.tamada}</b></>} · 🏔 Горцев: <b>{preview.civilians}</b>
         <div style={{ marginTop: 6, color: '#facc15' }}>
           ⏱ Примерная длительность раунда ≈ {Math.max(1, Math.round(est.total / 60))} мин
           ({est.rounds} раунда: ночь ≈ {est.night}с + день ≈ {Math.round(est.day / 60)} мин, раздача ролей {form.revealSeconds}с)
@@ -550,7 +550,7 @@ function VoiceSettingsSection({ form, set }: { form: any; set: (k: string, v: an
       if (!synth) return;
       synth.cancel();
       const u = new SpeechSynthesisUtterance(
-        'Горцы! Ночь опускается на аул. Чужаки, сделайте свой выбор — осталось десять секунд.'
+        'Горцы! Ночь опускается на аул. Альмасты, сделайте свой выбор — осталось десять секунд.'
       );
       u.lang = 'ru-RU';
       u.rate = form.voiceRate;

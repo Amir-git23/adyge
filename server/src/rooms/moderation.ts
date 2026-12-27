@@ -1,7 +1,7 @@
 import { db, now } from '../db/db.ts';
 import { AppError } from '../utils/errors.ts';
 import { getModerator } from './moderators.ts';
-import { getRoomById, getRoomPublicState, closeRoom, activeMatches } from './manager.ts';
+import { getRoomById, getRoomPublicState, closeRoom, activeMatches, broadcastGameState } from './manager.ts';
 
 export type ModAction =
   | { type: 'pause' }
@@ -64,6 +64,20 @@ export function performModAction(roomId: number, actorUserId: number, action: Mo
 
   if (action.type === 'extend_timer') {
     if (room.status !== 'playing') throw new AppError('ROOM_STATUS_INVALID', 'Матч не активен', 409);
+    // Реально продлеваем фазу: раньше событие было только «для вида», таймер не двигался
+    const match = activeMatches.get(roomId);
+    if (match && match.state && !match.state.finished) {
+      const sec = Math.max(5, Math.min(300, Math.round(Number(action.seconds) || 30)));
+      const base = Math.max(Number(match.state.phaseEndsAt) || 0, Date.now());
+      match.state.phaseEndsAt = base + sec * 1000;
+      broadcastGameState(roomId, (globalThis as any).__io);
+      return {
+        broadcast: {
+          event: 'game:event',
+          data: { type: 'timer_extended', data: { seconds: sec, by: mod.nickname } },
+        },
+      };
+    }
     return {
       broadcast: {
         event: 'game:event',

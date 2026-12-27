@@ -71,6 +71,9 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
   const [tick, setTick] = useState(0); // ротация имён отставших
   const [transition, setTransition] = useState<string | null>(null);
   const spokenRef = useRef<string>('');
+  // Якорь таймера: остаток секунд приходит С СЕРВЕРА — ТВ с кривыми часами
+  // показывает правильное время, потому что считаем от момента получения
+  const [timerAnchor, setTimerAnchor] = useState<{ v: number; at: number } | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 400);
@@ -82,7 +85,13 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
     return () => clearInterval(t);
   }, []);
 
-  const secondsLeft = game ? Math.max(0, Math.ceil((game.phaseEndsAt - now) / 1000)) : 0;
+  useEffect(() => {
+    if (game && game.phaseSecondsLeft != null) setTimerAnchor({ v: game.phaseSecondsLeft, at: Date.now() });
+  }, [game?.phase, game?.dayNumber, game?.phaseEndsAt]);
+
+  const secondsLeft = timerAnchor
+    ? Math.max(0, timerAnchor.v - Math.floor((now - timerAnchor.at) / 1000))
+    : 0;
 
   const phaseKey = `${game?.phase}|${game?.dayNumber}`;
   const prevPhaseKey = useRef<string | null>(null);
@@ -141,7 +150,8 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
     spokenRef.current = countdownKey;
     if (game.phase === 'night') {
       const st = game.nightStage;
-      const who = st.pending.length === 1 ? st.pending[0].nickname : st.roleName;
+      // Роль вместо имени: «Амир3, сделайте выбор» сразу раскрывал бы, кто лекарь/альмаст
+      const who = st.roleName;
       speak(`${who}, сделайте свой выбор — осталось ${secondsLeft}`, { interrupt: true });
     } else if (game.phase === 'voting') {
       const names = game.pendingVoters.slice(0, 6).join(', ');
@@ -150,19 +160,22 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
     }
   }, [countdownKey, game?.settings?.voiceEnabled]);
 
-  const laggers: string[] =
+  const laggersCount: number =
     game?.phase === 'night' && game?.nightStage
-      ? game.nightStage.pending.map((p: any) => p.nickname)
-      : game?.phase === 'voting'
-        ? game?.pendingVoters || []
-        : [];
-  const warning = secondsLeft <= 10 && secondsLeft > 0 && laggers.length > 0;
-  const waitingNames: string[] = game?.phase === 'reveal' ? (game?.ack?.waiting.map((p: any) => p.nickname) || []) : laggers;
+      ? game.nightStage.pendingCount ?? 0
+      : 0;
+  const laggers: string[] =
+    game?.phase === 'voting' ? game?.pendingVoters || [] : [];
+  const warning = secondsLeft <= 10 && secondsLeft > 0 && (game?.phase === 'voting' ? laggers.length > 0 : laggersCount > 0);
+  // Ночью имена отставших НЕ показываем и НЕ называем — это раскрытие ролей
+  const waitingNames: string[] = game?.phase === 'reveal'
+    ? (game?.ack?.waiting.map((p: any) => p.nickname) || [])
+    : laggers;
   const rotateName = waitingNames.length ? waitingNames[tick % waitingNames.length] : null;
 
   if (!game) return <div style={{ padding: 40 }}>Загрузка…</div>;
 
-  const total = phaseTotalSeconds(game);
+  const total = game.phaseTotalSeconds || phaseTotalSeconds(game);
   const timePct = total > 0 ? Math.max(0, Math.min(1, secondsLeft / total)) : 0;
   const danger = secondsLeft <= 10;
 
@@ -195,7 +208,7 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
       {/* ===== Кинематографичный переход между фазами ===== */}
       {transition && <PhaseTransition kind={transition} />}
 
-      {/* ===== Анонс прогноза роли («Амир: „X — Чужак!"”) ===== */}
+      {/* ===== Анонс прогноза роли («Амир: „X — Альмаст!"”) ===== */}
       {predictionBanner && <PredictionAccusation p={predictionBanner} />}
 
       {/* ===== Тёмный субтитр утра: имя погибшего ещё НИКТО не знает ===== */}
@@ -268,8 +281,8 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
 
       {game.phase === 'speeches' && game.speech && <SpeechPanel game={game} secondsLeft={secondsLeft} total={total} />}
 
-      {/* ===== Мигающее предупреждение отставшим ===== */}
-      {game.phase !== 'reveal' && warning && rotateName && (
+      {/* ===== Мигающее предупреждение отставшим (голосование) ===== */}
+      {game.phase !== 'reveal' && warning && game.phase === 'voting' && rotateName && (
         <div key={rotateName} style={{
           position: 'relative', zIndex: 2,
           padding: '16px 36px', borderRadius: 20, textAlign: 'center',
@@ -281,6 +294,23 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
           </div>
           <div style={{ fontSize: 18, opacity: 0.85, marginTop: 4 }}>
             Все отставшие: {waitingNames.join(', ')} · осталось {secondsLeft}с
+          </div>
+        </div>
+      )}
+
+      {/* ===== Ночное предупреждение — БЕЗ имён (имя раскрыло бы роль) ===== */}
+      {game.phase === 'night' && game.nightStage && warning && (
+        <div style={{
+          position: 'relative', zIndex: 2,
+          padding: '14px 36px', borderRadius: 20, textAlign: 'center',
+          background: 'rgba(127,29,29,0.65)', border: '3px solid #f87171',
+          animation: 'aul-blink 0.8s infinite',
+        }}>
+          <div style={{ fontSize: 34, fontWeight: 900, color: '#fca5a5' }}>
+            {game.nightStage.roleName}, время истекает!
+          </div>
+          <div style={{ fontSize: 18, opacity: 0.85, marginTop: 4 }}>
+            Осталось: {secondsLeft}с
           </div>
         </div>
       )}
@@ -333,6 +363,14 @@ function phaseTotalSeconds(game: any): number {
     case 'vote_result': return t.voteResultSeconds || 15;
     default: return 0;
   }
+}
+
+/** Красивый формат времени: 65с → «1:05», 7с → «7с» */
+function fmtTime(secondsLeft: number): string {
+  const s = Math.max(0, Math.floor(secondsLeft));
+  const min = Math.floor(s / 60);
+  const sec = s % 60;
+  return min > 0 ? `${min}:${String(sec).padStart(2, '0')}` : `${sec}с`;
 }
 
 function Chip({ children, accent }: { children: any; accent?: string }) {
@@ -613,13 +651,13 @@ function NightPanel({ game }: any) {
                 transition: 'all 0.4s ease',
               }} />
             ))}
-            {st.pending.length > 0 && (
+            {st.pendingCount > 0 && (
               <span style={{ fontSize: 18, fontWeight: 700, color: '#fbbf24', marginLeft: 8 }}>
-                · ещё не выбрали: {st.pending.length}
+                · ещё не выбрали: {st.pendingCount}
               </span>
             )}
           </div>
-          {/* Совместное решение чужаков — прогресс согласия */}
+          {/* Совместное решение альмастов — прогресс согласия */}
           {st.joint && (
             <div style={{ marginTop: 12, maxWidth: 520 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
@@ -649,19 +687,20 @@ function NightPanel({ game }: any) {
               </div>
               {!st.joint.unanimous && (
                 <div style={{ fontSize: 13, opacity: 0.7, marginTop: 5 }}>
-                  Чужаки выбирают вместе: выбор можно менять до конца хода. Договоритесь — и стадия завершится досрочно.
+                  Альмасты выбирают вместе: выбор можно менять до конца хода. Договоритесь — и стадия завершится досрочно.
                 </div>
               )}
             </div>
           )}
         </div>
       </div>
-      {st.pending.length > 0 && (
+      {st.pendingCount > 0 && (
         <div className="aul-shimmer" style={{
           fontSize: 21, fontWeight: 800, color: '#fbbf24', textAlign: 'right', maxWidth: 420,
           padding: '10px 18px', borderRadius: 14, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.35)',
         }}>
-          {st.pending.map((p: any) => p.nickname).join(', ')} — выбирайте
+          {/* Никаких имён: имя отставшего = раскрытая роль. Только роль и число */}
+          {st.roleName} — ждём выбор · осталось выбрать: {st.pendingCount}
         </div>
       )}
     </div>
@@ -728,7 +767,7 @@ function SpeechPanel({ game, secondsLeft, total }: any) {
           )}
         </div>
         <div style={{ marginTop: 10, fontSize: 26, fontWeight: 900, color: pct < 0.35 ? '#f87171' : '#c084fc', fontVariantNumeric: 'tabular-nums' }}>
-          ⏱ {secondsLeft}с
+          ⏱ {fmtTime(secondsLeft)}
         </div>
       </div>
     </div>
@@ -923,87 +962,117 @@ function VoteResultPanel({ game }: any) {
   );
 }
 
-/** Финал: победитель + раскрытие всех ролей + разбивка заработка */
+/** Финал: структурированный итоговый экран — всё видно сразу, без «болтовни» */
 function WinnerOverlay({ game, matchRewards }: { game: any; matchRewards?: any }) {
   const townWon = game.winner === 'town';
   const summary: any[] = game.statsSummary || [];
   const rows: any[] = (matchRewards?.breakdown || []).filter((r: any) => r.items?.length);
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 40, background: townWon ? 'rgba(6,40,20,0.94)' : 'rgba(20,4,4,0.95)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 26, padding: 40, overflow: 'auto' }}>
+    <div style={{
+      position: 'fixed', inset: 0, zIndex: 40,
+      background: townWon ? 'rgba(6,40,20,0.96)' : 'rgba(20,4,4,0.96)',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18,
+      padding: '26px 40px 20px', overflow: 'hidden',
+    }}>
       {townWon ? <Confetti /> : <DarkRain />}
-      <div className="aul-winner" style={{ textAlign: 'center' }}>
-        <div style={{ marginBottom: 6, animation: 'aul-float-soft 3s ease-in-out infinite' }}>
-          <Icon name={townWon ? 'mountain' : 'dagger'} size={112} color={townWon ? '#4ade80' : '#f87171'} strokeWidth={1.4} />
+
+      {/* ===== Баннер победителя — компактный ===== */}
+      <div className="aul-winner" style={{ textAlign: 'center', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 18 }}>
+          <div style={{ animation: 'aul-float-soft 3s ease-in-out infinite' }}>
+            <Icon name={townWon ? 'mountain' : 'dagger'} size={64} color={townWon ? '#4ade80' : '#f87171'} strokeWidth={1.4} />
+          </div>
+          <div style={{ fontSize: 54, fontWeight: 900, color: townWon ? '#4ade80' : '#f87171', textShadow: townWon ? '0 0 50px rgba(74,222,128,0.7)' : '0 0 50px rgba(239,68,68,0.7)' }}>
+            {townWon ? 'Аул победил!' : 'Альмасты победили!'}
+          </div>
         </div>
-        <div style={{ fontSize: 64, fontWeight: 900, color: townWon ? '#4ade80' : '#f87171', textShadow: townWon ? '0 0 50px rgba(74,222,128,0.7)' : '0 0 50px rgba(239,68,68,0.7)' }}>
-          {townWon ? 'Аул победил!' : 'Чужаки победили!'}
-        </div>
-        <div style={{ fontSize: 22, opacity: 0.8, marginTop: 8 }}>{game.phrase}</div>
+        <div style={{ fontSize: 18, opacity: 0.75, marginTop: 4 }}>{game.phrase}</div>
       </div>
 
-      {summary.length > 0 && (
-        <div style={{
-          display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center',
-          maxWidth: 1100, zIndex: 2,
-        }}>
-          {summary.map((p, i) => (
-            <div key={p.userId} className="aul-rise" style={{
-              animationDelay: `${Math.min(i * 0.05, 1.5)}s`,
-              padding: '10px 18px', borderRadius: 14, minWidth: 200,
-              background: p.isMafia ? 'rgba(153,27,27,0.4)' : 'rgba(22,101,52,0.35)',
-              border: `2px solid ${p.isMafia ? '#ef4444' : '#22c55e'}`,
-              opacity: p.survived ? 1 : 0.62,
-            }}>
-              <div style={{ fontSize: 18, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <RoleIcon role={p.role} size={22} color={p.isMafia ? '#fca5a5' : '#a7f3d0'} />
-                {p.nickname}
-                {!p.survived && <span style={{ fontSize: 13, opacity: 0.75 }}>· выбыл</span>}
-              </div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: p.isMafia ? '#fca5a5' : '#a7f3d0', marginTop: 3 }}>
-                {p.roleName}
-              </div>
+      {/* ===== Две колонки: КТО ЕСТЬ КТО | ЗАРАБОТОК — всё видно без прокрутки ===== */}
+      <div style={{
+        display: 'grid', gridTemplateColumns: summary.length > 0 ? '1.1fr 1fr' : '1fr',
+        gap: 22, width: '100%', flex: 1, minHeight: 0, zIndex: 2, alignItems: 'stretch',
+      }}>
+        {summary.length > 0 && (
+          <div style={{
+            borderRadius: 20, padding: '14px 20px', display: 'flex', flexDirection: 'column', minHeight: 0,
+            background: 'rgba(3,7,18,0.78)', border: '2px solid rgba(34,197,94,0.4)',
+            boxShadow: '0 0 40px rgba(34,197,94,0.15)',
+            animation: 'aul-rise 0.6s ease-out 0.15s both',
+          }}>
+            <div style={{ fontSize: 19, fontWeight: 900, color: '#4ade80', letterSpacing: 2, marginBottom: 10 }}>
+              КТО ЕСТЬ КТО
             </div>
-          ))}
-        </div>
-      )}
+            <div style={{
+              display: 'flex', flexWrap: 'wrap', gap: 8, alignContent: 'flex-start',
+              overflowY: 'auto', flex: 1, minHeight: 0,
+            }}>
+              {summary.map((p, i) => (
+                <div key={p.userId} className="aul-rise" style={{
+                  animationDelay: `${Math.min(i * 0.05, 1.2)}s`,
+                  padding: '8px 14px', borderRadius: 12, minWidth: 190, flex: '1 0 190px', maxWidth: 280,
+                  background: p.isMafia ? 'rgba(153,27,27,0.4)' : 'rgba(22,101,52,0.35)',
+                  border: `2px solid ${p.isMafia ? '#ef4444' : '#22c55e'}`,
+                  opacity: p.survived ? 1 : 0.62,
+                }}>
+                  <div style={{ fontSize: 16, fontWeight: 800, display: 'flex', alignItems: 'center', gap: 7 }}>
+                    <RoleIcon role={p.role} size={19} color={p.isMafia ? '#fca5a5' : '#a7f3d0'} />
+                    {p.nickname}
+                    {!p.survived && <span style={{ fontSize: 11, opacity: 0.75 }}>· выбыл</span>}
+                  </div>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: p.isMafia ? '#fca5a5' : '#a7f3d0', marginTop: 2 }}>
+                    {p.roleName}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-      {/* ===== Заработано за партию: за что именно выданы жьгъэ ===== */}
-      {rows.length > 0 && (
-        <div style={{
-          maxWidth: 760, width: '92%', zIndex: 2, borderRadius: 20, padding: '18px 26px',
-          background: 'rgba(3,7,18,0.78)', border: '2px solid rgba(34,211,238,0.45)',
-          boxShadow: '0 0 44px rgba(34,211,238,0.2)',
-          animation: 'aul-rise 0.7s ease-out 0.4s both',
-        }}>
-          <div style={{ fontSize: 20, fontWeight: 900, color: '#22d3ee', letterSpacing: 2, marginBottom: 12 }}>
-            ЗАРАБОТАНО ЗА ПАРТИЮ
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {rows.slice(0, 6).map((r, i) => (
-              <div key={r.userId} className="aul-rise" style={{
-                animationDelay: `${0.5 + i * 0.1}s`,
-                padding: '10px 16px', borderRadius: 14,
-                background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.3)',
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                  <span style={{ fontSize: 21, fontWeight: 900 }}>{r.nickname}</span>
-                  <span style={{
-                    fontSize: 22, fontWeight: 900, color: r.total >= 0 ? '#4ade80' : '#f87171',
-                    fontVariantNumeric: 'tabular-nums',
-                  }}>{r.total >= 0 ? '+' : ''}{r.total} жьгъэ</span>
+        {/* ===== Заработано за партию: за что именно выданы жьгъэ ===== */}
+        {rows.length > 0 && (
+          <div style={{
+            borderRadius: 20, padding: '14px 20px', display: 'flex', flexDirection: 'column', minHeight: 0,
+            background: 'rgba(3,7,18,0.78)', border: '2px solid rgba(34,211,238,0.45)',
+            boxShadow: '0 0 44px rgba(34,211,238,0.2)',
+            animation: 'aul-rise 0.7s ease-out 0.4s both',
+          }}>
+            <div style={{ fontSize: 19, fontWeight: 900, color: '#22d3ee', letterSpacing: 2, marginBottom: 10 }}>
+              ЗАРАБОТОК ЗА ПАРТИЮ
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, overflowY: 'auto', flex: 1, minHeight: 0 }}>
+              {rows.map((r, i) => (
+                <div key={r.userId} className="aul-rise" style={{
+                  animationDelay: `${0.5 + i * 0.1}s`,
+                  padding: '8px 14px', borderRadius: 12,
+                  background: 'rgba(34,211,238,0.06)', border: '1px solid rgba(34,211,238,0.3)',
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                    <span style={{ fontSize: 18, fontWeight: 900 }}>{r.nickname}</span>
+                    <span style={{
+                      fontSize: 19, fontWeight: 900, color: r.total >= 0 ? '#4ade80' : '#f87171',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}>{r.total >= 0 ? '+' : ''}{r.total} жьгъэ</span>
+                  </div>
+                  <div style={{ fontSize: 13, opacity: 0.75, marginTop: 2, lineHeight: 1.45 }}>
+                    {r.items.map((it: any, j: number) => (
+                      <span key={j} style={{ marginRight: 12, whiteSpace: 'nowrap' }}>
+                        {it.label} <b style={{ color: it.amount >= 0 ? '#4ade80' : '#f87171' }}>{it.amount >= 0 ? '+' : ''}{it.amount}</b>
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div style={{ fontSize: 15, opacity: 0.75, marginTop: 4, lineHeight: 1.5 }}>
-                  {r.items.map((it: any, j: number) => (
-                    <span key={j} style={{ marginRight: 12, whiteSpace: 'nowrap' }}>
-                      {it.label} <b style={{ color: it.amount >= 0 ? '#4ade80' : '#f87171' }}>{it.amount >= 0 ? '+' : ''}{it.amount}</b>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
+
+      {/* ===== Подсказка: как сыграть ещё раз ===== */}
+      <div style={{ flexShrink: 0, fontSize: 16, opacity: 0.7, zIndex: 2 }}>
+        Сыграть ещё — кнопка «Сыграть ещё» в телефоне · комната вернулась в лобби
+      </div>
     </div>
   );
 }
@@ -1226,7 +1295,7 @@ function MorningMystery({ revealAt, count, now }: { revealAt: number; count: num
   );
 }
 
-/** Анонс прогноза роли: «Амир: „X — Чужак!“» */
+/** Анонс прогноза роли: «Амир: „X — Альмаст!“» */
 function PredictionAccusation({ p }: { p: any }) {
   return (
     <div key={p.id} style={{

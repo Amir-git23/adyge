@@ -31,7 +31,7 @@ export function fmtDate(ts?: number | null): string {
 
 export const ROLE_META: Record<string, { label: string; color: string }> = {
   civilian:  { label: 'Горец',      color: '#4ade80' },
-  mafia:     { label: 'Чужак',      color: '#f87171' },
+  mafia:     { label: 'Альмаст',      color: '#f87171' },
   commissar: { label: 'Следопыт',   color: '#60a5fa' },
   doctor:    { label: 'Лекарь',     color: '#22d3ee' },
   mistress:  { label: 'Заговорщик', color: '#ec4899' },
