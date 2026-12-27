@@ -658,6 +658,8 @@ CREATE TABLE IF NOT EXISTS match_bets (
   user_id INTEGER NOT NULL REFERENCES users(id),
   prediction TEXT NOT NULL,      -- 'town' | 'mafia'
   stake INTEGER NOT NULL,
+  day_number INTEGER NOT NULL DEFAULT 1,  -- ночь, когда сделана ставка (раньше = выше %)
+  payout_pct INTEGER,            -- зафиксированный на момент ставки % выигрыша
   payout INTEGER NOT NULL DEFAULT 0,
   settled INTEGER NOT NULL DEFAULT 0,
   won INTEGER,                   -- 1/0/null (матч не завершён)
@@ -755,5 +757,14 @@ export function ensureAlterMigrations(db: any): void {
   // Матчи: количество игроков (для аналитики)
   if (!hasCol('matches', 'player_count')) {
     db.exec(`ALTER TABLE matches ADD COLUMN player_count INTEGER`);
+  }
+
+  // Ставки: ночь ставки и зафиксированный процент выигрыша
+  // (чем раньше ставка — тем выше процент: алгоритм убывающих ночей)
+  if (!hasCol('match_bets', 'day_number')) {
+    db.exec(`ALTER TABLE match_bets ADD COLUMN day_number INTEGER NOT NULL DEFAULT 1`);
+  }
+  if (!hasCol('match_bets', 'payout_pct')) {
+    db.exec(`ALTER TABLE match_bets ADD COLUMN payout_pct INTEGER`);
   }
 }

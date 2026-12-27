@@ -5,15 +5,49 @@ import { db } from '../db/db.ts';
 import {
   joinRoom, leaveRoom, setRoomReady, getRoomPublicState, getUserActiveRoom,
   onlineUsers, handleGameAction, activeMatches, gameModules,
-  broadcastMatchUpdate, emitToRoom,
+  broadcastMatchUpdate, restartRoom, getUserFinishedRoom,
 } from '../rooms/manager.ts';
 import { performModAction, type ModAction } from '../rooms/moderation.ts';
 import { getBalance } from '../economy/wallet.ts';
 import { placeBet } from '../bets/index.ts';
 import { placePrediction, predictionAnnouncement, getUserPredictions } from '../predictions/index.ts';
-import { castMvpVote, mvpSessions, mvpView, type MvpSession } from '../awards/index.ts';
 import { AppError } from '../utils/errors.ts';
 import { isAllowedOrigin } from '../net.ts';
+import { env } from '../env.ts';
+
+// ==================== WS DEBUG LOGGING ====================
+// Компактные in/out логи одной строкой. Не логируем содержимое payload'ов
+// (роли и приватные игровые данные не должны попадать в логи).
+// Шумные tick-driven события состояния не логируем вовсе.
+const SKIP_OUT_LOG = new Set(['game:public', 'game:private', 'game:event']);
+
+function inSummary(event: string, p: any): string {
+  switch (event) {
+    case 'room:join': return `code=${p?.code ?? '?'}`;
+    case 'room:ready': return `ready=${p?.ready ? 1 : 0}`;
+    case 'game:action': return `action=${p?.action ?? '?'}`;
+    case 'bet:place': return `prediction=${p?.prediction ?? '?'} stake=${Number(p?.stake) || 0}`;
+    case 'prediction:place': return `target=${p?.targetUserId ?? '?'}`;
+    case 'emote:send': return `emote=${String(p?.emoteId ?? '?').slice(0, 16)}`;
+    case 'mod:action': return `type=${p?.type ?? '?'}`;
+    case 'tv:subscribe': return `roomId=${p?.roomId ?? 'null'}`;
+    default: return '';
+  }
+}
+
+function wsLogIn(wsDebug: boolean, event: string, summary: string, userId: number | null): void {
+  if (!wsDebug) return;
+  const u = userId != null ? ` userId=${userId}` : ' userId=anon';
+  console.log(`[ws] in ${event}${summary ? ` ${summary}` : ''}${u}`);
+}
+
+function wsLogOut(wsDebug: boolean, event: string, room: string | null): void {
+  if (!wsDebug || SKIP_OUT_LOG.has(event)) return;
+  const r = !room ? ''
+    : room.startsWith('room:') ? ` room=${room.slice(5)}`
+    : ` to=${room}`;
+  console.log(`[ws] out ${event}${r}`);
+}
 
 interface AuthedSocket extends Socket {
   userId: number | null;
@@ -47,22 +81,40 @@ export function setupWS(httpServer: HttpServer) {
   io.on('connection', (socket) => {
     const s = socket as AuthedSocket;
     const userId = s.userId;
+    const wsDebug = env.wsDebug;
+
+    // in-лог: оборачиваем регистрацию обработчиков (логгирование не влияет на логику)
+    const origOn = socket.on.bind(socket);
+    (socket as any).on = (event: string, handler: (...args: any[]) => void) => {
+      origOn(event, (...args: any[]) => {
+        try { wsLogIn(wsDebug, event, inSummary(event, args[0]), userId); } catch { /* лог не должен ломать игру */ }
+        return handler(...args);
+      });
+    };
+    wsLogIn(wsDebug, 'connect', '', userId);
+
+    // out-лог: emit через обёртку (event + room id, без payload)
+    const emitOut = (room: string | null, event: string, data?: any) => {
+      try { wsLogOut(wsDebug, event, room); } catch { /* лог не должен ломать игру */ }
+      if (room) io.to(room).emit(event as any, data);
+      else socket.emit(event as any, data);
+    };
 
     if (userId) {
       if (!onlineUsers.has(userId)) onlineUsers.set(userId, new Set());
       onlineUsers.get(userId)!.add(socket.id);
       socket.join(`user:${userId}`);
 
-      const room = getUserActiveRoom(userId);
+      const room = getUserActiveRoom(userId) || getUserFinishedRoom(userId);
       if (room) {
         socket.join(`room:${room.id}`);
-        socket.emit('room:state', getRoomPublicState(room.id));
+        emitOut(null, 'room:state', getRoomPublicState(room.id));
         const match = activeMatches.get(room.id);
         if (match) {
           const mod = gameModules.get(match.moduleId);
           if (mod) {
-            socket.emit('game:public', mod.getPublicView(match.state));
-            socket.emit('game:private', mod.getPrivateView(match.state, userId));
+            emitOut(null, 'game:public', mod.getPublicView(match.state));
+            emitOut(null, 'game:private', mod.getPrivateView(match.state, userId));
           }
         }
       }
@@ -74,7 +126,7 @@ export function setupWS(httpServer: HttpServer) {
         const room = joinRoom(userId, String(payload?.code || ''), !!payload?.ready);
         socket.join(`room:${room.id}`);
         const state = getRoomPublicState(room.id);
-        io.to(`room:${room.id}`).emit('room:state', state);
+        emitOut(`room:${room.id}`, 'room:state', state);
         ack?.({ ok: true, room: state });
       } catch (e) {
         ack?.({ ok: false, error: errPayload(e) });
@@ -87,7 +139,7 @@ export function setupWS(httpServer: HttpServer) {
       if (roomId) {
         socket.leave(`room:${roomId}`);
         const state = getRoomPublicState(roomId);
-        if (state) io.to(`room:${roomId}`).emit('room:state', state);
+        if (state) emitOut(`room:${roomId}`, 'room:state', state);
       }
       ack?.({ ok: true });
     });
@@ -98,7 +150,7 @@ export function setupWS(httpServer: HttpServer) {
       if (!room) return ack?.({ ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Нет активной комнаты' } });
       setRoomReady(room.id, userId, !!payload?.ready);
       const state = getRoomPublicState(room.id);
-      io.to(`room:${room.id}`).emit('room:state', state);
+      emitOut(`room:${room.id}`, 'room:state', state);
       ack?.({ ok: true });
     });
 
@@ -137,9 +189,9 @@ export function setupWS(httpServer: HttpServer) {
         const roomSettings = room.settings_json ? JSON.parse(room.settings_json) : null;
         const bet = placeBet(room.id, userId, prediction, Number(payload?.stake) || 0, match, roomSettings);
         const balance = getBalance(userId);
-        io.to(`user:${userId}`).emit('balance:update', { balance });
+        emitOut(`user:${userId}`, 'balance:update', { balance });
         const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as any)?.nickname || '?';
-        io.to(`room:${room.id}`).emit('bet:placed', {
+        emitOut(`room:${room.id}`, 'bet:placed', {
           roomId: room.id,
           matchId: match.matchId,
           userId,
@@ -172,9 +224,9 @@ export function setupWS(httpServer: HttpServer) {
         );
         const ann = predictionAnnouncement(pred);
         // Прогноз публичный — вся комната видит обвинение (драма дня на ТВ)
-        if (ann) io.to(`room:${room.id}`).emit('prediction:made', ann);
+        if (ann) emitOut(`room:${room.id}`, 'prediction:made', ann);
         const balance = getBalance(userId);
-        io.to(`user:${userId}`).emit('balance:update', { balance });
+        emitOut(`user:${userId}`, 'balance:update', { balance });
         ack?.({ ok: true, prediction: pred });
       } catch (e) {
         ack?.({ ok: false, error: errPayload(e) });
@@ -190,21 +242,24 @@ export function setupWS(httpServer: HttpServer) {
       ack?.({ ok: true, predictions: getUserPredictions(match.matchId, userId) });
     });
 
-    // ==================== ГОЛОСОВАНИЕ ЗА MVP ====================
-    socket.on('awards:vote', (payload: { targetUserId: number }, ack?: (r: any) => void) => {
+    // ==================== РЕВАНШ (вернуться в лобби и сыграть ещё раз) ====================
+    // Комната уже завершена — любой её участник может предложить реванш:
+    // все возвращаются в лобби, готовятся заново и ведущий стартует матч.
+    socket.on('room:rematch', (_payload: any, ack?: (r: any) => void) => {
       if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });
-      // Комната не важна — сессия MVP ищется по участникам (матч уже завершён)
-      let session: MvpSession | null = null;
-      for (const s of mvpSessions.values()) {
-        if (s.candidates.some(c => c.userId === userId)) { session = s; break; }
+      // Комната завершена — она уже не «активная», ищем её среди завершённых
+      const room = getUserFinishedRoom(userId);
+      if (!room) return ack?.({ ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Нет завершённой комнаты' } });
+      try {
+        restartRoom(room.id);
+        socket.join(`room:${room.id}`);
+        const state = getRoomPublicState(room.id);
+        emitOut(`room:${room.id}`, 'room:state', state);
+        emitOut(`room:${room.id}`, 'room:rematch', { roomId: room.id, byUserId: userId });
+        ack?.({ ok: true, room: state });
+      } catch (e) {
+        ack?.({ ok: false, error: errPayload(e) });
       }
-      if (!session) return ack?.({ ok: false, error: { code: 'NOT_FOUND', message: 'Голосование за MVP не активно' } });
-
-      const res = castMvpVote(session.roomId, userId, Number(payload?.targetUserId));
-      if (!res.ok) return ack?.({ ok: false, error: { code: 'VALIDATION', message: res.error } });
-
-      emitToRoom(session.roomId, 'match:awards:update', mvpView(session));
-      ack?.({ ok: true });
     });
 
     socket.on('emote:send', (payload: { emoteId: string }, ack?: (r: any) => void) => {
@@ -222,7 +277,7 @@ export function setupWS(httpServer: HttpServer) {
 
       const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as any)?.nickname;
       const emoteId = String(payload?.emoteId || '😀').slice(0, 16);
-      io.to(`room:${room.id}`).emit('emote:show', { userId, nickname: nick, emoteId });
+      emitOut(`room:${room.id}`, 'emote:show', { userId, nickname: nick, emoteId });
       ack?.({ ok: true });
     });
 
@@ -235,12 +290,12 @@ export function setupWS(httpServer: HttpServer) {
         const action = { ...(payload?.data || {}), type: payload.type } as ModAction;
         const res = performModAction(room.id, userId, action);
 
-        if (res.broadcast) io.to(`room:${room.id}`).emit(res.broadcast.event, res.broadcast.data);
+        if (res.broadcast) emitOut(`room:${room.id}`, res.broadcast.event, res.broadcast.data);
         if (res.kickedUserId) {
-          io.to(`user:${res.kickedUserId}`).emit('player:kicked', { reason: 'mod_kick' });
-          if (res.roomState) io.to(`room:${room.id}`).emit('room:state', res.roomState);
+          emitOut(`user:${res.kickedUserId}`, 'player:kicked', { reason: 'mod_kick' });
+          if (res.roomState) emitOut(`room:${room.id}`, 'room:state', res.roomState);
         }
-        if (res.roomClosed) io.to(`room:${room.id}`).emit('room:closed', { reason: 'mod_closed' });
+        if (res.roomClosed) emitOut(`room:${room.id}`, 'room:closed', { reason: 'mod_closed' });
         ack?.({ ok: true });
       } catch (e) {
         ack?.({ ok: false, error: errPayload(e) });
@@ -255,11 +310,11 @@ export function setupWS(httpServer: HttpServer) {
         const state = getRoomPublicState(payload.roomId);
         if (state) {
           socket.join(`room:${payload.roomId}`);
-          socket.emit('room:state', state);
+          emitOut(null, 'room:state', state);
           const match = activeMatches.get(payload.roomId);
           if (match) {
             const mod = gameModules.get(match.moduleId);
-            if (mod) socket.emit('game:public', mod.getPublicView(match.state));
+            if (mod) emitOut(null, 'game:public', mod.getPublicView(match.state));
           }
         }
       }
@@ -276,7 +331,7 @@ export function setupWS(httpServer: HttpServer) {
       const room = getUserActiveRoom(userId);
       if (room) {
         const state = getRoomPublicState(room.id);
-        if (state) io.to(`room:${room.id}`).emit('room:state', state);
+        if (state) emitOut(`room:${room.id}`, 'room:state', state);
       }
     });
   });

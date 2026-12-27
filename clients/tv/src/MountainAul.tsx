@@ -44,7 +44,7 @@ const PHRASE_STYLES: Record<string, PhraseStyle> = {
   speech_next: { color: '#e9d5ff', border: '#9333ea', bg: 'rgba(59,7,100,0.55)', anim: 'aul-rise', icon: 'scroll' },
   speech_last: { color: '#f5d0fe', border: '#a21caf', bg: 'rgba(70,4,90,0.6)', anim: 'aul-spot', icon: 'scroll' },
   speeches_end: { color: '#67e8f9', border: '#0891b2', bg: 'rgba(8,47,73,0.55)', anim: 'aul-rise', icon: 'chat' },
-  voting_start: { color: '#f9a8d4', border: '#db2777', bg: 'rgba(83,7,55,0.6)', anim: 'aul-votepulse', icon: 'urn' },
+  voting_start: { color: '#f9a8d4', border: '#db2777', bg: 'rgba(83,7,55,0.6)', anim: 'aul-rise', icon: 'urn' },
   vote_eliminated_mafia: { color: '#86efac', border: '#16a34a', bg: 'rgba(5,46,22,0.6)', anim: 'aul-flash', icon: 'trophy' },
   vote_eliminated_town: { color: '#cbd5e1', border: '#64748b', bg: 'rgba(30,41,59,0.65)', anim: 'aul-doom', icon: 'path' },
   vote_eliminated_neutral: { color: '#e2e8f0', border: '#64748b', bg: 'rgba(30,41,59,0.6)', anim: 'aul-rise', icon: 'path' },
@@ -56,7 +56,7 @@ const PHRASE_STYLES: Record<string, PhraseStyle> = {
 
 const PHASE_FALLBACK_STYLE: Record<string, string> = {
   reveal: 'aul-rise', night: 'aul-fog', morning: 'aul-sunburst',
-  speeches: 'aul-rise', day: 'aul-rise', voting: 'aul-votepulse',
+  speeches: 'aul-rise', day: 'aul-rise', voting: 'aul-rise',
   vote_result: 'aul-rise', finished: 'aul-sunburst',
 };
 
@@ -1107,27 +1107,61 @@ function AmbientDay() {
   );
 }
 
+/**
+ * Голосование на ТВ: ЕДИНСТВЕННАЯ анимация — «дождь эмодзи», написан с нуля.
+ * Старые анимации (бюллетени, пульс) полностью удалены из кода.
+ * Дождь многослойный: дальний план (мелкие, медленные) и передний (крупные, быстрые),
+ * каждый шар качается по ветру (sway) и медленно вращается.
+ */
 function AmbientVoting() {
-  // Дождь эмодзи на голосовании (вместо старых бюллетеней)
-  const EMOJIS = ['🗳️', '⚖️', '🔥', '😱', '🤔', '👏', '🤫', '💔', '😈', '😇', '👀', '🎭', '🏆', '💀', '🙏', '🎩'];
-  const drops = useMemo(() => Array.from({ length: 26 }, (_, i) => ({
-    left: `${(i * 37 + (i % 5) * 7) % 100}%`,
-    emoji: EMOJIS[i % EMOJIS.length],
-    size: 22 + (i % 4) * 10,
-    delay: `${(i % 13) * 0.45}s`,
-    dur: `${3.4 + (i % 6) * 0.55}s`,
-    drift: (i % 2 === 0 ? 1 : -1) * (20 + (i % 5) * 18),
-    opacity: 0.5 + (i % 3) * 0.16,
-  })), []);
+  const drops = useMemo(() => {
+    const EMOJIS = ['🗳️', '⚖️', '🔥', '😱', '🤔', '👏', '🤫', '💔', '😈', '😇', '👀', '🎭', '🏆', '💀', '🙏', '🎩'];
+    const out: Array<{
+      left: string; emoji: string; size: number;
+      delay: string; dur: string; sway: number; swayDur: string;
+      opacity: number; front: boolean;
+    }> = [];
+    // Дальний слой: много мелких капель
+    for (let i = 0; i < 22; i++) {
+      out.push({
+        left: `${(i * 47 + (i % 7) * 6) % 100}%`,
+        emoji: EMOJIS[(i * 5) % EMOJIS.length],
+        size: 16 + (i % 4) * 6,
+        delay: `${(i % 11) * 0.5}s`,
+        dur: `${4.6 + (i % 5) * 0.7}s`,
+        sway: 26 + (i % 6) * 14,
+        swayDur: `${2 + (i % 3) * 0.7}s`,
+        opacity: 0.35 + (i % 3) * 0.12,
+        front: false,
+      });
+    }
+    // Передний слой: мало крупных капель — они «летят на зрителя»
+    for (let i = 0; i < 9; i++) {
+      out.push({
+        left: `${(i * 131 + 13) % 100}%`,
+        emoji: EMOJIS[(i * 7 + 3) % EMOJIS.length],
+        size: 40 + (i % 3) * 16,
+        delay: `${(i % 6) * 0.9}s`,
+        dur: `${3 + (i % 4) * 0.6}s`,
+        sway: 40 + (i % 4) * 20,
+        swayDur: `${1.6 + (i % 3) * 0.6}s`,
+        opacity: 0.85,
+        front: true,
+      });
+    }
+    return out;
+  }, []);
   return (
     <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0, overflow: 'hidden' }}>
       {drops.map((d, i) => (
-        <div key={i} style={{
-          position: 'absolute', left: d.left, top: -60,
-          fontSize: d.size, opacity: d.opacity,
-          filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.6))',
-          animation: `aul-emoji-rain ${d.dur} linear ${d.delay} infinite`,
-          ['--drift' as any]: `${d.drift}px`,
+        <div key={`drop${i}`} style={{
+          position: 'absolute', left: d.left, top: -70,
+          fontSize: d.size, opacity: d.opacity, zIndex: d.front ? 2 : 1,
+          filter: d.front
+            ? 'drop-shadow(0 6px 16px rgba(0,0,0,0.75))'
+            : 'drop-shadow(0 3px 8px rgba(0,0,0,0.5))',
+          animation: `aul-rain-fall ${d.dur} linear ${d.delay} infinite, aul-rain-sway ${d.swayDur} ease-in-out ${d.delay} infinite`,
+          ['--sway' as any]: `${d.sway}px`,
         }}>{d.emoji}</div>
       ))}
     </div>
@@ -1309,7 +1343,6 @@ const GLOBAL_CSS = `
   @keyframes aul-drift { from { transform: translateX(0); } to { transform: translateX(130vw); } }
   @keyframes aul-firefly { 0%, 100% { transform: translate(0, 0); opacity: 0.2; } 25% { transform: translate(14px, -18px); opacity: 1; } 50% { transform: translate(-10px, -34px); opacity: 0.4; } 75% { transform: translate(18px, -10px); opacity: 0.9; } }
   @keyframes aul-rays { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  @keyframes aul-ballot { 0% { transform: translateY(-50px) rotate(0deg); opacity: 0; } 10% { opacity: 0.35; } 90% { opacity: 0.3; } 100% { transform: translateY(110vh) rotate(340deg); opacity: 0; } }
   @keyframes aul-rain { 0% { transform: translateY(-60px); opacity: 0; } 15% { opacity: 0.8; } 100% { transform: translateY(110vh); opacity: 0.2; } }
   @keyframes aul-lightning { 0%, 92%, 100% { opacity: 0; } 94% { opacity: 1; } 95% { opacity: 0; } 97% { opacity: 0.8; } 98% { opacity: 0; } }
   @keyframes aul-ripple { 0% { transform: scale(0.8); opacity: 0.9; } 100% { transform: scale(1.5); opacity: 0; } }
@@ -1321,19 +1354,23 @@ const GLOBAL_CSS = `
   @keyframes aul-sunburst { 0% { opacity: 0; transform: scale(0.9); box-shadow: 0 0 0 rgba(251,191,36,0); } 55% { opacity: 1; box-shadow: 0 0 90px rgba(251,191,36,0.5); } 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 40px rgba(251,191,36,0.25); } }
   @keyframes aul-heal { 0% { opacity: 0; transform: translateY(14px) scale(0.96); filter: brightness(1.8); } 100% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1); } }
   @keyframes aul-flash { 0% { opacity: 0; filter: brightness(2.4); } 25% { opacity: 1; filter: brightness(1.6); } 45% { filter: brightness(1); } 100% { opacity: 1; } }
-  @keyframes aul-votepulse { 0% { opacity: 0; transform: scale(0.94); } 45% { transform: scale(1.03); } 100% { opacity: 1; transform: scale(1); } }
   @keyframes aul-shimmer { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
   /* Тёмный субтитр утра */
   @keyframes aul-mystery { 0% { opacity: 0; transform: translateY(20px); filter: blur(8px) brightness(0.4); } 60% { filter: blur(2px) brightness(0.9); } 100% { opacity: 1; transform: translateY(0); filter: blur(0) brightness(1); } }
   @keyframes aul-mystery-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes aul-mystery-scan { from { transform: translateY(-40px); } to { transform: translateY(40px); } }
-  /* Дождь эмодзи на голосовании */
-  @keyframes aul-emoji-rain {
-    0% { transform: translateY(-70px) translateX(0) rotate(-8deg); opacity: 0; }
-    8% { opacity: 0.9; }
-    50% { transform: translateY(55vh) translateX(var(--drift, 20px)) rotate(10deg); }
-    92% { opacity: 0.75; }
-    100% { transform: translateY(112vh) translateX(calc(var(--drift, 20px) * -0.6)) rotate(-6deg); opacity: 0; }
+  /* Дождь эмодзи на голосовании — единственная анимация голосования, с нуля */
+  @keyframes aul-rain-fall {
+    0% { transform: translateY(-80px) rotate(-10deg); opacity: 0; }
+    7% { opacity: 0.9; }
+    55% { transform: translateY(58vh) rotate(14deg); }
+    88% { opacity: 0.7; }
+    100% { transform: translateY(114vh) rotate(-8deg); opacity: 0; }
+  }
+  @keyframes aul-rain-sway {
+    0% { margin-left: calc(var(--sway, 30px) * -0.6); }
+    50% { margin-left: var(--sway, 30px); }
+    100% { margin-left: calc(var(--sway, 30px) * -0.6); }
   }
   /* Анонс прогноза роли */
   @keyframes aul-accusation { 0% { opacity: 0; transform: translateX(70px) scale(0.9); } 60% { transform: translateX(-6px) scale(1.03); } 100% { opacity: 1; transform: translateX(0) scale(1); } }

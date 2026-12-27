@@ -77,7 +77,7 @@ export default function App() {
   const [achUnlock, setAchUnlock] = useState<any>(null);
   const [connLost, setConnLost] = useState(false);
   const [playerProfileId, setPlayerProfileId] = useState<number | null>(null);
-  const [awards, setAwards] = useState<{ awards: any[]; mvpVoting: any } | null>(null);
+  const [awards, setAwards] = useState<{ awards: any[]; mvp: any } | null>(null);
   const [mvpResult, setMvpResult] = useState<any>(null);
   // Разбивка заработка за матч: «за что именно выданы жьгъэ»
   const [rewardsBreakdown, setRewardsBreakdown] = useState<any[]>([]);
@@ -158,19 +158,16 @@ export default function App() {
       else if (ev.type === 'timer_extended') addToast(`Таймер +${ev.data?.seconds} сек`, 'info');
     });
 
-    // ==================== Награды партии (MVP + номинации) ====================
+    // ==================== Награды партии (MVP по алгоритмам + номинации) ====================
     s.on('match:awards', (d: any) => {
       setMvpResult(null);
-      setAwards({ awards: d.awards || [], mvpVoting: d.mvpVoting || null });
-    });
-    s.on('match:awards:update', (v: any) => {
-      setAwards(prev => (prev ? { ...prev, mvpVoting: v } : { awards: [], mvpVoting: v }));
+      setAwards({ awards: d.awards || [], mvp: d.mvp || null });
     });
     s.on('match:mvp-result', (d: any) => {
       setAwards(null);
       setMvpResult(d);
       if (d.mvp && userRef.current?.id === d.mvp.userId) {
-        addToast(`Ты — MVP партии! +${d.mvp.prize} жьгъе`, 'reward');
+        addToast(`Ты — MVP партии! +${d.mvp.prize} жьгъэ`, 'reward');
       }
     });
 
@@ -207,6 +204,12 @@ export default function App() {
           p.correct ? 'reward' : 'info',
         );
       }
+    });
+
+    // ==================== Реванш ====================
+    s.on('room:rematch', (d: any) => {
+      const who = d?.byUserId === userRef.current?.id ? 'Реванш! Возвращаемся в лобби' : 'Кто-то предложил реванш — все вернулись в лобби';
+      addToast(who, 'info');
     });
 
     // ==================== Разбивка заработка ====================
@@ -298,19 +301,14 @@ export default function App() {
     <>
       {awards && (
         <MatchAwardsModal
-          awards={awards.awards} mvpVoting={awards.mvpVoting} mvpResult={null}
+          awards={awards.awards} mvp={awards.mvp}
           myUserId={user.id}
           rewardsBreakdown={rewardsBreakdown}
-          onVote={(targetUserId: number) => {
-            socketRef.current?.emit('awards:vote', { targetUserId }, (res: any) => {
-              if (!res?.ok) addToast(res?.error?.message || 'Ошибка голосования', 'error');
-            });
-          }}
           onClose={() => setAwards(null)} />
       )}
       {mvpResult && (
-        <MatchAwardsModal awards={[]} mvpVoting={null} mvpResult={mvpResult} myUserId={user.id}
-          onVote={() => {}} onClose={() => setMvpResult(null)} />
+        <MatchAwardsModal awards={[]} mvp={mvpResult.mvp} myUserId={user.id}
+          onClose={() => setMvpResult(null)} />
       )}
     </>
   );
@@ -385,7 +383,12 @@ export default function App() {
     <div style={rootStyle}>
       {ToastLayer}
       {AwardsLayer}
-      <FinishedScreen results={results} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }} />
+      <FinishedScreen results={results} room={room} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }}
+        onRematch={() => {
+          socketRef.current?.emit('room:rematch', {}, (res: any) => {
+            if (!res?.ok) addToast(res?.error?.message || 'Не удалось начать реванш', 'error');
+          });
+        }} />
     </div>
   );
 
@@ -1457,23 +1460,34 @@ function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, on
   );
 }
 
-function FinishedScreen({ results, onBack }: any) {
+function FinishedScreen({ results, room, onBack, onRematch }: any) {
+  // Итоги матчей приходят в порядке мест; ники берём из состояния комнаты
+  const nickOf = (userId: number): string => {
+    const p = (room?.players || []).find((x: any) => x.userId === userId);
+    return p?.nickname || `Игрок ${userId}`;
+  };
+  const rows = [...(results || [])].sort((a: any, b: any) => (a.place || 99) - (b.place || 99));
   return (
     <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <h1 style={{ fontSize: 26, textAlign: 'center', fontWeight: 800 }}>Матч завершён</h1>
       <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
-        {results?.map((r: any) => (
+        {rows.map((r: any, i: number) => (
           <div key={r.userId} style={{
-            display: 'flex', justifyContent: 'space-between',
-            padding: '9px 0', borderBottom: '1px solid var(--card-border)',
+            display: 'flex', alignItems: 'center', gap: 10,
+            padding: '9px 0', borderBottom: i < rows.length - 1 ? '1px solid var(--card-border)' : 'none',
           }}>
-            <span>#{r.place}</span>
-            <span>user {r.userId}</span>
+            <span style={{ fontWeight: 900, minWidth: 30, color: r.place === 1 ? 'var(--accent)' : undefined }}>#{r.place}</span>
+            <span style={{ flex: 1, fontWeight: 700 }}>{nickOf(r.userId)}</span>
             <span style={{ color: 'var(--accent)' }}>{r.score}</span>
           </div>
         ))}
       </div>
-      <button onClick={onBack} style={{ ...btn('primary'), padding: 18, fontSize: 17 }}>На главную</button>
+      {onRematch && (
+        <button onClick={onRematch} style={{ ...btn('primary'), padding: 18, fontSize: 17 }}>
+          Реванш — сыграть ещё раз
+        </button>
+      )}
+      <button onClick={onBack} style={{ ...btn('ghost'), padding: 16, fontSize: 15 }}>На главную</button>
     </div>
   );
 }

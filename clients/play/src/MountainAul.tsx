@@ -1436,9 +1436,13 @@ function DeadView({ priv, phase, onBet, onPredict, myUserId, balance }: { priv: 
           </div>
           <div style={{ fontSize: 12, opacity: 0.7, lineHeight: 1.5, marginBottom: 12 }}>
             Кто победит в этой партии? Угадаешь — вернёшь ставку
-            {betsCfg.payoutPct !== undefined && betsCfg.payoutPct !== null
-              ? ` +${betsCfg.payoutPct}%`
+            {betsCfg.payoutPctNow !== undefined
+              ? ` +${betsCfg.payoutPctNow}%`
               : ` ×${betsCfg.multiplier ?? 2}`} жьгъэ.
+            <div style={{ marginTop: 5, fontWeight: 700, color: '#67e8f9' }}>
+              {betsCfg.dayNumber ? `Сейчас ночь ${betsCfg.dayNumber} — ` : ''}чем раньше ставка,
+              тем выше процент: с каждой ночью он падает.
+            </div>
           </div>
 
           {myBet ? (
@@ -1450,6 +1454,9 @@ function DeadView({ priv, phase, onBet, onPredict, myUserId, balance }: { priv: 
               <b style={{ color: myBet.prediction === 'mafia' ? '#f87171' : '#4ade80' }}>
                 {myBet.prediction === 'mafia' ? 'чужаков' : 'аул'}
               </b>
+              {myBet.payoutPct !== undefined && myBet.payoutPct !== null && (
+                <span style={{ color: '#22d3ee' }}> · +{myBet.payoutPct}% к выигрышу</span>
+              )}
               <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
                 Итоги будут объявлены на ТВ в конце партии.
               </div>

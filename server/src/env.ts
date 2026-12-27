@@ -53,6 +53,9 @@ export const env = {
   // Выключай только если платформа открыта в интернет.
   allowLan: optBool('ALLOW_LAN', true),
 
+  // WS debug-лог ([ws] in/out события). WS_DEBUG=0 — выключить.
+  wsDebug: optBool('WS_DEBUG', true),
+
   // Secure-флаг cookies. В локальной сети (http без TLS) браузер отбрасывает
   // Secure-cookie — из-за этого телефоны «логинятся, но вход не сохраняется».
   // Включай true только когда сервер за HTTPS.

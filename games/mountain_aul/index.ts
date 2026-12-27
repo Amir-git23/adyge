@@ -75,6 +75,35 @@ function numOr(v: any, def: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
 
+// Алгоритм ставок: чем раньше ночь — тем выше процент выигрыша (исход ещё не ясен).
+// С каждой ночью риск падает, и процент уменьшается. Должно совпадать с
+// betDayFactor() в server/src/bets/index.ts.
+function betDayFactor(dayNumber: number): number {
+  const d = Math.max(1, Math.round(dayNumber || 1));
+  if (d <= 1) return 1.6;
+  if (d === 2) return 1.4;
+  if (d === 3) return 1.2;
+  if (d === 4) return 1.0;
+  return 0.85;
+}
+
+function betsView(state: AulState) {
+  const pct = state.settings.betsPayoutPct;
+  const day = state.dayNumber;
+  return {
+    enabled: state.settings.betsEnabled,
+    minStake: state.settings.betsMinStake,
+    maxStake: state.settings.betsMaxStake,
+    payoutPct: pct,
+    payoutPctNow: Math.round(pct * betDayFactor(day)),
+    dayNumber: day,
+    factor: betDayFactor(day),
+    multiplier: Math.round((1 + (pct * betDayFactor(day)) / 100) * 100) / 100,
+    // Расписание для подсказки игрокам
+    schedule: [1, 2, 3, 4, 5].map(n => ({ day: n, pct: Math.round(pct * betDayFactor(n)) })),
+  };
+}
+
 export function mergeSettings(raw: any): AulSettings {
   const r = raw || {};
   return {
@@ -733,7 +762,7 @@ const game: GameModule = {
     betsEnabled: { type: 'boolean', default: true, label: 'Ставки наблюдателей в этом лобби' },
     betsMinStake: { type: 'number', default: 10, label: 'Ставки: минимум жьгъэ' },
     betsMaxStake: { type: 'number', default: 200, label: 'Ставки: максимум жьгъэ' },
-    betsPayoutPct: { type: 'number', default: 100, label: 'Ставки: % выигрыша (100 = ×2)' },
+    betsPayoutPct: { type: 'number', default: 100, label: 'Ставки: базовый % выигрыша (падает с каждой ночью: 1-я ночь ×1.6 … 5-я ×0.85)' },
     voiceRate: { type: 'number', default: 0.9, label: 'Голос: скорость (0.5–1.5)' },
     voicePitch: { type: 'number', default: 0.8, label: 'Голос: тон (0.5–1.5)' },
     voiceVolume: { type: 'number', default: 1, label: 'Голос: громкость (0–1)' },
@@ -1118,14 +1147,8 @@ const game: GameModule = {
         showDeadRole: state.settings.showDeadRole,
         speechesEnabled: state.settings.speechesEnabled,
         speechSeconds: state.settings.speechSeconds,
-        // Ставки наблюдателей — проценты из лобби
-        bets: {
-          enabled: state.settings.betsEnabled,
-          minStake: state.settings.betsMinStake,
-          maxStake: state.settings.betsMaxStake,
-          payoutPct: state.settings.betsPayoutPct,
-          multiplier: Math.round((1 + state.settings.betsPayoutPct / 100) * 100) / 100,
-        },
+        // Ставки наблюдателей — проценты из лобби + ночной коэффициент
+        bets: betsView(state),
         // Голос ведущего — ТВ берёт эти значения как базу (локальные настройки ТВ их перекрывают)
         voice: {
           rate: state.settings.voiceRate,
@@ -1287,14 +1310,8 @@ const game: GameModule = {
       })) : undefined,
       allPlayers: state.players.map(pp => ({ userId: pp.userId, nickname: pp.nickname })),
       myStats: state.stats[playerId] || emptyStats(),
-      // Настройки ставок лобби (для экрана мёртвого игрока)
-      bets: {
-        enabled: state.settings.betsEnabled,
-        minStake: state.settings.betsMinStake,
-        maxStake: state.settings.betsMaxStake,
-        payoutPct: state.settings.betsPayoutPct,
-        multiplier: Math.round((1 + state.settings.betsPayoutPct / 100) * 100) / 100,
-      },
+      // Настройки ставок лобби (для экрана мёртвого игрока): текущий процент зависит от ночи
+      bets: betsView(state),
     };
   },
 

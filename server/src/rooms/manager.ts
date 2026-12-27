@@ -8,7 +8,7 @@ import { evaluateMatchAchievements, type MatchAchievementUnlock } from '../achie
 import { getBalance } from '../economy/wallet.ts';
 import { handleRoomFinished } from '../tournaments/hooks.ts';
 import { recordMatchStarted, recordMatchFinished, recordChronicleEvent } from '../chronicle/index.ts';
-import { computeAutoAwards, startMvpVoting, type AutoAward } from '../awards/index.ts';
+import { computeAutoAwards, settleMvp, type AutoAward } from '../awards/index.ts';
 import { settleBets } from '../bets/index.ts';
 import { settlePredictions } from '../predictions/index.ts';
 
@@ -73,8 +73,8 @@ export interface MatchEndInfo {
   awards: AutoAward[];
   /** Итоги ставок наблюдателей */
   bets: Array<{ userId: number; nickname: string; prediction: string; stake: number; prize: number; won: boolean | null }>;
-  /** Голосование за MVP (если запущено) */
-  mvpVoting: any | null;
+  /** MVP, вычисленный алгоритмами (без голосования) */
+  mvp: any | null;
   /** Итоги прогнозов ролей («Амир — мафия») */
   predictions: Array<{ userId: number; nickname: string; targetNickname: string; roleName: string; correct: boolean; payout: number }>;
   /** Полная разбивка заработка за матч: за что именно выданы жьгъэ */
@@ -222,7 +222,13 @@ export function joinRoom(userId: number, code: string, ready = false): RoomRow {
   const countRow = db.prepare('SELECT COUNT(*) as c FROM room_players WHERE room_id = ? AND left_at IS NULL').get(room.id) as { c: number };
   if (countRow.c >= maxPlayers) throw new AppError('ROOM_FULL', 'Комната заполнена', HttpStatus.ROOM_FULL);
 
-  db.prepare('INSERT INTO room_players (room_id, user_id, joined_at, ready) VALUES (?, ?, ?, ?)').run(room.id, userId, now(), ready ? 1 : 0);
+  const leftRow = db.prepare('SELECT room_id FROM room_players WHERE room_id = ? AND user_id = ?').get(room.id, userId) as { room_id: number } | undefined;
+  if (leftRow) {
+    db.prepare('UPDATE room_players SET joined_at = ?, left_at = NULL, ready = ? WHERE room_id = ? AND user_id = ?')
+      .run(now(), ready ? 1 : 0, room.id, userId);
+  } else {
+    db.prepare('INSERT INTO room_players (room_id, user_id, joined_at, ready) VALUES (?, ?, ?, ?)').run(room.id, userId, now(), ready ? 1 : 0);
+  }
   return room;
 }
 
@@ -245,6 +251,17 @@ export function getUserActiveRoom(userId: number): RoomRow | null {
     JOIN room_players rp ON rp.room_id = r.id
     WHERE rp.user_id = ? AND rp.left_at IS NULL AND r.status IN ('lobby','playing')
     LIMIT 1
+  `).get(userId) as RoomRow | undefined;
+  return row || null;
+}
+
+/** Последняя завершённая комната, из которой игрок не вышел (для кнопки «Реванш») */
+export function getUserFinishedRoom(userId: number): RoomRow | null {
+  const row = db.prepare(`
+    SELECT r.* FROM rooms r
+    JOIN room_players rp ON rp.room_id = r.id
+    WHERE rp.user_id = ? AND rp.left_at IS NULL AND r.status = 'finished'
+    ORDER BY r.finished_at DESC LIMIT 1
   `).get(userId) as RoomRow | undefined;
   return row || null;
 }
@@ -458,7 +475,7 @@ export function finishMatch(
   } catch (e) { console.error('[awards]', e); }
 
   // Ставки наблюдателей: расчёт по итогу матча
-  let betResults: Array<{ userId: number; nickname: string; prediction: string; stake: number; prize: number; won: boolean | null }> = [];
+  let betResults: Array<{ userId: number; nickname: string; prediction: string; stake: number; prize: number; won: boolean | null; dayNumber: number; payoutPct: number }> = [];
   try {
     const winner: 'town' | 'mafia' | null = match.state?.winner ?? null;
     betResults = settleBets(match.matchId, roomId, winner);
@@ -478,22 +495,11 @@ export function finishMatch(
       }));
   } catch (e) { console.error('[predictions]', e); }
 
-  // Голосование за MVP (только если участников достаточно)
-  let mvpVoting: any = null;
+  // MVP по алгоритмам: сервер сам вычисляет лучшего игрока по статистике матча
+  // (голосование людей убрано — никто не голосовал, MVP теперь объективный)
+  let mvp: any = null;
   try {
-    const participants = db.prepare(`
-      SELECT mp.user_id, u.nickname FROM match_players mp
-      JOIN users u ON u.id = mp.user_id
-      WHERE mp.match_id = ? ORDER BY mp.user_id ASC
-    `).all(match.matchId) as Array<{ user_id: number; nickname: string }>;
-    const mvpCandidates = participants.map(p => ({ userId: p.user_id, nickname: p.nickname }));
-    if (mvpCandidates.length >= 4) {
-      const session = startMvpVoting(roomId, match.matchId, match.moduleId, mvpCandidates, (event, data) => emitToRoom(roomId, event, data));
-      mvpVoting = session ? {
-        endsAt: session.endsAt,
-        candidates: session.candidates,
-      } : null;
-    }
+    mvp = settleMvp(match.moduleId, match.matchId, roomId, results, matchCtx);
   } catch (e) { console.error('[mvp]', e); }
 
   // ===== Полная разбивка заработка: «за что именно выданы жьгъэ» =====
@@ -518,9 +524,13 @@ export function finishMatch(
     for (const a of awards) {
       if (a.prize > 0) rowOf(a.userId).items.push({ label: `Номинация «${a.title}»`, amount: a.prize });
     }
+    if (mvp && mvp.prize > 0) {
+      rowOf(mvp.userId).items.push({ label: 'MVP партии (по алгоритмам)', amount: mvp.prize });
+    }
     for (const b of betResults) {
       const row = rowOf(b.userId);
-      if (b.won && b.prize > 0) row.items.push({ label: `Выигрыш ставки (${b.prediction === 'mafia' ? 'чужаки' : 'аул'})`, amount: b.prize });
+      const pctPart = b.payoutPct ? ` ×${(1 + b.payoutPct / 100).toFixed(1)}` : '';
+      if (b.won && b.prize > 0) row.items.push({ label: `Выигрыш ставки (${b.prediction === 'mafia' ? 'чужаки' : 'аул'}, ночь ${b.dayNumber})${pctPart}`, amount: b.prize });
       else row.items.push({ label: 'Ставка не сыграла', amount: -b.stake });
     }
     for (const p of predictionResults) {
@@ -541,7 +551,7 @@ export function finishMatch(
       .sort((a, b) => b.total - a.total);
   } catch (e) { console.error('[rewards-breakdown]', e); }
 
-  return { results, rewards, achievements, matchAchievements, awards, bets: betResults, mvpVoting, predictions: predictionResults, rewardsBreakdown };
+  return { results, rewards, achievements, matchAchievements, awards, bets: betResults, mvp, predictions: predictionResults, rewardsBreakdown };
 }
 
 export function broadcastGameState(roomId: number, io: any): void {
@@ -583,13 +593,20 @@ export function broadcastMatchUpdate(
   if (ended) {
     io.to(`room:${roomId}`).emit('game:finished', { results: ended.results });
 
-    // Награды партии + голосование за MVP
-    if ((ended.awards && ended.awards.length) || ended.mvpVoting) {
+    // Награды партии + MVP (вычислен алгоритмами — сразу, без голосования)
+    if ((ended.awards && ended.awards.length) || ended.mvp) {
       io.to(`room:${roomId}`).emit('match:awards', {
         roomId,
-        matchId: ended.mvpVoting?.matchId ?? null,
+        matchId: null,
         awards: ended.awards || [],
-        mvpVoting: ended.mvpVoting,
+        mvp: ended.mvp,
+      });
+    }
+    if (ended.mvp) {
+      io.to(`room:${roomId}`).emit('match:mvp-result', {
+        roomId,
+        matchId: null,
+        mvp: ended.mvp,
       });
     }
 
@@ -607,7 +624,7 @@ export function broadcastMatchUpdate(
     if (ended.rewardsBreakdown && ended.rewardsBreakdown.length) {
       io.to(`room:${roomId}`).emit('match:rewards', {
         roomId,
-        matchId: ended.mvpVoting?.matchId ?? null,
+        matchId: null,
         breakdown: ended.rewardsBreakdown,
       });
     }
@@ -639,6 +656,7 @@ export function broadcastMatchUpdate(
       ...(ended.awards || []).map(a => a.userId),
       ...(ended.bets || []).map(b => b.userId),
       ...(ended.predictions || []).map(p => p.userId),
+      ...(ended.mvp ? [ended.mvp.userId] : []),
     ]);
     for (const uid of balanceUsers) {
       io.to(`user:${uid}`).emit('balance:update', { balance: getBalance(uid) });

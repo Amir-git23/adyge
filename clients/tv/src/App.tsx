@@ -27,7 +27,7 @@ interface AchPopup {
 }
 interface AwardsInfo {
   awards: Array<{ type: string; title: string; userId: number; nickname: string; description: string; prize: number }>;
-  mvpVoting: any | null;
+  mvp: any | null;
 }
 
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
@@ -210,6 +210,7 @@ function App() {
   const [themePanelOpen, setThemePanelOpen] = useState(false);
   const [themeChoice, setThemeChoice] = useState<string>(() => getSavedThemeChoice());
   const socketRef = useRef<Socket | null>(null);
+  const roomRef = useRef<any>(null);
   const prevPlayersRef = useRef<number>(0);
   const prevSettingsRef = useRef<string>('');
   const prevRoomIdRef = useRef<number | null>(null);
@@ -237,6 +238,7 @@ function App() {
     try {
       const res = await fetch(`${SERVER_URL}/api/tv/active`, { credentials: 'include' });
       const data = await res.json();
+      roomRef.current = data.room;
       setRoom(data.room);
       setGamePublic(data.gamePublic);
       if (data.room && (s || socketRef.current)) {
@@ -262,13 +264,15 @@ function App() {
 
     loadLiveBoard();
     const poll = setInterval(loadLiveBoard, 10000);
+    // Страховка: пока комната не отображается, периодически перепроверяем активную комнату
+    const activePoll = setInterval(() => { if (!roomRef.current) loadActive(); }, 15000);
 
     const s = io(WS_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
     socketRef.current = s;
 
     s.on('connect', () => loadActive(s));
     s.on('tv:active-changed', () => loadActive(s));
-    s.on('room:state', (st: any) => setRoom(st));
+    s.on('room:state', (st: any) => { roomRef.current = st; setRoom(st); if (st?.status === 'lobby') setGamePublic(null); });
     s.on('game:public', (g: any) => {
       setGamePublic(g);
       // Новая партия — сбрасываем разбивку прошлого матча
@@ -276,9 +280,9 @@ function App() {
     });
     s.on('game:finished', () => {
       pushBanner('Матч завершён!', 'finish', 4000);
-      setGamePublic(null);
     });
     s.on('room:closed', () => {
+      roomRef.current = null;
       setRoom(null);
       setGamePublic(null);
       setCollectiveCase(null);
@@ -324,25 +328,21 @@ function App() {
 
     s.on('tournament:update', () => loadLiveBoard());
 
-    // ==================== Награды партии (MVP + номинации) ====================
+    // ==================== Награды партии (MVP по алгоритмам + номинации) ====================
     s.on('match:awards', (d: any) => {
-      const info: AwardsInfo = { awards: d.awards || [], mvpVoting: d.mvpVoting || null };
+      const info: AwardsInfo = { awards: d.awards || [], mvp: d.mvp || null };
       setAwardsInfo(info);
       setTimeout(() => setAwardsInfo(prev => (prev === info ? null : prev)), 12000);
-      if (info.awards.length) {
-        const txt = info.awards.map(a => `${a.title} — ${a.nickname}`).join('. ');
-        speak(`Награды партии! ${txt}.`, { interrupt: false });
-      }
-    });
-    s.on('match:awards:update', (v: any) => {
-      setAwardsInfo(prev => (prev ? { ...prev, mvpVoting: v } : { awards: [], mvpVoting: v }));
+      const txt = info.awards.map(a => `${a.title} — ${a.nickname}`).join('. ');
+      const mvpTxt = info.mvp ? ` MVP по алгоритмам — ${info.mvp.nickname}, ${info.mvp.total} баллов.` : '';
+      if (txt || mvpTxt) speak(`Награды партии! ${txt}.${mvpTxt}`, { interrupt: false });
     });
     s.on('match:mvp-result', (d: any) => {
       setAwardsInfo(null);
       setMvpResult(d);
       setTimeout(() => setMvpResult(prev => (prev === d ? null : prev)), 12000);
       if (d.mvp) {
-        speak(`MVP партии по голосам горцев — ${d.mvp.nickname}! ${d.mvp.votes} голосов. Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
+        speak(`MVP партии по алгоритмам — ${d.mvp.nickname}! ${d.mvp.total} баллов. Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
       }
     });
 
@@ -395,7 +395,7 @@ function App() {
       }, 1800);
     }
 
-    return () => { clearInterval(poll); s.disconnect(); };
+    return () => { clearInterval(poll); clearInterval(activePoll); s.disconnect(); };
   }, []);
 
   // Озвучка событий лобби
@@ -465,7 +465,7 @@ function App() {
 
   return (
     <div style={{
-      display: 'flex', height: '100vh', overflow: 'hidden',
+      display: 'flex', height: '100vh', overflow: 'hidden', position: 'relative',
       background: `radial-gradient(circle at 50% 30%, var(--tv-bg-accent), var(--tv-bg) 78%)`,
       color: 'var(--tv-text)',
       ...themeToStyle(theme),
@@ -525,7 +525,7 @@ function App() {
 
         {!room ? (
           <WaitingScreen playUrl={playLink?.url} />
-        ) : room.status === 'playing' && gamePublic ? (
+        ) : (room.status === 'playing' || gamePublic?.winner) && gamePublic ? (
           room.gameModuleId === 'mountain_aul'
             ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchRewards={matchRewards} />
             : <GameScreen room={room} game={gamePublic} />
@@ -541,31 +541,6 @@ function App() {
         display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto',
         zIndex: 2,
       }}>
-        <div style={{ position: 'absolute', top: 16, right: 336, zIndex: 10000, display: 'flex', gap: 8 }}>
-          <button
-            onClick={() => { stopSpeaking(); setThemePanelOpen(true); }}
-            title="Тема ТВ-экрана"
-            style={{
-              padding: '8px 16px', fontSize: 14, fontWeight: 700,
-              background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
-              border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
-              display: 'inline-flex', alignItems: 'center', gap: 7,
-            }}
-          >
-            <Icon name="flame" size={15} color="var(--tv-accent)" /> Тема
-          </button>
-          <button
-            onClick={() => { stopSpeaking(); setVoicePanelOpen(true); }}
-            title="Настройки озвучки"
-            style={{
-              padding: '8px 16px', fontSize: 14, fontWeight: 700,
-              background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
-              border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
-            }}
-          >
-            Голос
-          </button>
-        </div>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2 }}>ЖИВОЕ ТАБЛО</div>
           <div style={{
@@ -650,6 +625,32 @@ function App() {
           </div>
         )}
       </aside>
+
+      <div style={{ position: 'absolute', top: 16, right: 336, zIndex: 10000, display: 'flex', gap: 8 }}>
+        <button
+          onClick={() => { stopSpeaking(); setThemePanelOpen(true); }}
+          title="Тема ТВ-экрана"
+          style={{
+            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
+            border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
+            display: 'inline-flex', alignItems: 'center', gap: 7,
+          }}
+        >
+          <Icon name="flame" size={15} color="var(--tv-accent)" /> Тема
+        </button>
+        <button
+          onClick={() => { stopSpeaking(); setVoicePanelOpen(true); }}
+          title="Настройки озвучки"
+          style={{
+            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
+            border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
+          }}
+        >
+          Голос
+        </button>
+      </div>
 
       {voicePanelOpen && (
         <VoiceSettingsPanel
@@ -1562,14 +1563,6 @@ const AWARD_META: Record<string, { icon: string; color: string }> = {
 };
 
 function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?: any }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(t);
-  }, []);
-
-  const v = info.mvpVoting;
-  const secLeft = v ? Math.max(0, Math.ceil((v.endsAt - now) / 1000)) : 0;
   const topEarners: any[] = (matchRewards?.breakdown || []).slice(0, 3);
 
   return (
@@ -1647,48 +1640,43 @@ function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?
         );
       })}
 
-      {/* Голосование за MVP */}
-      {v && (
+      {/* MVP по алгоритмам (без голосования — сервер сам вычислил) */}
+      {info.mvp && (
         <div style={{
           minWidth: 460, padding: '16px 28px', borderRadius: 18,
-          background: 'var(--tv-card)', border: '2px solid #4ade8077',
+          background: 'linear-gradient(135deg, rgba(20,83,45,0.9), rgba(15,10,31,0.95))',
+          border: '2px solid #4ade8077',
           boxShadow: '0 12px 36px rgba(0,0,0,0.55), 0 0 24px rgba(74,222,128,0.3)',
           animation: 'tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) 0.4s both',
+          display: 'flex', alignItems: 'center', gap: 18,
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <div style={{ fontSize: 17, fontWeight: 900, color: '#4ade80', letterSpacing: 1 }}>
-              КТО MVP ПАРТИИ? Голосуй на телефоне
+          <div style={{ filter: 'drop-shadow(0 0 12px #4ade80)' }}>
+            <Icon name="medal" size={44} color="#4ade80" />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 15, letterSpacing: 1, color: '#4ade80', fontWeight: 800 }}>MVP ПАРТИИ · ПО АЛГОРИТМАМ</div>
+            <div style={{ fontSize: 30, fontWeight: 900 }}>{info.mvp.nickname}</div>
+            <div style={{ fontSize: 13, opacity: 0.7, marginTop: 2 }}>
+              {info.mvp.parts?.filter((p: any) => p.value > 0).slice(0, 4).map((p: any) => `${p.label} +${p.value}`).join(' · ')}
             </div>
+          </div>
+          <div style={{
+            padding: '8px 16px', borderRadius: 12, fontSize: 18, fontWeight: 800,
+            background: 'rgba(74,222,128,0.14)', border: '1px solid rgba(74,222,128,0.5)', color: '#4ade80',
+          }}>{info.mvp.total} б.</div>
+          {info.mvp.prize > 0 && (
             <div style={{
-              padding: '5px 14px', borderRadius: 10, background: 'rgba(0,0,0,0.5)',
-              border: '1px solid #4ade8066', color: '#4ade80', fontWeight: 900, fontSize: 18,
-              fontVariantNumeric: 'tabular-nums',
-            }}>{Math.floor(secLeft / 60)}:{String(secLeft % 60).padStart(2, '0')}</div>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {(v.candidates || []).map((c: any) => {
-              const cnt = v.counts?.[c.userId] || 0;
-              return (
-                <div key={c.userId} style={{
-                  padding: '6px 14px', borderRadius: 10, fontSize: 15, fontWeight: 700,
-                  background: cnt > 0 ? 'rgba(74,222,128,0.14)' : 'rgba(0,0,0,0.35)',
-                  border: cnt > 0 ? '1px solid #4ade8077' : '1px solid var(--tv-border)',
-                }}>
-                  {c.nickname}{cnt > 0 && <span style={{ color: '#4ade80', marginLeft: 8 }}>{cnt}</span>}
-                </div>
-              );
-            })}
-          </div>
-          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 8 }}>
-            Проголосовали: {v.votedCount || 0} / {v.totalVoters || 0}
-          </div>
+              padding: '8px 16px', borderRadius: 12, fontSize: 18, fontWeight: 800,
+              background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
+            }}>+{info.mvp.prize}</div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-// ─── Оверлей «MVP партии» по итогам голосования ──────────────────────────────
+// ─── Оверлей «MVP партии» (вычислен алгоритмами сервера) ──────────────────────
 
 function MvpOverlay({ data }: { data: any }) {
   const mvp = data.mvp;
@@ -1723,12 +1711,22 @@ function MvpOverlay({ data }: { data: any }) {
           <Icon name="medal" size={92} color="#4ade80" />
         </div>
         <div style={{ fontSize: 15, letterSpacing: 4, color: '#4ade80', marginTop: 12, fontWeight: 800 }}>
-          MVP ПАРТИИ
+          MVP ПАРТИИ · ПО АЛГОРИТМАМ
         </div>
         <div style={{ fontSize: 56, fontWeight: 900, margin: '8px 0', color: '#f2f4fb' }}>{mvp.nickname}</div>
         <div style={{ fontSize: 18, opacity: 0.8 }}>
-          {mvp.votes} голосов горцев
+          {mvp.total} баллов от алгоритмов сервера
         </div>
+        {mvp.parts && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 12, maxWidth: 480 }}>
+            {mvp.parts.filter((p: any) => p.value > 0).map((p: any) => (
+              <span key={p.key} style={{
+                padding: '5px 12px', borderRadius: 10, fontSize: 14, fontWeight: 700,
+                background: 'rgba(74,222,128,0.12)', border: '1px solid rgba(74,222,128,0.35)',
+              }}>{p.label} <b style={{ color: '#4ade80' }}>+{p.value}</b></span>
+            ))}
+          </div>
+        )}
         {mvp.prize > 0 && (
           <div style={{
             marginTop: 14, display: 'inline-flex', alignItems: 'center', gap: 8,

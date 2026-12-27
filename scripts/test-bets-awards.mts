@@ -1,4 +1,4 @@
-// E2E: ставки наблюдателей + награды партии + голосование за MVP
+// E2E: ставки наблюдателей (проценты падают с каждой ночью) + награды партии + MVP по алгоритмам + реванш
 import { io, type Socket } from 'socket.io-client';
 
 const BASE = 'http://localhost:3000';
@@ -81,9 +81,6 @@ async function main() {
   await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ nickname: 'admin', pin: '4321' }) });
   const adminCk = cookieHeader();
 
-  // Быстрое голосование за MVP — 12 секунд (мин 15 по валидации)
-  await api('/api/admin/awards-config', { method: 'PUT', body: JSON.stringify({ mvpVoteSeconds: 15 }) });
-
   const players: Array<{ nick: string; cookie: string; id: number }> = [];
   for (let i = 1; i <= 6; i++) {
     const nick = `БТ${i}`;
@@ -123,10 +120,11 @@ async function main() {
   const events: any[] = [];
   const tv = await wsConnect(adminCk);
   tv.on('match:awards', (d: any) => events.push({ ev: 'match:awards', d }));
-  tv.on('match:awards:update', (d: any) => events.push({ ev: 'match:awards:update', counts: d.counts, voted: d.votedCount }));
   tv.on('match:mvp-result', (d: any) => events.push({ ev: 'match:mvp-result', d }));
   tv.on('bet:placed', (d: any) => events.push({ ev: 'bet:placed', d }));
   tv.on('bet:settled', (d: any) => events.push({ ev: 'bet:settled', d }));
+  tv.on('room:rematch', (d: any) => events.push({ ev: 'room:rematch', d }));
+  tv.on('room:state', (st: any) => events.push({ ev: 'room:state:' + st.status, status: st.status }));
   tv.emit('tv:subscribe', { roomId: room.id });
 
   setCookie(adminCk);
@@ -163,9 +161,10 @@ async function main() {
   await action(S(mafiaId), { action: 'night_action', data: { targetId: victim } });
   await new Promise(r => setTimeout(r, 1500));
 
-  // Жертва мертва — делает ставку на чужаков
+  // Жертва мертва — делает ставку на чужаков (ночь 1: максимальный процент)
   const betRes = await emit(S(victim), 'bet:place', { prediction: 'mafia', stake: 25 });
-  console.log('BET OK:', betRes.bet.prediction, betRes.bet.stake);
+  console.log('BET OK:', betRes.bet.prediction, betRes.bet.stake, 'день', betRes.bet.dayNumber, 'pct', betRes.bet.payoutPct);
+  if (betRes.bet.payoutPct !== 160) throw new Error(`ночь 1 должна давать 160%, получено ${betRes.bet.payoutPct}`);
 
   // Живой игрок ставить не может
   let aliveRejected = false;
@@ -195,24 +194,27 @@ async function main() {
     awardsEv = events.find(e => e.ev === 'match:awards');
     if (awardsEv) break;
   }
-  console.log('match:awards payload:', JSON.stringify(awardsEv?.d)?.slice(0, 400));
-  const candidates = awardsEv?.d?.mvpVoting?.candidates || [];
-  console.log('mvp candidates:', candidates.length);
-  for (const c of candidates) {
-    const target = candidates.find((x: any) => x.userId !== c.userId);
-    if (target) {
-      const voterSock = socks[players.findIndex(p => p.id === c.userId)];
-      if (voterSock) {
-        voterSock.emit('awards:vote', { targetUserId: target.userId }, (r: any) => {
-          if (!r?.ok) console.log('vote rejected:', c.userId, JSON.stringify(r?.error));
-        });
-      }
-    }
-  }
+  console.log('match:awards payload:', JSON.stringify(awardsEv?.d)?.slice(0, 600));
 
-  await new Promise(r => setTimeout(r, 3000));
-  console.log('UPDATES AFTER VOTES:', JSON.stringify(events.filter(e => e.ev === 'match:awards:update')));
-  await new Promise(r => setTimeout(r, 15000));
+  // MVP теперь вычисляется алгоритмами — приходит сразу в match:mvp-result
+  await new Promise(r => setTimeout(r, 2500));
+  const mvpEv = events.find(e => e.ev === 'match:mvp-result');
+  console.log('MVP RESULT:', JSON.stringify(mvpEv?.d));
+  if (!mvpEv?.d?.mvp?.nickname) throw new Error('MVP не вычислен алгоритмом');
+
+  // ===== Реванш: игрок жмёт кнопку, комната возвращается в лобби =====
+  const anyPlayerSock = socks[0];
+  const rematchRes = await new Promise<any>((resolve) => {
+    anyPlayerSock.emit('room:rematch', {}, (r: any) => resolve(r));
+    setTimeout(() => resolve({ ok: false, error: { message: 'timeout' } }), 8000);
+  });
+  console.log('REMATCH:', JSON.stringify(rematchRes));
+  if (!rematchRes.ok) throw new Error('Реванш не сработал: ' + JSON.stringify(rematchRes.error));
+  const lobbyEv = events.find(e => e.ev === 'room:state:lobby');
+  if (!lobbyEv) throw new Error('room:state lobby не пришёл после реванша');
+  console.log('REMATCH OK — комната вернулась в лобби');
+
+  await new Promise(r => setTimeout(r, 1000));
 
   const db = new Database('/home/z/my-project/adyge/data/adyge.db');
   const mvp = db.prepare("SELECT * FROM match_awards WHERE type='mvp' ORDER BY id DESC LIMIT 1").get();
@@ -224,11 +226,8 @@ async function main() {
   const names = events.map(e => e.ev);
   console.log('EVENTS SEEN:', JSON.stringify(names));
   console.log('AWARDS EV:', JSON.stringify(events.find(e => e.ev === 'match:awards') && events.find(e => e.ev === 'match:awards')!.d)?.slice(0, 600));
-  console.log('AWARDS UPDATE EV:', JSON.stringify(events.filter(e => e.ev === 'match:awards:update'))?.slice(0, 600));
   const settled = events.find(e => e.ev === 'bet:settled');
   console.log('BET SETTLED:', JSON.stringify(settled?.d));
-  const mvpEv = events.find(e => e.ev === 'match:mvp-result');
-  console.log('MVP RESULT:', JSON.stringify(mvpEv?.d));
 
   tv.disconnect();
   socks.forEach(s => s.disconnect());
