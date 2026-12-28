@@ -29,7 +29,7 @@ export function getDailyUsage(userId: number, caseId: number): { used: number; l
   const d = new Date();
   const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const ov = db.prepare('SELECT daily_limit FROM user_case_limit_overrides WHERE user_id = ? AND case_id = ?').get(userId, caseId) as any;
-  const def = db.prepare('SELECT daily_limit FROM case_limits WHERE case_id = ?').get(caseId) as any;
+  const def = db.prepare('SELECT default_daily_limit FROM case_limits WHERE case_id = ?').get(caseId) as any;
   const limit = ov ? ov.daily_limit : (def?.default_daily_limit ?? null);
   const u = db.prepare('SELECT count FROM user_case_opens WHERE user_id = ? AND case_id = ? AND day = ?').get(userId, caseId, day) as any;
   const used = u?.count ?? 0;

@@ -35,6 +35,7 @@ adminItemsRouter.post('/', (req, res, next) => {
       assetPath: z.string().nullable().optional(), previewConfig: z.any().optional(),
       price: z.number().int().nullable().optional(),
       sellPrice: z.number().int().nullable().optional(), soulbound: z.boolean().optional(), inShop: z.boolean().optional(),
+      color: z.string().nullable().optional(),
     }).parse(req.body);
     res.json({ ok: true, item: createItem(b) });
   } catch (e) { next(e); }
@@ -48,6 +49,7 @@ adminItemsRouter.patch('/:id', (req, res, next) => {
       previewConfig: z.any().optional(),
       price: z.number().int().nullable().optional(), sellPrice: z.number().int().nullable().optional(),
       soulbound: z.boolean().optional(), inShop: z.boolean().optional(), active: z.boolean().optional(),
+      color: z.string().nullable().optional(),
     }).parse(req.body);
     res.json({ ok: true, item: updateItem(Number(req.params.id), b) });
   } catch (e) { next(e); }

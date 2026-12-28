@@ -122,6 +122,12 @@ async function main() {
         error: { code: 'VALIDATION', message: 'Файл больше 5 МБ' },
       });
     }
+    // Битый JSON в теле запроса — ошибка клиента (400), а не сервера (500)
+    if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && (err as any).status === 400)) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION', message: 'Некорректный JSON в теле запроса' },
+      });
+    }
     console.error('[error]', err);
     res.status(500).json({ error: { code: 'INTERNAL', message: 'Внутренняя ошибка сервера' } });
   });

@@ -437,8 +437,8 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
             value={form.betsMaxStake} min={1} max={100000} onChange={v => set('betsMaxStake', v)}
           />
           <NumField
-            label="Процент выигрыша (%)"
-            hint="100 = выигрыш ×2 (ставка + 100%). 200 = ×3. 0 = просто возврат ставки."
+            label="Макс. процент выигрыша (день 1)"
+            hint="Ставить в начале матча выгоднее: день 1 — этот процент, дальше с каждой ночью меньше (80% → 60% → 45% → 30%), в концовке — ещё меньше. 100 = ×2."
             value={form.betsPayoutPct} min={0} max={500} onChange={v => set('betsPayoutPct', v)}
           />
         </div>

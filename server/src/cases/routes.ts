@@ -9,7 +9,7 @@ export const casesRouter = Router();
 
 casesRouter.get('/', requireAuth, (req, res) => {
   const rows = db.prepare(`
-    SELECT c.*, ki.name as key_name FROM cases c JOIN items ki ON ki.id = c.key_item_id
+    SELECT c.*, ki.name as key_name, ki.color as key_color FROM cases c JOIN items ki ON ki.id = c.key_item_id
     WHERE c.active = 1 AND c.archived_at IS NULL ORDER BY c.id DESC
   `).all() as any[];
 
@@ -22,6 +22,7 @@ casesRouter.get('/', requireAuth, (req, res) => {
         id: c.id, code: c.code, name: c.name, description: c.description,
         kind: c.kind || 'box',
         ticketPrice: c.ticket_price,
+        color: c.color || c.key_color || null,
         keyItemId: c.key_item_id, keyName: c.key_name,
         keysOwned: k?.quantity ?? 0,
         dailyLimit: u.limit, dailyLimitUsed: u.used, dailyLimitRemaining: u.remaining,

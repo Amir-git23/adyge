@@ -30,6 +30,15 @@ interface AwardsInfo {
   mvp: any | null;
 }
 
+// Выбранный IP сохраняется на ТВ — чтобы после перезагрузки не сбрасывался
+const IP_PREF_KEY = 'adyge_tv_ip';
+function loadPreferredIp(): string {
+  try { return localStorage.getItem(IP_PREF_KEY) || ''; } catch { return ''; }
+}
+function savePreferredIp(ip: string) {
+  try { localStorage.setItem(IP_PREF_KEY, ip); } catch { /* приватный режим */ }
+}
+
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
   const loc = window.location;
   const proto = loc.protocol;
@@ -204,6 +213,7 @@ function App() {
   // Полная разбивка заработка за матч (за что выданы жьгъэ)
   const [matchRewards, setMatchRewards] = useState<any>(null);
   const [lanIps, setLanIps] = useState<string[]>([]);
+  const [ipIdx, setIpIdx] = useState(0);
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
@@ -442,9 +452,22 @@ function App() {
     }
   }, [room]);
 
+  // Если список IP обновился — подставляем сохранённый ранее адрес
+  useEffect(() => {
+    if (!lanIps.length) return;
+    const preferred = loadPreferredIp();
+    const i = preferred ? lanIps.findIndex(x => x === preferred) : -1;
+    setIpIdx(i >= 0 ? i : 0);
+  }, [lanIps]);
+
+  function chooseIp(i: number) {
+    setIpIdx(i);
+    if (lanIps[i]) savePreferredIp(lanIps[i]);
+  }
+
   const playLink = room
-    ? buildPlayUrls(lanIps, room.joinCode)[0]
-    : buildPlayUrls(lanIps)[0];
+    ? buildPlayUrls(lanIps, room.joinCode)[Math.min(ipIdx, Math.max(0, lanIps.length - 1))]
+    : buildPlayUrls(lanIps)[Math.min(ipIdx, Math.max(0, lanIps.length - 1))] || null;
 
   // Голос: настройки комнаты — базовые (локальные настройки ТВ их перекрывают)
   const rs = room?.settings || {};
@@ -530,7 +553,7 @@ function App() {
             ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchRewards={matchRewards} />
             : <GameScreen room={room} game={gamePublic} />
         ) : (
-          <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} />
+          <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} ipIdx={ipIdx} onChooseIp={chooseIp} />
         )}
       </div>
 
@@ -907,7 +930,7 @@ function PlayerCard({ p }: { p: any }) {
 
 // ─── Лобби — главное «игровое поле» ──────────────────────────────────────────
 
-function LobbyScreen({ room, lanIps, collectiveCase, playUrl }: any) {
+function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChooseIp }: any) {
   const links = buildPlayUrls(lanIps, room.joinCode);
   const isAul = room.gameModuleId === 'mountain_aul';
   const rolesPreview = isAul ? previewAulRoles(room.players.length, room.settings) : null;
@@ -993,11 +1016,24 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl }: any) {
               ВОЙТИ С ТЕЛЕФОНА
             </div>
             <div style={{ background: '#fff', padding: 12, borderRadius: 14, display: 'inline-block' }}>
-              <QRCodeCanvas value={links[0]?.url || ''} size={links.length > 1 ? 180 : 240} />
+              <QRCodeCanvas value={links[ipIdx]?.url || links[0]?.url || ''} size={links.length > 1 ? 180 : 240} />
             </div>
             <div style={{ fontSize: 14, marginTop: 10, fontWeight: 700, color: 'var(--tv-accent)' }}>
-              {links[0]?.label}
+              {links[ipIdx]?.label || links[0]?.label}
             </div>
+            {links.length > 1 && (
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+                {links.map((l: PlayLink, i: number) => (
+                  <button key={l.url} onClick={() => onChooseIp?.(i)} style={{
+                    fontSize: 12, padding: '5px 10px', borderRadius: 10, cursor: 'pointer',
+                    background: i === ipIdx ? 'var(--tv-accent)' : 'transparent',
+                    color: i === ipIdx ? '#0b0b12' : 'var(--tv-text)',
+                    border: `1px solid ${i === ipIdx ? 'var(--tv-accent)' : 'var(--tv-border)'}`,
+                    opacity: i === ipIdx ? 1 : 0.7,
+                  }}>{l.label}</button>
+                ))}
+              </div>
+            )}
             <div style={{ fontSize: 13, opacity: 0.75, marginTop: 4 }}>
               или введите код <b style={{ color: '#facc15', letterSpacing: 2 }}>{room.joinCode}</b>
             </div>

@@ -4,13 +4,8 @@
 // Выбор сохраняется в localStorage этого ТВ.
 
 export interface ThemeFx {
-  /** частицы фона: embers — угольки костра, snow — снег, fireflies — светлячки,
-   *  stars — звёзды, neon — неоновая сетка, petals — лепестки, none */
-  particles: 'embers' | 'snow' | 'fireflies' | 'stars' | 'neon' | 'petals' | 'none';
-  /** силуэт гор на заднем плане */
+  /** силуэт гор на заднем плане (статичный) */
   mountains: boolean;
-  /** пульсирующее свечение по краям экрана */
-  vignettePulse: boolean;
 }
 
 export interface TvTheme {
@@ -46,7 +41,7 @@ export const TV_THEMES: TvTheme[] = [
       cardBg: 'rgba(26,20,38,0.88)', cardBorder: 'rgba(245,158,11,0.35)',
       cardGlow: 'rgba(245,158,11,0.12)', radius: 18,
     },
-    fx: { particles: 'embers', mountains: true, vignettePulse: true },
+    fx: { mountains: true },
   },
   {
     id: 'aul_morning',
@@ -60,7 +55,7 @@ export const TV_THEMES: TvTheme[] = [
       cardBg: 'rgba(16,26,46,0.88)', cardBorder: 'rgba(56,189,248,0.3)',
       cardGlow: 'rgba(56,189,248,0.1)', radius: 18,
     },
-    fx: { particles: 'petals', mountains: true, vignettePulse: false },
+    fx: { mountains: true },
   },
   {
     id: 'aul_winter',
@@ -74,7 +69,7 @@ export const TV_THEMES: TvTheme[] = [
       cardBg: 'rgba(15,26,48,0.9)', cardBorder: 'rgba(125,211,252,0.3)',
       cardGlow: 'rgba(125,211,252,0.1)', radius: 18,
     },
-    fx: { particles: 'snow', mountains: true, vignettePulse: false },
+    fx: { mountains: true },
   },
   {
     id: 'klassic',
@@ -88,7 +83,7 @@ export const TV_THEMES: TvTheme[] = [
       cardBg: 'rgba(13,17,36,0.92)', cardBorder: 'rgba(34,211,238,0.3)',
       cardGlow: 'rgba(34,211,238,0.1)', radius: 16,
     },
-    fx: { particles: 'fireflies', mountains: false, vignettePulse: false },
+    fx: { mountains: false },
   },
   {
     id: 'neon',
@@ -102,7 +97,7 @@ export const TV_THEMES: TvTheme[] = [
       cardBg: 'rgba(10,5,30,0.9)', cardBorder: 'rgba(255,0,255,0.4)',
       cardGlow: 'rgba(255,0,255,0.12)', radius: 12,
     },
-    fx: { particles: 'neon', mountains: false, vignettePulse: true },
+    fx: { mountains: false },
   },
   {
     id: 'gold',
@@ -116,7 +111,7 @@ export const TV_THEMES: TvTheme[] = [
       cardBg: 'rgba(24,18,8,0.92)', cardBorder: 'rgba(251,191,36,0.4)',
       cardGlow: 'rgba(251,191,36,0.12)', radius: 20,
     },
-    fx: { particles: 'embers', mountains: false, vignettePulse: true },
+    fx: { mountains: false },
   },
   {
     id: 'forest',
@@ -130,7 +125,7 @@ export const TV_THEMES: TvTheme[] = [
       cardBg: 'rgba(10,26,14,0.9)', cardBorder: 'rgba(74,222,128,0.3)',
       cardGlow: 'rgba(74,222,128,0.1)', radius: 16,
     },
-    fx: { particles: 'fireflies', mountains: true, vignettePulse: false },
+    fx: { mountains: true },
   },
 ];
 

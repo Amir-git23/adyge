@@ -198,6 +198,8 @@ export function setupWS(httpServer: HttpServer) {
           nickname: nick,
           prediction: bet.prediction,
           stake: bet.stake,
+          payoutPct: bet.payoutPct,
+          dayNumber: bet.dayNumber,
         });
         ack?.({ ok: true, bet });
       } catch (e) {

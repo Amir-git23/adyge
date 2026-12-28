@@ -6,7 +6,11 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      socket.io-client:
+        specifier: ^4.7.5
+        version: 4.8.4
 
   clients/admin:
     dependencies:

@@ -171,15 +171,22 @@ function buildTables(uids: number[], minPlayers: number, maxPlayers: number, ord
   return tables.filter(t => t.length >= minPlayers || tables.length === 1);
 }
 
-function standingsOrder(tournamentId: number): number[] {
+function standingsOrder(tournamentId: number, gameModuleId?: string): number[] {
+  // ВАЖНО: join только по статистике модуля турнира — иначе при наличии
+  // строк 'global' и '<module>' у одного игрока он попадёт в пейринг дважды
+  // (UNIQUE constraint на tournament_table_players → 500 при старте).
   const rows = db.prepare(`
     SELECT tp.user_id, ps.rating
     FROM tournament_participants tp
-    LEFT JOIN profile_stats ps ON ps.user_id = tp.user_id
+    LEFT JOIN profile_stats ps ON ps.user_id = tp.user_id AND ps.game_module_id = ?
     WHERE tp.tournament_id = ? AND tp.eliminated = 0
     ORDER BY tp.points DESC, tp.wins DESC, tp.total_score DESC, ps.rating DESC
-  `).all(tournamentId) as Array<{ user_id: number; rating: number | null }>;
-  return rows.map(r => r.user_id);
+  `).all(gameModuleId ?? '', tournamentId) as Array<{ user_id: number; rating: number | null }>;
+  // защита от дублей на уровне данных
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const r of rows) { if (!seen.has(r.user_id)) { seen.add(r.user_id); out.push(r.user_id); } }
+  return out;
 }
 
 /** Жеребьёвка тура по формату */
@@ -192,7 +199,7 @@ function drawRound(
 
   if (format === 'swiss' && mod.maxPlayers === 2) {
     // Классическая швейцарка 1-на-1: жадное спаривание по очкам без повторов
-    const order = standingsOrder(t.id);
+    const order = standingsOrder(t.id, t.game_module_id);
     const unpaired = new Set(order);
     const tables: number[][] = [];
     const byes: number[] = [];
@@ -217,7 +224,7 @@ function drawRound(
 
   if (format === 'swiss') {
     // FFA-швейцарка: игроки с близкими очками играют вместе (блоки по очкам) + снижение повторов
-    const order = standingsOrder(t.id);
+    const order = standingsOrder(t.id, t.game_module_id);
     const tables = buildTables(order, mod.minPlayers, mod.maxPlayers, true);
     reduceRematches(tables, pairs);
     return { tables, byes: [] };
