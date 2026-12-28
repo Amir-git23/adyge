@@ -12,7 +12,6 @@ backups/
 .test-tmp/
 
 # QA-артефакты
- data/shots/
 data/shots/
 server/adyge.db
 data/*.backup-*.db
