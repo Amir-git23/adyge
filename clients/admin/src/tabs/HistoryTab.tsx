@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { downloadFile, toCSV, toJSON } from '../utils/export';
+import { dataColor } from '../components/tint';
 
 type Sub = 'transactions' | 'openings' | 'sales' | 'audit' | 'chronicle';
 
@@ -10,7 +11,7 @@ export function HistoryTab() {
   return (
     <div>
       <h1 style={{ fontSize: 28, marginBottom: 16 }}>История</h1>
-      <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: '#1c2030', borderRadius: 12, padding: 4, maxWidth: 760 }}>
+      <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface-2)', borderRadius: 12, padding: 4, maxWidth: 760 }}>
         <button onClick={() => setSub('transactions')} style={seg(sub === 'transactions')}>Транзакции</button>
         <button onClick={() => setSub('openings')} style={seg(sub === 'openings')}>Открытия кейсов</button>
         <button onClick={() => setSub('sales')} style={seg(sub === 'sales')}>Продажи</button>
@@ -63,8 +64,8 @@ function TransactionsView() {
         <input value={reason} onChange={e => setReason(e.target.value)} placeholder="reason" style={{ ...inp(), flex: 1 }} />
         <input value={userId} onChange={e => setUserId(e.target.value.replace(/\D/g, ''))} placeholder="userId" style={inp(100)} />
         <button onClick={load} style={btn}>Обновить</button>
-        <button onClick={() => exportData('csv')} style={{ ...btn, background: '#4ade80' }}>CSV</button>
-        <button onClick={() => exportData('json')} style={{ ...btn, background: '#4ade80' }}>JSON</button>
+        <button onClick={() => exportData('csv')} style={{ ...btn, background: 'var(--ok)' }}>CSV</button>
+        <button onClick={() => exportData('json')} style={{ ...btn, background: 'var(--ok)' }}>JSON</button>
       </div>
       <table>
         <thead><tr><th>ID</th><th>Время</th><th>Игрок</th><th>Сумма</th><th>Баланс</th><th>Reason</th><th>Админ</th><th>Note</th></tr></thead>
@@ -74,7 +75,7 @@ function TransactionsView() {
               <td>{t.id}</td>
               <td>{new Date(t.createdAt).toLocaleString()}</td>
               <td>{t.userNick} <span style={{ opacity: 0.6 }}>#{t.userId}</span></td>
-              <td style={{ fontWeight: 600, color: t.amount > 0 ? '#4ade80' : '#f87171' }}>{t.amount > 0 ? '+' : ''}{t.amount}</td>
+              <td style={{ fontWeight: 600, color: t.amount > 0 ? 'var(--ok)' : 'var(--danger)' }}>{t.amount > 0 ? '+' : ''}{t.amount}</td>
               <td>{t.balanceAfter}</td>
               <td>{t.reason}</td>
               <td>{t.adminNick || '—'}</td>
@@ -113,8 +114,8 @@ function OpeningsView() {
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <button onClick={load} style={btn}>Обновить</button>
-        <button onClick={() => exportData('csv')} style={{ ...btn, background: '#4ade80' }}>CSV</button>
-        <button onClick={() => exportData('json')} style={{ ...btn, background: '#4ade80' }}>JSON</button>
+        <button onClick={() => exportData('csv')} style={{ ...btn, background: 'var(--ok)' }}>CSV</button>
+        <button onClick={() => exportData('json')} style={{ ...btn, background: 'var(--ok)' }}>JSON</button>
       </div>
       <table>
         <thead><tr><th>ID</th><th>Время</th><th>Игрок</th><th>Кейс</th><th>Предмет</th><th>Редкость</th><th>Pity</th><th>Статус</th><th></th></tr></thead>
@@ -126,14 +127,14 @@ function OpeningsView() {
               <td>{o.userNick} <span style={{ opacity: 0.6 }}>#{o.userId}</span></td>
               <td>{o.caseName}</td>
               <td>{o.itemName}</td>
-              <td><span style={{ color: o.rarityColor }}>{o.rarityName}</span></td>
+              <td><span style={dataColor(o.rarityColor)}>{o.rarityName}</span></td>
               <td>{o.pityTriggered ? '★' : ''}</td>
               <td>{o.revokedAt ? '❌ отозвано' : '✅'}</td>
               <td>
                 {!o.revokedAt && (
                   <button
                     onClick={() => { setReason(''); setRevokeTarget({ id: o.id, reason: '' }); }}
-                    style={{ ...sBtn, background: '#f87171' }}
+                    style={{ ...sBtn, background: 'var(--danger)' }}
                   >Отозвать</button>
                 )}
               </td>
@@ -143,7 +144,7 @@ function OpeningsView() {
       </table>
 
       {revokeTarget && (
-        <div style={{ marginTop: 12, padding: 12, background: '#1c2030', borderRadius: 8 }}>
+        <div style={{ marginTop: 12, padding: 12, background: 'var(--surface-2)', borderRadius: 8 }}>
           <div style={{ fontSize: 14, marginBottom: 8 }}>Причина отзыва открытия #{revokeTarget.id}</div>
           <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Причина" style={{ ...inp(), width: '100%' }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -151,7 +152,7 @@ function OpeningsView() {
             <button
               disabled={!reason.trim()}
               onClick={() => setRevokeTarget({ id: revokeTarget.id, reason: reason.trim() })}
-              style={{ ...sBtn, background: '#facc15', opacity: reason.trim() ? 1 : 0.5 }}
+              style={{ ...sBtn, background: 'var(--warn)', opacity: reason.trim() ? 1 : 0.5 }}
             >Подтвердить причину</button>
           </div>
         </div>
@@ -200,8 +201,8 @@ function SalesView() {
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <button onClick={load} style={btn}>Обновить</button>
-        <button onClick={() => exportData('csv')} style={{ ...btn, background: '#4ade80' }}>CSV</button>
-        <button onClick={() => exportData('json')} style={{ ...btn, background: '#4ade80' }}>JSON</button>
+        <button onClick={() => exportData('csv')} style={{ ...btn, background: 'var(--ok)' }}>CSV</button>
+        <button onClick={() => exportData('json')} style={{ ...btn, background: 'var(--ok)' }}>JSON</button>
       </div>
       <table>
         <thead><tr><th>ID</th><th>Время</th><th>Игрок</th><th>Предмет</th><th>Кол-во</th><th>Цена</th><th>Итого</th><th>Статус</th></tr></thead>
@@ -214,7 +215,7 @@ function SalesView() {
               <td>{s.itemName}</td>
               <td>{s.quantity}</td>
               <td>{s.unitPrice}</td>
-              <td style={{ color: '#facc15' }}>{s.total}</td>
+              <td style={{ color: 'var(--warn)' }}>{s.total}</td>
               <td>{s.revokedAt ? '❌ отозвана' : '✅'}</td>
             </tr>
           ))}
@@ -247,8 +248,8 @@ function AuditView() {
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <button onClick={load} style={btn}>Обновить</button>
-        <button onClick={() => exportData('csv')} style={{ ...btn, background: '#4ade80' }}>CSV</button>
-        <button onClick={() => exportData('json')} style={{ ...btn, background: '#4ade80' }}>JSON</button>
+        <button onClick={() => exportData('csv')} style={{ ...btn, background: 'var(--ok)' }}>CSV</button>
+        <button onClick={() => exportData('json')} style={{ ...btn, background: 'var(--ok)' }}>JSON</button>
       </div>
       <table>
         <thead><tr><th>ID</th><th>Время</th><th>Админ</th><th>Действие</th><th>Цель</th><th>Причина</th></tr></thead>
@@ -271,29 +272,29 @@ function AuditView() {
 
 const seg = (active: boolean): CSSProperties => ({
   flex: 1, padding: 10, fontSize: 14, fontWeight: 600, border: 'none', borderRadius: 8,
-  background: active ? '#facc15' : 'transparent', color: active ? '#0b0d12' : '#e8e6e1', cursor: 'pointer',
+  background: active ? 'var(--warn)' : 'transparent', color: active ? 'var(--bg-deep)' : 'var(--text)', cursor: 'pointer',
 });
 const inp = (w?: number): CSSProperties => ({
-  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
-  border: '1px solid #2a3042', borderRadius: 8, outline: 'none', width: w,
+  padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none', width: w,
 });
-const btn: CSSProperties = { padding: '10px 16px', fontSize: 14, fontWeight: 600, background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 8, cursor: 'pointer' };
-const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 600, background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 6 };
+const btn: CSSProperties = { padding: '10px 16px', fontSize: 14, fontWeight: 600, background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 8, cursor: 'pointer' };
+const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 600, background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 6 };
 
 // ==================== ХРОНИКА МАТЧЕЙ ====================
 
 const EVENT_TYPES: Array<{ value: string; label: string; color: string }> = [
-  { value: 'match_started', label: 'матч начался', color: '#4ade80' },
-  { value: 'match_finished', label: 'матч завершён', color: '#22d3ee' },
-  { value: 'achievement', label: 'достижение', color: '#f59e0b' },
-  { value: 'tournament_round', label: 'раунд турнира', color: '#8b5cf6' },
-  { value: 'tournament_champion', label: 'чемпион турнира', color: '#facc15' },
+  { value: 'match_started', label: 'матч начался', color: 'var(--ok)' },
+  { value: 'match_finished', label: 'матч завершён', color: 'var(--accent)' },
+  { value: 'achievement', label: 'достижение', color: 'var(--orange)' },
+  { value: 'tournament_round', label: 'раунд турнира', color: 'var(--violet)' },
+  { value: 'tournament_champion', label: 'чемпион турнира', color: 'var(--warn)' },
 ];
 
 const PAGE_SIZE = 50;
 
 function eventTypeMeta(type: string) {
-  return EVENT_TYPES.find(t => t.value === type) || { value: type, label: type, color: '#94a3b8' };
+  return EVENT_TYPES.find(t => t.value === type) || { value: type, label: type, color: 'var(--text-muted)' };
 }
 
 function ChronicleView() {
@@ -403,10 +404,10 @@ function ChronicleView() {
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
         <button onClick={load} style={btn}>Применить</button>
-        <button onClick={() => exportData('csv')} style={{ ...btn, background: '#4ade80' }}>CSV</button>
-        <button onClick={() => exportData('json')} style={{ ...btn, background: '#4ade80' }}>JSON</button>
+        <button onClick={() => exportData('csv')} style={{ ...btn, background: 'var(--ok)' }}>CSV</button>
+        <button onClick={() => exportData('json')} style={{ ...btn, background: 'var(--ok)' }}>JSON</button>
         <div style={{ fontSize: 12, opacity: 0.6 }}>Показано {events.length} из {total}</div>
-        {loading && <div style={{ fontSize: 12, color: '#22d3ee' }}>Загрузка…</div>}
+        {loading && <div style={{ fontSize: 12, color: 'var(--accent)' }}>Загрузка…</div>}
       </div>
 
       <table>
@@ -445,13 +446,13 @@ function ChronicleView() {
                 </tr>
                 {isOpen && (
                   <tr>
-                    <td colSpan={7} style={{ background: '#0b0d12' }}>
+                    <td colSpan={7} style={{ background: 'var(--bg-deep)' }}>
                       <div style={{ padding: '6px 4px' }}>
                         <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>Полезная нагрузка события</div>
                         {renderPayload(ev)}
                         <pre style={{
-                          margin: '8px 0 0', fontSize: 12, lineHeight: 1.5, color: '#9fb4d8',
-                          background: '#0b0d12', border: '1px solid #2a3042', borderRadius: 8,
+                          margin: '8px 0 0', fontSize: 12, lineHeight: 1.5, color: 'var(--text-muted)',
+                          background: 'var(--bg-deep)', border: '1px solid var(--border)', borderRadius: 8,
                           padding: 10, overflowX: 'auto', maxHeight: 280, overflowY: 'auto',
                         }}>{JSON.stringify(ev.payload ?? {}, null, 2)}</pre>
                       </div>
@@ -481,12 +482,12 @@ function ChronicleView() {
 function renderPayload(ev: any) {
   const p = ev.payload || {};
   const chips: Array<{ label: string; value: string; color?: string }> = [];
-  if (p.durationMin != null) chips.push({ label: 'длительность', value: `${p.durationMin} мин`, color: '#22d3ee' });
+  if (p.durationMin != null) chips.push({ label: 'длительность', value: `${p.durationMin} мин`, color: 'var(--accent)' });
   if (p.playerCount != null) chips.push({ label: 'игроков', value: String(p.playerCount) });
-  if (p.roundNumber != null) chips.push({ label: 'раунд', value: String(p.roundNumber), color: '#8b5cf6' });
+  if (p.roundNumber != null) chips.push({ label: 'раунд', value: String(p.roundNumber), color: 'var(--violet)' });
   if (p.tables != null) chips.push({ label: 'столов', value: String(p.tables) });
   if (p.cause) chips.push({ label: 'причина', value: String(p.cause) });
-  if (p.role) chips.push({ label: 'роль', value: String(p.role), color: '#f59e0b' });
+  if (p.role) chips.push({ label: 'роль', value: String(p.role), color: 'var(--orange)' });
   if (p.day != null) chips.push({ label: 'день', value: String(p.day) });
 
   const list = (arr: any[], color: string, fmt: (x: any) => string) => (
@@ -507,7 +508,7 @@ function renderPayload(ev: any) {
           {chips.map((c, i) => (
             <span key={i} style={{
               padding: '2px 8px', fontSize: 12, background: 'rgba(148,163,184,0.12)',
-              color: c.color || '#a9b2cc', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 6,
+              color: c.color || 'var(--text-muted)', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 6,
             }}>{c.label}: <b>{c.value}</b></span>
           ))}
         </div>
@@ -515,25 +516,25 @@ function renderPayload(ev: any) {
       {Array.isArray(p.winners) && p.winners.length > 0 && (
         <div style={{ marginBottom: 6 }}>
           <div style={{ opacity: 0.55, marginBottom: 2 }}>Победители</div>
-          {list(p.winners, '#4ade80', (x: any) => `${x.nickname} — ${x.score}`)}
+          {list(p.winners, 'var(--ok)', (x: any) => `${x.nickname} — ${x.score}`)}
         </div>
       )}
       {Array.isArray(p.eliminations) && p.eliminations.length > 0 && (
         <div style={{ marginBottom: 6 }}>
           <div style={{ opacity: 0.55, marginBottom: 2 }}>Выбывания</div>
-          {list(p.eliminations, '#f87171', (x: any) => `${x.nickname} · день ${x.day}${x.cause ? ` · ${x.cause}` : ''}${x.role ? ` · ${x.role}` : ''}`)}
+          {list(p.eliminations, 'var(--danger)', (x: any) => `${x.nickname} · день ${x.day}${x.cause ? ` · ${x.cause}` : ''}${x.role ? ` · ${x.role}` : ''}`)}
         </div>
       )}
       {Array.isArray(p.topScores) && p.topScores.length > 0 && (
         <div style={{ marginBottom: 6 }}>
           <div style={{ opacity: 0.55, marginBottom: 2 }}>Лучшие счёты</div>
-          {list(p.topScores, '#22d3ee', (x: any) => `${x.nickname} — ${x.score}`)}
+          {list(p.topScores, 'var(--accent)', (x: any) => `${x.nickname} — ${x.score}`)}
         </div>
       )}
       {Array.isArray(p.champions) && p.champions.length > 0 && (
         <div style={{ marginBottom: 6 }}>
           <div style={{ opacity: 0.55, marginBottom: 2 }}>Чемпионы</div>
-          {list(p.champions, '#facc15', (x: any) => x.nickname)}
+          {list(p.champions, 'var(--warn)', (x: any) => x.nickname)}
         </div>
       )}
     </div>

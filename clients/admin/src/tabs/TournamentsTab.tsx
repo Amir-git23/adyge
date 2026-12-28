@@ -98,7 +98,7 @@ function NewTournament({ modules, onCreated }: any) {
   }
 
   return (
-    <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid #22d3ee55' }}>
+    <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid color-mix(in srgb, var(--accent) 33%, transparent)' }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>Новый турнир</div>
       <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr 1.4fr', gap: 8, alignItems: 'start' }}>
         <input placeholder="Название (Вечерний турнир)" value={name} onChange={e => setName(e.target.value)} style={inp()} />
@@ -161,7 +161,7 @@ function TournamentDetail({ id, onBack }: any) {
 
   return (
     <div>
-      <button onClick={onBack} style={{ padding: '8px 14px', background: 'transparent', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 10, cursor: 'pointer', marginBottom: 16 }}>← Назад</button>
+      <button onClick={onBack} style={{ padding: '8px 14px', background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 10, cursor: 'pointer', marginBottom: 16 }}>← Назад</button>
       <h1 style={{ fontSize: 26, marginBottom: 8 }}>{t.name}</h1>
       <div style={{ fontSize: 14, opacity: 0.6, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span>{t.gameName}</span>
@@ -170,7 +170,7 @@ function TournamentDetail({ id, onBack }: any) {
         {t.lives != null && (
           <span style={{
             padding: '2px 8px', fontSize: 12, fontWeight: 700,
-            background: 'rgba(245,158,11,0.15)', color: '#f59e0b',
+            background: 'rgba(245,158,11,0.15)', color: 'var(--orange)',
             borderRadius: 6, border: '1px solid rgba(245,158,11,0.45)',
           }}>жизней: {t.lives}</span>
         )}
@@ -180,7 +180,7 @@ function TournamentDetail({ id, onBack }: any) {
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap' }}>
         {t.status === 'draft' && (
           <>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 10, background: '#12172e', borderRadius: 10 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 10, background: 'var(--surface)', borderRadius: 10 }}>
               <select value={selUser} onChange={e => setSelUser(e.target.value)} style={inp(220)}>
                 <option value="">— выбрать игрока —</option>
                 {users.filter((u: any) => !t.participants.find((p: any) => p.userId === u.id)).map((u: any) => (
@@ -189,14 +189,14 @@ function TournamentDetail({ id, onBack }: any) {
               </select>
               <button onClick={addParticipant} disabled={!selUser} style={sBtn}>Добавить</button>
             </div>
-            <button onClick={start} style={{ ...btn, background: 'linear-gradient(90deg,#4ade80,#22d3ee)' }}>🚀 Запустить турнир</button>
+            <button onClick={start} style={{ ...btn, background: 'linear-gradient(90deg,var(--ok),var(--accent))' }}>🚀 Запустить турнир</button>
           </>
         )}
         {t.status === 'active' && (
-          <button onClick={advance} style={{ ...btn, background: 'linear-gradient(90deg,#f59e0b,#ec4899)' }}>⏭ Принудительно следующий раунд</button>
+          <button onClick={advance} style={{ ...btn, background: 'linear-gradient(90deg,var(--orange),var(--pink))' }}>⏭ Принудительно следующий раунд</button>
         )}
         {(t.status === 'draft' || t.status === 'active') && (
-          <button onClick={cancel} style={{ ...btn, background: '#f87171' }}>Отменить</button>
+          <button onClick={cancel} style={{ ...btn, background: 'var(--danger)' }}>Отменить</button>
         )}
       </div>
 
@@ -204,14 +204,14 @@ function TournamentDetail({ id, onBack }: any) {
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Участники ({t.participants.length})</div>
         {t.participants.length === 0 && <div style={{ opacity: 0.6, fontSize: 14 }}>Пока никого</div>}
         {t.participants.map((p: any, i: number) => (
-          <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #1a2040', fontSize: 14 }}>
+          <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid var(--surface-2)', fontSize: 14 }}>
             <div>
               <b>#{i + 1}</b> {p.nickname} <span style={{ opacity: 0.6 }}>#{p.userId}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ color: '#22d3ee', fontWeight: 700 }}>{p.points} очк.</span>
+              <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{p.points} очк.</span>
               <span style={{ opacity: 0.6 }}>{p.wins} побед</span>
-              {t.status === 'draft' && <button onClick={() => removeParticipant(p.userId)} style={{ ...sBtn, background: '#f87171' }}>✕</button>}
+              {t.status === 'draft' && <button onClick={() => removeParticipant(p.userId)} style={{ ...sBtn, background: 'var(--danger)' }}>✕</button>}
             </div>
           </div>
         ))}
@@ -225,8 +225,8 @@ function TournamentDetail({ id, onBack }: any) {
 // ==================== ПРОГРЕСС ТУРНИРА ====================
 
 function FormatBadge({ format, label }: { format?: string; label?: string }) {
-  const color = format === 'swiss' ? '#8b5cf6' : format === 'single_elim' ? '#f59e0b'
-    : format === 'double_elim' ? '#ec4899' : '#22d3ee';
+  const color = format === 'swiss' ? 'var(--violet)' : format === 'single_elim' ? 'var(--orange)'
+    : format === 'double_elim' ? 'var(--pink)' : 'var(--accent)';
   return (
     <span style={{
       padding: '2px 8px', fontSize: 12, fontWeight: 700,
@@ -237,12 +237,12 @@ function FormatBadge({ format, label }: { format?: string; label?: string }) {
 
 function RoundStatusBadge({ status }: { status: string }) {
   const colors: Record<string, string> = {
-    pending: '#94a3b8', active: '#4ade80', finished: '#22d3ee', cancelled: '#f87171',
+    pending: 'var(--text-muted)', active: 'var(--ok)', finished: 'var(--accent)', cancelled: 'var(--danger)',
   };
   const labels: Record<string, string> = {
     pending: 'ожидается', active: 'идёт', finished: 'завершён', cancelled: 'отменён',
   };
-  const c = colors[status] || '#94a3b8';
+  const c = colors[status] || 'var(--text-muted)';
   return (
     <span style={{
       padding: '2px 8px', fontSize: 12, fontWeight: 700,
@@ -254,13 +254,13 @@ function RoundStatusBadge({ status }: { status: string }) {
 function TableCard({ tb }: { tb: any }) {
   return (
     <div style={{
-      padding: 10, background: '#0a0e1f', borderRadius: 10,
-      border: '1px solid #1a2040', minWidth: 180, flex: 1,
+      padding: 10, background: 'var(--bg-deep)', borderRadius: 10,
+      border: '1px solid var(--surface-2)', minWidth: 180, flex: 1,
     }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
         <div style={{ fontSize: 12, fontWeight: 700 }}>Стол #{tb.tableNumber}</div>
         {tb.joinCode && (
-          <span style={{ fontSize: 12, fontWeight: 700, color: '#facc15', background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.4)', borderRadius: 5, padding: '1px 6px' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--warn)', background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.4)', borderRadius: 5, padding: '1px 6px' }}>
             код {tb.joinCode}
           </span>
         )}
@@ -269,10 +269,10 @@ function TableCard({ tb }: { tb: any }) {
       {tb.players.map((p: any) => (
         <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0', opacity: p.place != null ? 1 : 0.75 }}>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 110 }}>
-            {p.place != null && <b style={{ color: p.place === 1 ? '#4ade80' : '#8b5cf6', marginRight: 4 }}>{p.place}</b>}
+            {p.place != null && <b style={{ color: p.place === 1 ? 'var(--ok)' : 'var(--violet)', marginRight: 4 }}>{p.place}</b>}
             {p.nickname}
           </span>
-          <span style={{ color: '#22d3ee', fontWeight: 600, marginLeft: 6 }}>{p.points}</span>
+          <span style={{ color: 'var(--accent)', fontWeight: 600, marginLeft: 6 }}>{p.points}</span>
         </div>
       ))}
       {tb.players.length === 0 && <div style={{ fontSize: 12, opacity: 0.6 }}>Стол пуст</div>}
@@ -282,12 +282,12 @@ function TableCard({ tb }: { tb: any }) {
 
 function TableStatusBadge({ status }: { status: string }) {
   const colors: Record<string, string> = {
-    waiting: '#94a3b8', active: '#4ade80', playing: '#4ade80', finished: '#22d3ee', cancelled: '#f87171',
+    waiting: 'var(--text-muted)', active: 'var(--ok)', playing: 'var(--ok)', finished: 'var(--accent)', cancelled: 'var(--danger)',
   };
   const labels: Record<string, string> = {
     waiting: 'ожидание', active: 'идёт', playing: 'идёт', finished: 'завершён', cancelled: 'отменён',
   };
-  const c = colors[status] || '#94a3b8';
+  const c = colors[status] || 'var(--text-muted)';
   return (
     <span style={{
       padding: '1px 7px', fontSize: 12, fontWeight: 700,
@@ -325,21 +325,21 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
                   ...tbody,
                   opacity: p.eliminated ? 0.55 : 1,
                 }}>
-                  <td style={{ ...td, fontWeight: 700, color: (p.rank ?? i + 1) === 1 ? '#facc15' : '#e8ecf5' }}>
+                  <td style={{ ...td, fontWeight: 700, color: (p.rank ?? i + 1) === 1 ? 'var(--warn)' : 'var(--text)' }}>
                     {p.rank ?? i + 1}
                   </td>
                   <td style={td}>
                     {p.nickname} <span style={{ opacity: 0.6 }}>#{p.userId}</span>
                   </td>
-                  <td style={{ ...td, color: '#22d3ee', fontWeight: 700 }}>{p.points}</td>
+                  <td style={{ ...td, color: 'var(--accent)', fontWeight: 700 }}>{p.points}</td>
                   <td style={td}>{p.wins}</td>
                   <td style={td}>{p.losses}</td>
                   <td style={td}>{p.totalScore}</td>
                   <td style={td}>{p.rating}</td>
                   <td style={td}>
                     {p.eliminated
-                      ? <span style={{ color: '#f87171', fontSize: 12 }}>выбыл (место {p.outPlace ?? '—'})</span>
-                      : <span style={{ color: '#4ade80', fontSize: 12 }}>в игре</span>}
+                      ? <span style={{ color: 'var(--danger)', fontSize: 12 }}>выбыл (место {p.outPlace ?? '—'})</span>
+                      : <span style={{ color: 'var(--ok)', fontSize: 12 }}>в игре</span>}
                   </td>
                 </tr>
               ))}
@@ -367,7 +367,7 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
               maxWidth: isElim ? 220 : undefined,
               flex: isElim ? '0 0 auto' : '1 0 320px',
               display: 'flex', flexDirection: 'column', gap: 8,
-              borderColor: r.status === 'active' ? 'rgba(74,222,128,0.4)' : '#1f2544',
+              borderColor: r.status === 'active' ? 'rgba(74,222,128,0.4)' : 'var(--border-soft)',
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <div style={{ fontSize: 14, fontWeight: 700 }}>
@@ -387,7 +387,7 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
 
 function StatusBadge({ status }: { status: string }) {
   const colors: Record<string, string> = {
-    draft: '#94a3b8', active: '#4ade80', finished: '#22d3ee', cancelled: '#f87171',
+    draft: 'var(--text-muted)', active: 'var(--ok)', finished: 'var(--accent)', cancelled: 'var(--danger)',
   };
   const labels: Record<string, string> = {
     draft: 'черновик', active: 'идёт', finished: 'завершён', cancelled: 'отменён',
@@ -399,11 +399,11 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-const cardStyle: CSSProperties = { background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)', border: '1px solid #1f2544', borderRadius: 18, padding: 18 };
+const cardStyle: CSSProperties = { background: 'linear-gradient(145deg, var(--surface) 0%, var(--bg-deep) 100%)', border: '1px solid var(--border-soft)', borderRadius: 18, padding: 18 };
 const thead: CSSProperties = { textAlign: 'left', fontSize: 12 };
-const tbody: CSSProperties = { borderTop: '1px solid #1a2040', fontSize: 12 };
+const tbody: CSSProperties = { borderTop: '1px solid var(--surface-2)', fontSize: 12 };
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
 const td: CSSProperties = { padding: '9px 10px' };
-const inp = (w?: number): CSSProperties => ({ padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 9, outline: 'none', width: w ?? '100%' });
-const btn: CSSProperties = { padding: '10px 18px', fontSize: 14, fontWeight: 700, background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a', border: 'none', borderRadius: 9, cursor: 'pointer' };
-const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 700, background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer' };
+const inp = (w?: number): CSSProperties => ({ padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 9, outline: 'none', width: w ?? '100%' });
+const btn: CSSProperties = { padding: '10px 18px', fontSize: 14, fontWeight: 700, background: 'linear-gradient(90deg,var(--accent),var(--violet))', color: 'var(--accent-text)', border: 'none', borderRadius: 9, cursor: 'pointer' };
+const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 700, background: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: 6, cursor: 'pointer' };

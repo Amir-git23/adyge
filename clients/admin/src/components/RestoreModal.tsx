@@ -75,11 +75,11 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
     }}>
       <div style={{
-        background: '#0d1124', padding: 24, borderRadius: 18,
-        border: '1px solid #22d3ee55', maxWidth: 520, width: '100%',
+        background: 'var(--bg-deep)', padding: 24, borderRadius: 18,
+        border: '1px solid color-mix(in srgb, var(--accent) 33%, transparent)', maxWidth: 520, width: '100%',
         boxShadow: '0 0 40px rgba(34,211,238,0.2)',
       }}>
-        <div style={{ fontSize: 20, fontWeight: 800, color: '#22d3ee', marginBottom: 8 }}>
+        <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--accent)', marginBottom: 8 }}>
           ♻ Восстановление из бэкапа
         </div>
 
@@ -95,7 +95,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
               type="file"
               accept=".db,application/x-sqlite3,application/octet-stream"
               onChange={e => setFile(e.target.files?.[0] || null)}
-              style={{ fontSize: 12, color: '#e8ecf5', marginBottom: 12, display: 'block' }}
+              style={{ fontSize: 12, color: 'var(--text)', marginBottom: 12, display: 'block' }}
             />
             {file && (
               <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 12 }}>
@@ -116,7 +116,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
               Я понимаю, что текущие данные будут перезаписаны
             </label>
 
-            {err && <div style={{ color: '#f87171', fontSize: 12, marginTop: 10 }}>{err}</div>}
+            {err && <div style={{ color: 'var(--danger)', fontSize: 12, marginTop: 10 }}>{err}</div>}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={onClose} style={btnGhost}>Отмена</button>
@@ -137,10 +137,10 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
               Одноразовый код (действует до {new Date(expiresAt).toLocaleTimeString()}):
             </div>
             <div style={{
-              padding: 16, background: '#070912', borderRadius: 12, textAlign: 'center',
-              marginBottom: 12, border: '1px solid #242b52',
+              padding: 16, background: 'var(--bg-deep)', borderRadius: 12, textAlign: 'center',
+              marginBottom: 12, border: '1px solid var(--border)',
             }}>
-              <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: 8, color: '#facc15' }}>{serverCode}</div>
+              <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: 8, color: 'var(--warn)' }}>{serverCode}</div>
             </div>
 
             <input
@@ -154,7 +154,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
               Осталось: {expiresLeft} сек. Файл: <b>{file?.name}</b>
             </div>
 
-            {err && <div style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>{err}</div>}
+            {err && <div style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>{err}</div>}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => { setStep('form'); setErr(''); }} style={btnGhost}>Назад</button>
@@ -171,7 +171,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
 
         {step === 'done' && (
           <>
-            <div style={{ fontSize: 14, color: '#4ade80', marginBottom: 10 }}>
+            <div style={{ fontSize: 14, color: 'var(--ok)', marginBottom: 10 }}>
               ✅ Бэкап восстановлен.
             </div>
             {result?.safetyBackup && (
@@ -192,15 +192,15 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
 
 const lbl: CSSProperties = { display: 'block', fontSize: 12, opacity: 0.6, marginBottom: 4 };
 const inputStyle: CSSProperties = {
-  width: '100%', padding: 12, fontSize: 14, background: '#070912', color: '#e8ecf5',
-  border: '1px solid #242b52', borderRadius: 10, outline: 'none', boxSizing: 'border-box',
+  width: '100%', padding: 12, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 10, outline: 'none', boxSizing: 'border-box',
 };
 const btnGhost: CSSProperties = {
   padding: '10px 16px', fontSize: 14, fontWeight: 600, background: 'transparent',
-  color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, cursor: 'pointer',
+  color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer',
 };
 const btnPrimary: CSSProperties = {
   padding: '10px 16px', fontSize: 14, fontWeight: 700,
-  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a',
+  background: 'linear-gradient(90deg,var(--accent),var(--violet))', color: 'var(--accent-text)',
   border: 'none', borderRadius: 8, cursor: 'pointer',
 };

@@ -28,7 +28,7 @@ const emptyDraft = {
   tipsText: '',     // по строке на совет
   mistakesText: '', // по строке на ошибку
   icon: 'scroll',
-  color: '#a855f7',
+  color: 'var(--violet)',
   imageUrl: '',
   videoUrl: '',
   sortOrder: 100,
@@ -61,7 +61,7 @@ function draftFromGuide(g: Guide): Draft {
     tipsText: (g.tips || []).join('\n'),
     mistakesText: (g.mistakes || []).join('\n'),
     icon: g.icon || 'scroll',
-    color: g.color || '#a855f7',
+    color: g.color || 'var(--violet)',
     imageUrl: g.imageUrl || '',
     videoUrl: g.videoUrl || '',
     sortOrder: g.sortOrder,
@@ -71,8 +71,8 @@ function draftFromGuide(g: Guide): Draft {
 
 const inputS: React.CSSProperties = {
   width: '100%', padding: '9px 12px', fontSize: 14,
-  background: '#0a0e1f', color: '#e8ecf5',
-  border: '1px solid #242b52', borderRadius: 8, outline: 'none', boxSizing: 'border-box',
+  background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none', boxSizing: 'border-box',
 };
 
 export function GuidesTab() {
@@ -159,7 +159,7 @@ export function GuidesTab() {
         <h2 style={{ margin: 0 }}>Контент → Гайды</h2>
         <button
           onClick={() => setDraft({ ...emptyDraft })}
-          style={{ padding: '9px 18px', background: '#22c55e', color: '#052e16', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}
+          style={{ padding: '9px 18px', background: 'var(--ok)', color: 'var(--on-accent)', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}
         >
           + Новый гайд
         </button>
@@ -177,7 +177,7 @@ export function GuidesTab() {
       )}
 
       {draft && (
-        <div style={{ background: '#12172e', border: '1px solid #242b52', borderRadius: 12, padding: 16, maxWidth: 760 }}>
+        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 16, maxWidth: 760 }}>
           <h3 style={{ margin: '0 0 12px' }}>{draft.id ? 'Редактирование гайда' : 'Новый гайд'}</h3>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -209,7 +209,7 @@ export function GuidesTab() {
               <input value={draft.subtitle} onChange={e => setDraft({ ...draft, subtitle: e.target.value })} style={inputS} />
             </label>
             <label style={lbl}>Цвет
-              <input value={draft.color} onChange={e => setDraft({ ...draft, color: e.target.value })} style={inputS} placeholder="#a855f7" />
+              <input value={draft.color} onChange={e => setDraft({ ...draft, color: e.target.value })} style={inputS} placeholder="var(--violet)" />
             </label>
             <label style={lbl}>Иконка (SVG-ключ)
               <select value={draft.icon} onChange={e => setDraft({ ...draft, icon: e.target.value })} style={inputS}>
@@ -249,7 +249,7 @@ export function GuidesTab() {
           </label>
 
           {/* Предпросмотр «как увидит игрок» */}
-          <div style={{ marginTop: 16, padding: 14, borderRadius: 12, background: '#0a0e1f', border: '1px solid #242b52' }}>
+          <div style={{ marginTop: 16, padding: 14, borderRadius: 12, background: 'var(--bg-deep)', border: '1px solid var(--border)' }}>
             <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, marginBottom: 8 }}>ПРЕДПРОСМОТР (как увидит игрок)</div>
             <div style={{ border: `1px solid ${draft.color}66`, borderRadius: 12, padding: 14 }}>
               <div style={{ fontSize: 16, fontWeight: 800, color: draft.color }}>{draft.title || 'Название'}</div>
@@ -266,10 +266,10 @@ export function GuidesTab() {
 
           <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
             <button onClick={save} disabled={saving} style={{
-              padding: '10px 24px', background: '#22c55e', color: '#052e16', border: 'none', borderRadius: 8, fontWeight: 800, cursor: 'pointer',
+              padding: '10px 24px', background: 'var(--ok)', color: 'var(--on-accent)', border: 'none', borderRadius: 8, fontWeight: 800, cursor: 'pointer',
             }}>{saving ? 'Сохранение…' : 'Сохранить'}</button>
             <button onClick={() => setDraft(null)} style={{
-              padding: '10px 24px', background: 'transparent', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, cursor: 'pointer',
+              padding: '10px 24px', background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer',
             }}>Отмена</button>
           </div>
         </div>
@@ -292,12 +292,12 @@ function Section({ title, guides, onEdit, onDelete, onToggle }: {
         {guides.map(g => (
           <div key={g.id} style={{
             display: 'flex', alignItems: 'center', gap: 12,
-            padding: '10px 14px', background: '#12172e', border: '1px solid #242b52', borderRadius: 10,
+            padding: '10px 14px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10,
             opacity: g.active ? 1 : 0.55,
           }}>
             <div style={{
               width: 34, height: 34, borderRadius: 9, flexShrink: 0,
-              background: `${g.color || '#a855f7'}22`, border: `1px solid ${g.color || '#a855f7'}66`,
+              background: `${g.color || 'var(--violet)'}22`, border: `1px solid ${g.color || 'var(--violet)'}66`,
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15,
             }}>{g.kind === 'game' ? '📖' : '🎭'}</div>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -324,5 +324,5 @@ const lbl: React.CSSProperties = { display: 'block', fontSize: 12, opacity: 0.75
 
 const miniBtn: React.CSSProperties = {
   padding: '6px 12px', fontSize: 12, fontWeight: 700,
-  background: '#1e2648', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 7, cursor: 'pointer',
+  background: 'var(--surface-2)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 7, cursor: 'pointer',
 };

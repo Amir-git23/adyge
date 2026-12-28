@@ -41,7 +41,7 @@ export function NicknameRequestsTab() {
   return (
     <div>
       <h1 style={{ fontSize: 28, marginBottom: 16 }}>Заявки на смену ника</h1>
-      <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: '#1c2030', borderRadius: 12, padding: 4, maxWidth: 480 }}>
+      <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface-2)', borderRadius: 12, padding: 4, maxWidth: 480 }}>
         {(['pending', 'approved', 'rejected'] as const).map(st => (
           <button key={st} onClick={() => setStatus(st)} style={seg(status === st)}>
             {st === 'pending' ? 'На рассмотрении' : st === 'approved' ? 'Одобренные' : 'Отклонённые'}
@@ -50,7 +50,7 @@ export function NicknameRequestsTab() {
       </div>
 
       {list.length === 0 && (
-        <div style={{ padding: 20, background: '#1c2030', borderRadius: 12, opacity: 0.7 }}>
+        <div style={{ padding: 20, background: 'var(--surface-2)', borderRadius: 12, opacity: 0.7 }}>
           Заявок нет
         </div>
       )}
@@ -66,13 +66,13 @@ export function NicknameRequestsTab() {
               <td>{new Date(r.createdAt).toLocaleString()}</td>
               <td>{r.currentNickname} <span style={{ opacity: 0.6 }}>#{r.userId}</span></td>
               <td>{r.oldNickname}</td>
-              <td style={{ color: '#facc15' }}>{r.newNickname}</td>
+              <td style={{ color: 'var(--warn)' }}>{r.newNickname}</td>
               <td>{r.status}{r.rejectReason ? ` · ${r.rejectReason}` : ''}</td>
               <td style={{ display: 'flex', gap: 4 }}>
                 {r.status === 'pending' && (
                   <>
-                    <button onClick={() => approve(r.id)} disabled={busy} style={{ ...sBtn, background: '#4ade80' }}>Одобрить</button>
-                    <button onClick={() => { setRejectId(r.id); setRejectReason(''); }} disabled={busy} style={{ ...sBtn, background: '#f87171' }}>Отклонить</button>
+                    <button onClick={() => approve(r.id)} disabled={busy} style={{ ...sBtn, background: 'var(--ok)' }}>Одобрить</button>
+                    <button onClick={() => { setRejectId(r.id); setRejectReason(''); }} disabled={busy} style={{ ...sBtn, background: 'var(--danger)' }}>Отклонить</button>
                   </>
                 )}
               </td>
@@ -82,14 +82,14 @@ export function NicknameRequestsTab() {
       </table>
 
       {rejectId !== null && (
-        <div style={{ marginTop: 16, padding: 16, background: '#1c2030', borderRadius: 12 }}>
+        <div style={{ marginTop: 16, padding: 16, background: 'var(--surface-2)', borderRadius: 12 }}>
           <div style={{ fontSize: 14, marginBottom: 8 }}>Причина отклонения заявки #{rejectId}</div>
           <input value={rejectReason} onChange={e => setRejectReason(e.target.value)} placeholder="Причина"
             style={inp()} />
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button onClick={() => setRejectId(null)} style={sBtn}>Отмена</button>
             <button onClick={reject} disabled={busy || !rejectReason.trim()}
-              style={{ ...sBtn, background: '#facc15', opacity: !rejectReason.trim() ? 0.5 : 1 }}>
+              style={{ ...sBtn, background: 'var(--warn)', opacity: !rejectReason.trim() ? 0.5 : 1 }}>
               Подтвердить
             </button>
           </div>
@@ -101,13 +101,13 @@ export function NicknameRequestsTab() {
 
 const seg = (active: boolean): CSSProperties => ({
   flex: 1, padding: 10, fontSize: 14, fontWeight: 600, border: 'none', borderRadius: 8,
-  background: active ? '#facc15' : 'transparent', color: active ? '#0b0d12' : '#e8e6e1',
+  background: active ? 'var(--warn)' : 'transparent', color: active ? 'var(--on-accent)' : 'var(--text)',
 });
 const inp = (): CSSProperties => ({
-  width: '100%', padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
-  border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
+  width: '100%', padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none',
 });
 const sBtn: CSSProperties = {
   padding: '6px 10px', fontSize: 12, fontWeight: 600,
-  background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 6,
+  background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 6,
 };

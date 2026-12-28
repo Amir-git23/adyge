@@ -17,6 +17,7 @@ import {
   pickEntryAnim, resetAnimPools, shopAnimToStyle, TV_GLOBAL_CSS,
 } from './tvAnims';
 import { Icon, RoleIcon } from './icons';
+import { BrandMark } from './components/Brand';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; left: number; drift: number; dur: number; size: number; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
@@ -849,7 +850,8 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       height: '100vh', boxSizing: 'border-box', padding: v(48), gap: v(40), position: 'relative', overflow: 'hidden',
     }}>
-      <Icon name="mountain" size={vpx(120)} color="var(--tv-accent)" strokeWidth={1.4} />
+      {/* Знак «Адыгэ»: 12 звёзд и три стрелы (флаг Адыгеи) */}
+      <BrandMark size={vpx(220)} />
       <h1 className="tv-anim" style={{
         fontFamily: FONT_DISPLAY, fontSize: v(96), margin: 0, letterSpacing: v(14),
         fontWeight: 700, lineHeight: 1.1, color: 'var(--tv-text)',
@@ -1055,9 +1057,12 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
       {/* Шапка: название игры + счётчики */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: v(32), flexShrink: 0 }}>
         <div style={{ minWidth: 0 }}>
-          <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: v(64), margin: 0, fontWeight: 700, letterSpacing: 2, lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {room.gameName}
-          </h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: v(20), minWidth: 0 }}>
+            <BrandMark size={vpx(60)} />
+            <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: v(64), margin: 0, fontWeight: 700, letterSpacing: 2, lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+              {room.gameName}
+            </h1>
+          </div>
           <div style={{ display: 'flex', gap: 16, marginTop: v(16), flexWrap: 'wrap', fontSize: v(26) }}>
             <Chip label="Горцев" value={String(room.players.length)} />
             <Chip label="В сети" value={String(onlineCount)} />

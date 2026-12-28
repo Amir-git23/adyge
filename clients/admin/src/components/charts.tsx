@@ -1,6 +1,6 @@
 import { useId, type CSSProperties } from 'react';
 
-export function Sparkline({ data, color = '#22d3ee', width = 120, height = 40, fill = true }: {
+export function Sparkline({ data, color = 'var(--accent)', width = 120, height = 40, fill = true }: {
   data: number[]; color?: string; width?: number; height?: number; fill?: boolean;
 }) {
   const id = useId();
@@ -29,7 +29,7 @@ export function Sparkline({ data, color = '#22d3ee', width = 120, height = 40, f
   );
 }
 
-export function CircularGauge({ value, max = 100, size = 110, stroke = 10, color = '#22d3ee', track = '#1f2544', label, sublabel, gradientTo }: {
+export function CircularGauge({ value, max = 100, size = 110, stroke = 10, color = 'var(--accent)', track = 'var(--border-soft)', label, sublabel, gradientTo }: {
   value: number; max?: number; size?: number; stroke?: number; color?: string; track?: string;
   label?: string; sublabel?: string; gradientTo?: string;
 }) {
@@ -55,7 +55,7 @@ export function CircularGauge({ value, max = 100, size = 110, stroke = 10, color
         />
       </svg>
       <div style={{ position: 'absolute', textAlign: 'center' }}>
-        {label && <div style={{ fontSize: size > 90 ? 20 : 16, fontWeight: 800, color: '#fff' }}>{label}</div>}
+        {label && <div style={{ fontSize: size > 90 ? 20 : 16, fontWeight: 800, color: 'var(--text)' }}>{label}</div>}
         {sublabel && <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{sublabel}</div>}
       </div>
     </div>
@@ -77,7 +77,7 @@ export function MultiRing({ rings, size = 110 }: {
         const dash = c * pct;
         return (
           <g key={i}>
-            <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={rg.track || '#1f2544'} strokeWidth={stroke} />
+            <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={rg.track || 'var(--border-soft)'} strokeWidth={stroke} />
             <circle cx={size / 2} cy={size / 2} r={r} fill="none"
               stroke={rg.color} strokeWidth={stroke} strokeLinecap="round"
               strokeDasharray={`${dash} ${c - dash}`}
@@ -90,7 +90,7 @@ export function MultiRing({ rings, size = 110 }: {
   );
 }
 
-export function MiniBarChart({ data, labels, color = '#22d3ee', height = 130, highlightIndex }: {
+export function MiniBarChart({ data, labels, color = 'var(--accent)', height = 130, highlightIndex }: {
   data: number[]; labels?: string[]; color?: string; height?: number; highlightIndex?: number;
 }) {
   const id = useId();
@@ -114,7 +114,7 @@ export function MiniBarChart({ data, labels, color = '#22d3ee', height = 130, hi
                 <defs>
                   <linearGradient id={`${id}-${i}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={isMax ? color : '#3b82f6'} />
-                    <stop offset="100%" stopColor={isMax ? '#8b5cf6' : '#1e3a8a'} stopOpacity="0.35" />
+                    <stop offset="100%" stopColor={isMax ? 'var(--violet)' : '#1e3a8a'} stopOpacity="0.35" />
                   </linearGradient>
                 </defs>
                 <rect x="2" y="0" width="8" height="100" rx="4" fill={`url(#${id}-${i})`}
@@ -137,7 +137,7 @@ export function MiniBarChart({ data, labels, color = '#22d3ee', height = 130, hi
   );
 }
 
-export function AreaChart({ data, color = '#ec4899', height = 150 }: { data: number[]; color?: string; height?: number }) {
+export function AreaChart({ data, color = 'var(--pink)', height = 150 }: { data: number[]; color?: string; height?: number }) {
   const id = useId();
   const arr = data.length >= 2 ? data : [0, 0];
   const w = 300;
@@ -157,7 +157,7 @@ export function AreaChart({ data, color = '#ec4899', height = 150 }: { data: num
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75].map(k => (
-        <line key={k} x1="0" y1={h * k} x2={w} y2={h * k} stroke="#1f2544" strokeWidth="1" strokeDasharray="4 4" />
+        <line key={k} x1="0" y1={h * k} x2={w} y2={h * k} stroke="var(--border-soft)" strokeWidth="1" strokeDasharray="4 4" />
       ))}
       <polygon points={area} fill={`url(#${id})`} />
       <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" />
@@ -165,7 +165,7 @@ export function AreaChart({ data, color = '#ec4899', height = 150 }: { data: num
   );
 }
 
-export function DotMeter({ percent, color = '#22d3ee', count = 10 }: { percent: number; color?: string; count?: number }) {
+export function DotMeter({ percent, color = 'var(--accent)', count = 10 }: { percent: number; color?: string; count?: number }) {
   const filled = Math.round((Math.max(0, Math.min(100, percent)) / 100) * count);
   return (
     <div style={{ display: 'flex', gap: 5 }}>
@@ -173,7 +173,7 @@ export function DotMeter({ percent, color = '#22d3ee', count = 10 }: { percent: 
         <div key={i} style={{
           width: 12, height: 12, borderRadius: '50%',
           background: i < filled ? color : 'transparent',
-          border: `2px solid ${i < filled ? color : '#2a3358'}`,
+          border: `2px solid ${i < filled ? color : 'var(--border)'}`,
           boxShadow: i < filled ? `0 0 8px ${color}` : 'none',
         }} />
       ))}
@@ -181,7 +181,7 @@ export function DotMeter({ percent, color = '#22d3ee', count = 10 }: { percent: 
   );
 }
 
-export function WaveChart({ data, color = '#22d3ee', height = 70 }: { data: number[]; color?: string; height?: number }) {
+export function WaveChart({ data, color = 'var(--accent)', height = 70 }: { data: number[]; color?: string; height?: number }) {
   const id = useId();
   const arr = data.length >= 2 ? data : [1, 2, 1, 3, 2];
   const w = 300, h = 60;
@@ -197,7 +197,7 @@ export function WaveChart({ data, color = '#22d3ee', height = 70 }: { data: numb
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity="0.6" />
-          <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+          <stop offset="100%" stopColor="var(--violet)" stopOpacity="0" />
         </linearGradient>
       </defs>
       <polygon points={`0,${h} ${pts} ${w},${h}`} fill={`url(#${id})`} />
@@ -207,7 +207,7 @@ export function WaveChart({ data, color = '#22d3ee', height = 70 }: { data: numb
   );
 }
 
-// Цветовая шкала теплокарты: прозрачный → cyan #22d3ee → violet #8b5cf6
+// Цветовая шкала теплокарты: прозрачный → cyan var(--accent) → violet var(--violet)
 function heatColor(v: number, max: number): string {
   if (max <= 0 || v <= 0) return 'rgba(34,211,238,0.05)';
   const t = Math.min(1, v / max);
@@ -255,7 +255,7 @@ export function HeatMap({ matrix, rowLabels, colLabels, cellSize = 22, gap = 3, 
                 <div key={ci} title={`${rowLabels[ri] ?? ''} ${colLabels?.[ci] ?? ci}:00 — ${v}`}
                   style={{
                     width: cellSize, height: cellSize, marginRight: gap, borderRadius: 5,
-                    background: heatColor(v, max), border: v > 0 ? '1px solid rgba(34,211,238,0.25)' : '1px solid #1a2040',
+                    background: heatColor(v, max), border: v > 0 ? '1px solid rgba(34,211,238,0.25)' : '1px solid var(--surface-2)',
                     cursor: 'default',
                   }} />
               );
@@ -269,7 +269,7 @@ export function HeatMap({ matrix, rowLabels, colLabels, cellSize = 22, gap = 3, 
             <div key={i} style={{
               width: 14, height: 14, borderRadius: 4,
               background: t === 0.05 ? 'rgba(34,211,238,0.05)' : heatColor(t, 1),
-              border: '1px solid #1a2040',
+              border: '1px solid var(--surface-2)',
             }} />
           ))}
           <span>пик: {max}</span>
@@ -280,9 +280,9 @@ export function HeatMap({ matrix, rowLabels, colLabels, cellSize = 22, gap = 3, 
 }
 
 export const cardStyle: CSSProperties = {
-  background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
-  border: '1px solid #1f2544',
+  background: 'linear-gradient(145deg, var(--surface) 0%, var(--bg-deep) 100%)',
+  border: '1px solid var(--border-soft)',
   borderRadius: 18,
   padding: 20,
-  boxShadow: '0 12px 32px rgba(0,0,0,0.35)',
+  boxShadow: 'var(--shadow)',
 };

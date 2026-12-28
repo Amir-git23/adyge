@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { dataColor } from '../components/tint';
 
 // ─── Достижения: редкости, награды жьгъе (правит админ), счётчики ────────────
 
@@ -18,10 +19,10 @@ interface AchRow {
 }
 
 const RARITY_META: Record<string, { name: string; color: string }> = {
-  common:    { name: 'Тропа новичка',   color: '#94a3b8' },
+  common:    { name: 'Тропа новичка',   color: 'var(--text-muted)' },
   rare:      { name: 'Слава аула',      color: '#60a5fa' },
-  epic:      { name: 'Песня джигита',   color: '#a855f7' },
-  legendary: { name: 'Легенда гор',     color: '#f59e0b' },
+  epic:      { name: 'Песня джигита',   color: 'var(--violet)' },
+  legendary: { name: 'Легенда гор',     color: 'var(--orange)' },
   mythic:    { name: 'Предание нартов', color: '#f0abfc' },
 };
 
@@ -68,7 +69,7 @@ export function AchievementsTab() {
     <div>
       <h2 style={{ margin: '0 0 6px' }}>Достижения</h2>
       <div style={{ fontSize: 14, opacity: 0.65, marginBottom: 16 }}>
-        Всего разблокировок у игроков: <b style={{ color: '#22d3ee' }}>{totalUnlocked}</b>.
+        Всего разблокировок у игроков: <b style={{ color: 'var(--accent)' }}>{totalUnlocked}</b>.
         Награда в жьгъе задаётся для каждого достижения и выдаётся автоматически при разблокировке.
         Условия скрытых достижений не видны игрокам до получения.
       </div>
@@ -80,8 +81,8 @@ export function AchievementsTab() {
           return (
             <div key={a.id} style={{
               padding: 14, borderRadius: 12,
-              background: 'var(--card-bg, #12172e)',
-              border: `1.5px solid ${a.active ? rar.color + '77' : 'var(--card-border, #1f2544)'}`,
+              background: 'var(--card-bg, var(--surface))',
+              border: `1.5px solid ${a.active ? rar.color + '77' : 'var(--card-border, var(--border-soft))'}`,
               opacity: a.active ? 1 : 0.55,
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -90,18 +91,18 @@ export function AchievementsTab() {
                     <span style={{ fontSize: 16, fontWeight: 800 }}>{a.name}</span>
                     <span style={{
                       fontSize: 12, fontWeight: 800, padding: '2px 9px', borderRadius: 8,
-                      background: `${rar.color}1f`, border: `1px solid ${rar.color}66`, color: rar.color,
+                      background: `${rar.color}1f`, border: `1px solid ${rar.color}66`, ...dataColor(rar.color),
                     }}>{rar.name}</span>
                     {a.hidden && (
                       <span style={{
                         fontSize: 12.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8,
-                        background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.5)', color: '#facc15',
+                        background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.5)', color: 'var(--warn)',
                       }}>условие скрыто</span>
                     )}
                     {!a.active && (
                       <span style={{
                         fontSize: 12.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8,
-                        background: 'rgba(248,113,113,0.12)', border: '1px solid rgba(248,113,113,0.5)', color: '#f87171',
+                        background: 'rgba(248,113,113,0.12)', border: '1px solid rgba(248,113,113,0.5)', color: 'var(--danger)',
                       }}>выключено</span>
                     )}
                   </div>
@@ -109,7 +110,7 @@ export function AchievementsTab() {
                     {a.description}
                   </div>
                   <div style={{ fontSize: 12, marginTop: 6, opacity: 0.75 }}>
-                    Выбито игроками: <b style={{ color: '#4ade80' }}>{a.unlockedCount}</b>
+                    Выбито игроками: <b style={{ color: 'var(--ok)' }}>{a.unlockedCount}</b>
                     {a.gameModuleId && <span> · игра: {a.gameModuleId}</span>}
                   </div>
                 </div>
@@ -123,8 +124,8 @@ export function AchievementsTab() {
                       inputMode="numeric"
                       style={{
                         width: 110, padding: '8px 10px', fontSize: 14, borderRadius: 8,
-                        background: '#0a0e1f', color: '#e8ecf5',
-                        border: '1px solid #2a3042',
+                        background: 'var(--bg-deep)', color: 'var(--text)',
+                        border: '1px solid var(--border)',
                       }}
                     />
                     <button

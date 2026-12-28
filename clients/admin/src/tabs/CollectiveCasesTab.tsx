@@ -41,12 +41,12 @@ export function CollectiveCasesTab() {
                 <td style={td}>{cc.id}</td>
                 <td style={td}>{cc.roomCode} <span style={{ opacity: 0.6 }}>#{cc.roomId}</span></td>
                 <td style={td}>{cc.caseName}</td>
-                <td style={td}><span style={{ color: cc.distribution === 'even' ? '#22d3ee' : cc.distribution === 'winner' ? '#facc15' : '#ec4899' }}>{cc.distribution}</span></td>
+                <td style={td}><span style={{ color: cc.distribution === 'even' ? 'var(--accent)' : cc.distribution === 'winner' ? 'var(--warn)' : 'var(--pink)' }}>{cc.distribution}</span></td>
                 <td style={td}>{cc.keysCollected} / {cc.keysNeeded}</td>
                 <td style={td}><StatusBadge status={cc.status} /></td>
                 <td style={td}>
                   {cc.status === 'collecting' && (
-                    <button onClick={() => cancel(cc.id)} style={{ ...sBtn, background: '#f87171', color: '#0b0d12' }}>Отменить</button>
+                    <button onClick={() => cancel(cc.id)} style={{ ...sBtn, background: 'var(--danger)', color: 'var(--on-accent)' }}>Отменить</button>
                   )}
                 </td>
               </tr>
@@ -87,7 +87,7 @@ function NewCollective({ rooms, cases, onCreated }: any) {
   }
 
   return (
-    <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid #ec489955' }}>
+    <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid color-mix(in srgb, var(--pink) 33%, transparent)' }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>Новый коллективный кейс</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 12 }}>
         <select value={roomId} onChange={e => setRoomId(e.target.value)} style={inp()}>
@@ -115,16 +115,16 @@ function NewCollective({ rooms, cases, onCreated }: any) {
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const colors: Record<string, string> = { collecting: '#f59e0b', opened: '#4ade80', cancelled: '#f87171' };
+  const colors: Record<string, string> = { collecting: 'var(--orange)', opened: 'var(--ok)', cancelled: 'var(--danger)' };
   const labels: Record<string, string> = { collecting: 'сбор', opened: 'открыт', cancelled: 'отменён' };
-  return <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 700, background: `${colors[status] || '#94a3b8'}22`, color: colors[status] || '#94a3b8', borderRadius: 6 }}>{labels[status] || status}</span>;
+  return <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 700, background: `${colors[status] || 'var(--text-muted)'}22`, color: colors[status] || 'var(--text-muted)', borderRadius: 6 }}>{labels[status] || status}</span>;
 }
 
-const cardStyle: CSSProperties = { background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)', border: '1px solid #1f2544', borderRadius: 18, padding: 18 };
+const cardStyle: CSSProperties = { background: 'linear-gradient(145deg, var(--surface) 0%, var(--bg-deep) 100%)', border: '1px solid var(--border-soft)', borderRadius: 18, padding: 18 };
 const thead: CSSProperties = { textAlign: 'left', fontSize: 12 };
-const tbody: CSSProperties = { borderTop: '1px solid #1a2040', fontSize: 12 };
+const tbody: CSSProperties = { borderTop: '1px solid var(--surface-2)', fontSize: 12 };
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
 const td: CSSProperties = { padding: '9px 10px' };
-const inp = (): CSSProperties => ({ padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 9, outline: 'none', width: '100%' });
-const btn: CSSProperties = { padding: '10px 18px', fontSize: 14, fontWeight: 700, background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a', border: 'none', borderRadius: 9, cursor: 'pointer' };
-const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 700, background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer' };
+const inp = (): CSSProperties => ({ padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 9, outline: 'none', width: '100%' });
+const btn: CSSProperties = { padding: '10px 18px', fontSize: 14, fontWeight: 700, background: 'linear-gradient(90deg,var(--accent),var(--violet))', color: 'var(--accent-text)', border: 'none', borderRadius: 9, cursor: 'pointer' };
+const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 700, background: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: 6, cursor: 'pointer' };

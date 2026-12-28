@@ -45,7 +45,7 @@ export function PromosTab() {
     <div>
       <h1 style={{ fontSize: 28, marginBottom: 16 }}>Промокоды</h1>
 
-      <div style={{ padding: 16, background: '#1c2030', borderRadius: 12, marginBottom: 20 }}>
+      <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, marginBottom: 20 }}>
         <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Новый промокод</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
           <input placeholder="КОД" value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} style={inp()} />
@@ -89,8 +89,8 @@ export function PromosTab() {
 }
 
 const inp = (): React.CSSProperties => ({
-  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
-  border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
+  padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none',
 });
-const btn: React.CSSProperties = { padding: '10px 16px', fontSize: 14, fontWeight: 600, background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 8 };
-const sBtn: React.CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 600, background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 6 };
+const btn: React.CSSProperties = { padding: '10px 16px', fontSize: 14, fontWeight: 600, background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 8 };
+const sBtn: React.CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 600, background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 6 };

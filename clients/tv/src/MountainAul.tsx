@@ -1419,41 +1419,59 @@ function AmbientDay() {
 }
 
 /**
- * Универсальный «дождь» — незаметный для чтения.
- *  - mode='ambient': постоянный мягкий дождь (обсуждение, голосование, финал);
- *  - mode='burst'  : короткий всплеск (2 прохода) — ночь, речь, голос.
- * Не больше 8 элементов, эмодзи ≤ 28 px, текст ≤ 20 px, прозрачность ≤ 0.35,
- * только у верхней и нижней кромки экрана, слой НИЖЕ контента.
+ * Универсальный «дождь»: капли летят сверху вниз через весь экран.
+ *  - mode='ambient': постоянный редкий дождь (обсуждение, голосование, финал);
+ *  - mode='burst'  : короткий густой всплеск (2 прохода) — ночь, речь, голос.
+ * Слой НИЖЕ контента и полупрозрачный: капли видны в «воздухе», текст не перекрывают.
  * Капли: эмодзи, цветной текст (титул) или картинка (лицо Альмаста).
  */
 function IconRain({ entries, mode }: { entries: RainEntry[]; mode: 'burst' | 'ambient' }) {
   return (
-    <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0, overflow: 'hidden' }} aria-hidden>
-      <RainDrops entries={entries} iterations={mode === 'burst' ? 2 : 'infinite'} />
+    <div style={{
+      position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0, overflow: 'hidden',
+      // Дождь идёт над аулом — в шапке и «воздухе», — и растворяется туманом над списком
+      // игроков: плитки полупрозрачные, и капли за ними мешали бы читать имена
+      WebkitMaskImage: RAIN_MASK, maskImage: RAIN_MASK,
+    }} aria-hidden>
+      <RainDrops entries={entries} iterations={mode === 'burst' ? 2 : 'infinite'} variant={mode === 'burst' ? 'burst' : 'ambient'} />
     </div>
   );
 }
 
-/** Капли дождя: 8 штук, по 4 у верхней и нижней кромки */
-function RainDrops({ entries, iterations }: { entries: RainEntry[]; iterations: number | 'infinite' }) {
+/**
+ * Капли дождя: падают СВЕРХУ ВНИЗ через весь экран, как настоящий дождь, и только
+ * покачиваются из стороны в сторону. Слой лежит ПОД контентом (z-index 0), поэтому
+ * капли видны в «воздухе» между панелями и не мешают читать текст.
+ *  - ambient — постоянный редкий дождь (обсуждение, голосование);
+ *  - burst   — густой короткий всплеск (ночь, речь, голос, финал);
+ *  - finale  — конфетти/лицо Альмаста в финале.
+ */
+type RainVariant = 'ambient' | 'burst' | 'finale';
+/** Дождь появляется под шапкой (≈15 % высоты — там названия фаз) и тает туманом
+ *  над хроникой и списком игроков (от 66 % к 82 %) — имена остаются чистыми */
+const RAIN_MASK = 'linear-gradient(to bottom, transparent 0%, #000 15%, #000 66%, transparent 82%)';
+
+function RainDrops({ entries, iterations, variant = 'ambient' }: { entries: RainEntry[]; iterations: number | 'infinite'; variant?: RainVariant }) {
   const drops = useMemo(() => {
     const list = entries.length ? entries : toEntries(['🏔️']);
-    return Array.from({ length: 8 }, (_, i) => {
+    const count = variant === 'burst' ? 24 : variant === 'finale' ? 16 : 12;
+    return Array.from({ length: count }, (_, i) => {
       const entry = list[i % list.length];
+      const rnd = Math.random();
+      const base = entry.kind === 'img' ? 36 : entry.kind === 'text' ? 22 : 26;
+      const dur = variant === 'burst' ? 4.5 + rnd * 3 : 7 + rnd * 6;
       return {
-        left: `${(i * 137 + 9) % 94 + 3}%`,
-        edge: (i % 2 === 0 ? 'top' : 'bottom') as 'top' | 'bottom',
-        off: `${0.2 + (i % 3) * 0.3}vh`,
+        left: 2 + Math.random() * 94,
         entry,
-        size: entry.kind === 'text' ? 14 + (i % 3) * 2 : 16 + (i % 3) * 4,
-        delay: +((i * 0.37) % 2.4).toFixed(2),
-        dur: `${(5.5 + (i % 3) * 0.8).toFixed(1)}s`,
-        sway: 14 + (i % 3) * 6,
-        swayDur: `${(3.2 + (i % 2) * 0.6).toFixed(1)}s`,
-        opacity: 0.22 + (i % 3) * 0.04,
+        size: Math.round(base + rnd * (variant === 'burst' ? 22 : 12)),
+        dur,
+        delay: variant === 'burst' ? +((Math.random() * 1.6).toFixed(2)) : +((Math.random() * dur).toFixed(2)),
+        sway: 12 + rnd * 18,
+        swayDur: +(2.6 + rnd * 1.8).toFixed(1),
+        opacity: variant === 'burst' ? 0.55 + rnd * 0.25 : variant === 'finale' ? 0.4 + rnd * 0.3 : 0.35 + rnd * 0.25,
       };
     });
-  }, [entries]);
+  }, [entries, variant]);
   return (
     <div style={{ position: 'absolute', inset: 0, overflow: 'hidden' }} aria-hidden>
       {drops.map((d, i) => {
@@ -1462,18 +1480,21 @@ function RainDrops({ entries, iterations }: { entries: RainEntry[]; iterations: 
         const isText = e.kind === 'text';
         return (
           <div key={`drop${i}`} style={{
-            position: 'absolute', left: d.left,
-            ...(d.edge === 'top' ? { top: d.off } : { bottom: d.off }),
-            fontSize: d.size, opacity: d.opacity,
-            fontWeight: isText ? 700 : undefined,
-            color: isText ? (e.color || '#facc15') : undefined,
-            whiteSpace: 'nowrap' as const,
-            lineHeight: 1,
-            animation: `aul-rain-drift ${d.dur} ease-in-out ${d.delay}s ${iterations}, aul-rain-sway ${d.swayDur} ease-in-out ${d.delay}s ${iterations}`,
-            ['--sway' as any]: `${d.sway}px`,
-          }}>{isImg
-            ? <img src={e.value} alt="" style={{ width: d.size * 1.1, height: d.size * 1.1, borderRadius: '50%', objectFit: 'cover', display: 'block' }} />
-            : e.value}</div>
+            position: 'absolute', left: `${d.left}%`, top: 0, lineHeight: 1,
+            animation: `aul-rain-fall ${d.dur}s linear ${d.delay}s ${iterations}`,
+            willChange: 'transform',
+          }}>
+            <div style={{
+              display: 'inline-block', fontSize: d.size, opacity: d.opacity,
+              fontWeight: isText ? 700 : undefined,
+              color: isText ? (e.color || '#facc15') : undefined,
+              whiteSpace: 'nowrap' as const,
+              ['--sway' as any]: `${d.sway}px`,
+              animation: `aul-rain-sway ${d.swayDur}s ease-in-out ${d.delay}s infinite alternate`,
+            }}>{isImg
+              ? <img src={e.value} alt="" style={{ width: d.size * 1.1, height: d.size * 1.1, borderRadius: '50%', objectFit: 'cover', display: 'block' }} />
+              : e.value}</div>
+          </div>
         );
       })}
     </div>
@@ -1591,12 +1612,12 @@ function Confetti() {
   ] as RainEntry[]), []);
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0, overflow: 'hidden' }}>
-      <RainDrops entries={entries} iterations="infinite" />
+      <RainDrops entries={entries} iterations="infinite" variant="finale" />
     </div>
   );
 }
 
-/** Финал альмастов: редкое лицо Альмаста с фото, тролли и снег — у кромок, под текстом */
+/** Финал альмастов: лицо Альмаста с фото, тролли и снег падают дождём под текстом */
 function FinaleRain() {
   const entries: RainEntry[] = useMemo(() => [
     { kind: 'img', value: ALMASTS_FACE },
@@ -1607,7 +1628,7 @@ function FinaleRain() {
   ], []);
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 0, overflow: 'hidden' }}>
-      <RainDrops entries={entries} iterations="infinite" />
+      <RainDrops entries={entries} iterations="infinite" variant="finale" />
       {/* тёмная статичная виньетка */}
       <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 22vh rgba(153,27,27,0.3)' }} />
     </div>
@@ -1647,17 +1668,16 @@ const GLOBAL_CSS = `
   @keyframes aul-mystery { 0% { opacity: 0; transform: translateY(20px); filter: blur(8px) brightness(0.4); } 60% { filter: blur(2px) brightness(0.9); } 100% { opacity: 1; transform: translateY(0); filter: blur(0) brightness(1); } }
   @keyframes aul-mystery-in { from { opacity: 0; } to { opacity: 1; } }
   @keyframes aul-mystery-scan { from { transform: translateY(-40px); } to { transform: translateY(40px); } }
-  /* Дождь: мягкий дрейф у кромки и лёгкое покачивание — без падения через экран */
-  @keyframes aul-rain-drift {
-    0% { transform: translateY(-4px); opacity: 0; }
-    20% { opacity: 1; }
-    80% { opacity: 1; }
-    100% { transform: translateY(4px); opacity: 0; }
+  /* Дождь: капля падает сверху вниз через весь экран и плавно покачивается */
+  @keyframes aul-rain-fall {
+    0% { transform: translateY(-14vh); opacity: 0; }
+    6% { opacity: 1; }
+    94% { opacity: 1; }
+    100% { transform: translateY(112vh); opacity: 0; }
   }
   @keyframes aul-rain-sway {
-    0% { margin-left: calc(var(--sway, 14px) * -0.6); }
-    50% { margin-left: var(--sway, 14px); }
-    100% { margin-left: calc(var(--sway, 14px) * -0.6); }
+    from { transform: translateX(calc(var(--sway, 14px) * -1)) rotate(-7deg); }
+    to { transform: translateX(var(--sway, 14px)) rotate(7deg); }
   }
   /* Анонс прогноза роли */
   @keyframes aul-accusation { 0% { opacity: 0; transform: translateY(30px); } 60% { transform: translateY(-4px); } 100% { opacity: 1; transform: translateY(0); } }

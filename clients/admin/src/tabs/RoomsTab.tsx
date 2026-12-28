@@ -114,7 +114,7 @@ export function RoomsTab() {
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ opacity: 0.7 }}>Игра:</span>
         <select value={selModule} onChange={e => setSelModule(e.target.value)}
-          style={{ padding: 10, background: '#0b0d12', color: '#e8e6e1', border: '1px solid #2a3042', borderRadius: 8 }}>
+          style={{ padding: 10, background: 'var(--bg-deep)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8 }}>
           {modules.map(m => <option key={m.id} value={m.id}>{m.name} (v{m.version}, {m.min_players}-{m.max_players})</option>)}
         </select>
         <button onClick={createRoom} disabled={!selModule} style={btn}>Создать комнату</button>
@@ -170,8 +170,8 @@ function FragmentRow({
             )}
             {r.status === 'lobby' && (
               <>
-                <button onClick={onStart} style={{ ...smallBtn, background: '#4ade80' }}>Старт</button>
-                <button onClick={onSettings} style={{ ...smallBtn, background: '#a855f7', color: '#0b0d12' }}>
+                <button onClick={onStart} style={{ ...smallBtn, background: 'var(--ok)' }}>Старт</button>
+                <button onClick={onSettings} style={{ ...smallBtn, background: 'var(--violet)', color: 'var(--on-accent)' }}>
                   ⚙ Настройки
                 </button>
               </>
@@ -181,11 +181,11 @@ function FragmentRow({
                 <button onClick={onModerators} style={{ ...smallBtn, background: '#7c3aed', color: '#fff' }}>
                   Модераторы
                 </button>
-                <button onClick={onClose} style={{ ...smallBtn, background: '#f87171' }}>Закрыть</button>
+                <button onClick={onClose} style={{ ...smallBtn, background: 'var(--danger)' }}>Закрыть</button>
               </>
             )}
             {r.status === 'finished' && (
-              <button onClick={onRestart} style={{ ...smallBtn, background: '#4ade80' }}>
+              <button onClick={onRestart} style={{ ...smallBtn, background: 'var(--ok)' }}>
                 🔄 Рестарт в лобби
               </button>
             )}
@@ -194,14 +194,14 @@ function FragmentRow({
       </tr>
       {expandedMods && (
         <tr>
-          <td colSpan={7} style={{ background: '#131722', padding: 16 }}>
+          <td colSpan={7} style={{ background: 'var(--surface-2)', padding: 16 }}>
             <ModeratorsPanel room={r} />
           </td>
         </tr>
       )}
       {expandedSettings && (
         <tr>
-          <td colSpan={7} style={{ background: '#131722', padding: 16 }}>
+          <td colSpan={7} style={{ background: 'var(--surface-2)', padding: 16 }}>
             <RoomSettingsPanel room={r} onSaved={onReload} />
           </td>
         </tr>
@@ -308,14 +308,14 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
           <button key={p.id}
             onClick={() => setForm({ ...AUL_DEFAULTS, ...p.settings })}
             title={p.desc}
-            style={{ ...smallBtn, background: '#1e2648', color: '#e8ecf5', border: '1px solid #22d3ee55' }}>
+            style={{ ...smallBtn, background: 'var(--surface-2)', color: 'var(--text)', border: '1px solid color-mix(in srgb, var(--accent) 33%, transparent)' }}>
             {p.name}
           </button>
         ))}
         <button
           onClick={() => setForm({ ...AUL_DEFAULTS })}
           title='Вернуть значения по умолчанию'
-          style={{ ...smallBtn, background: '#2a2a2a', color: '#e8ecf5', border: '1px solid #666' }}>
+          style={{ ...smallBtn, background: '#2a2a2a', color: 'var(--text)', border: '1px solid #666' }}>
           ↺ Сброс
         </button>
       </div>
@@ -447,10 +447,10 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
       {/* ===== Секция: озвучка ===== */}
       <VoiceSettingsSection form={form} set={set} />
 
-      <div style={{ padding: 10, background: '#0a0e1f', borderRadius: 8, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
+      <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
         Предпросмотр при {playersCount} игроках:
         🌑 Альмастов: <b>{preview.mafia}</b> · 🔍 Следопыт: <b>{preview.commissar}</b> · 💊 Лекарь: <b>{preview.doctor}</b> · 🎭 Заговорщик: <b>{preview.mistress}</b>{preview.tamada > 0 && <> · 🎩 Тхамада: <b>{preview.tamada}</b></>} · 🏔 Горцев: <b>{preview.civilians}</b>
-        <div style={{ marginTop: 6, color: '#facc15' }}>
+        <div style={{ marginTop: 6, color: 'var(--warn)' }}>
           ⏱ Примерная длительность раунда ≈ {Math.max(1, Math.round(est.total / 60))} мин
           ({est.rounds} раунда: ночь ≈ {est.night}с + день ≈ {Math.round(est.day / 60)} мин, раздача ролей {form.revealSeconds}с)
         </div>
@@ -458,7 +458,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
 
       {warnings.length > 0 && (
         <div style={{ padding: 10, background: 'rgba(250,204,21,0.08)', border: '1px solid rgba(250,204,21,0.45)', borderRadius: 8, marginBottom: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: '#facc15', marginBottom: 6 }}>⚠ Проверьте настройки</div>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--warn)', marginBottom: 6 }}>⚠ Проверьте настройки</div>
           {warnings.map((w, i) => (
             <div key={i} style={{ fontSize: 12, opacity: 0.85, lineHeight: 1.5, marginBottom: 4 }}>• {w}</div>
           ))}
@@ -473,11 +473,11 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
 }
 
 const sectionStyle: CSSProperties = {
-  border: '1px solid #242b52',
+  border: '1px solid var(--border)',
   borderRadius: 10,
   padding: 12,
   marginBottom: 12,
-  background: '#0c1128',
+  background: 'var(--bg-deep)',
 };
 
 const sectionTitleStyle: CSSProperties = {
@@ -507,7 +507,7 @@ function NumField({ label, value, min, max, onChange }: any) {
           const n = parseInt(e.target.value, 10);
           onChange(Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : min);
         }}
-        style={{ width: '100%', padding: 8, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
+        style={{ width: '100%', padding: 8, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, outline: 'none' }}
       />
     </div>
   );
@@ -590,7 +590,7 @@ function VoiceSettingsSection({ form, set }: { form: any; set: (k: string, v: an
             <select
               value={form.voiceName || ''}
               onChange={e => set('voiceName', e.target.value)}
-              style={{ width: '100%', padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
+              style={{ width: '100%', padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, outline: 'none' }}
             >
               <option value="">Авто</option>
               {voices.map(v => (
@@ -614,7 +614,7 @@ function VoiceSettingsSection({ form, set }: { form: any; set: (k: string, v: an
             value={form.voiceVolume} onChange={v => set('voiceVolume', v)} format={(v: number) => Math.round(v * 100) + '%'} />
 
           {speechSupported && (
-            <button onClick={testVoice} style={{ ...smallBtn, background: '#22d3ee', color: '#070912', marginTop: 4 }}>
+            <button onClick={testVoice} style={{ ...smallBtn, background: 'var(--accent)', color: 'var(--on-accent)', marginTop: 4 }}>
               ▶ Проверить голос в этом браузере
             </button>
           )}
@@ -655,7 +655,7 @@ function SliderField({
       <input
         type="range" min={min} max={max} step={step} value={value}
         onChange={e => onChange(parseFloat(e.target.value))}
-        style={{ width: '100%', accentColor: '#22d3ee' }}
+        style={{ width: '100%', accentColor: 'var(--accent)' }}
       />
     </div>
   );
@@ -715,10 +715,10 @@ function ModeratorsPanel({ room }: { room: any }) {
       {mods.map(m => (
         <div key={m.userId} style={{
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 14,
+          padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 14,
         }}>
-          <span>{m.nickname} <span style={{ opacity: 0.6 }}>#{m.userId}</span> · <b style={{ color: '#facc15' }}>{m.mode}</b></span>
-          <button onClick={() => remove(m.userId)} style={{ ...smallBtn, background: '#f87171' }}>Снять</button>
+          <span>{m.nickname} <span style={{ opacity: 0.6 }}>#{m.userId}</span> · <b style={{ color: 'var(--warn)' }}>{m.mode}</b></span>
+          <button onClick={() => remove(m.userId)} style={{ ...smallBtn, background: 'var(--danger)' }}>Снять</button>
         </div>
       ))}
     </div>
@@ -726,23 +726,23 @@ function ModeratorsPanel({ room }: { room: any }) {
 }
 
 const inp = (w: number): CSSProperties => ({
-  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
-  border: '1px solid #2a3042', borderRadius: 8, outline: 'none', width: w,
+  padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none', width: w,
 });
 const cardStyle: CSSProperties = {
-  background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
-  border: '1px solid #1f2544', borderRadius: 18, padding: 18,
+  background: 'linear-gradient(145deg, var(--surface) 0%, var(--bg-deep) 100%)',
+  border: '1px solid var(--border-soft)', borderRadius: 18, padding: 18,
 };
 const theadRow: CSSProperties = { textAlign: 'left', fontSize: 12 };
-const tbodyRow: CSSProperties = { borderTop: '1px solid #1a2040', fontSize: 12 };
+const tbodyRow: CSSProperties = { borderTop: '1px solid var(--surface-2)', fontSize: 12 };
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
 const td: CSSProperties = { padding: '9px 10px' };
 const btn: CSSProperties = {
   padding: '10px 18px', fontSize: 14, fontWeight: 700,
-  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a',
+  background: 'linear-gradient(90deg,var(--accent),var(--violet))', color: 'var(--accent-text)',
   border: 'none', borderRadius: 9, cursor: 'pointer',
 };
 const smallBtn: CSSProperties = {
   padding: '6px 10px', fontSize: 12, fontWeight: 700,
-  background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer',
+  background: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: 6, cursor: 'pointer',
 };

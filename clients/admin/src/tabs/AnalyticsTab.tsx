@@ -12,7 +12,7 @@ export function AnalyticsTab() {
     api('/api/admin/analytics').then(setData).catch((e: any) => setErr(e.message || 'Ошибка загрузки'));
   }, []);
 
-  if (err) return <div style={{ color: '#f87171' }}>Ошибка: {err}</div>;
+  if (err) return <div style={{ color: 'var(--danger)' }}>Ошибка: {err}</div>;
   if (!data) return <div style={{ opacity: 0.6 }}>Загрузка аналитики…</div>;
 
   const totals = data.totals || {};
@@ -36,10 +36,10 @@ export function AnalyticsTab() {
 
       {/* Итоги */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 18 }}>
-        <StatBox label="Матчей за 30 дней" value={totals.matches30d ?? 0} color="#22d3ee" />
-        <StatBox label="Средняя длительность" value={`${totals.avgDurationMin ?? 0} мин`} color="#a78bfa" />
-        <StatBox label="Завершено матчей" value={totals.finished30d ?? 0} color="#4ade80" />
-        <StatBox label="Активных за 7 дней" value={totals.activePlayers7d ?? 0} color="#f59e0b" />
+        <StatBox label="Матчей за 30 дней" value={totals.matches30d ?? 0} color="var(--accent)" />
+        <StatBox label="Средняя длительность" value={`${totals.avgDurationMin ?? 0} мин`} color="var(--violet-light)" />
+        <StatBox label="Завершено матчей" value={totals.finished30d ?? 0} color="var(--ok)" />
+        <StatBox label="Активных за 7 дней" value={totals.activePlayers7d ?? 0} color="var(--orange)" />
       </div>
 
       {/* Тепловая карта + пиковые часы + любимые дни */}
@@ -58,8 +58,8 @@ export function AnalyticsTab() {
           <div style={cardHead}>Пиковые часы</div>
           {peakHours.length === 0 && <div style={emptyStyle}>Нет данных</div>}
           {peakHours.map((p: any, i: number) => (
-            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid #1a2040', fontSize: 14 }}>
-              <span style={{ fontWeight: 700, color: '#22d3ee' }}>{String(p.hour).padStart(2, '0')}:00</span>
+            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid var(--surface-2)', fontSize: 14 }}>
+              <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{String(p.hour).padStart(2, '0')}:00</span>
               <span style={{ opacity: 0.7 }}>{p.count} матчей</span>
             </div>
           ))}
@@ -74,10 +74,10 @@ export function AnalyticsTab() {
                 <span style={{ fontWeight: 600 }}>{w.weekday}</span>
                 <span style={{ opacity: 0.7 }}>{w.count}</span>
               </div>
-              <div style={{ height: 8, background: '#0a0e1f', borderRadius: 4, overflow: 'hidden' }}>
+              <div style={{ height: 8, background: 'var(--bg-deep)', borderRadius: 4, overflow: 'hidden' }}>
                 <div style={{
                   width: `${Math.round((w.count / maxWeekday) * 100)}%`, height: '100%',
-                  background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)',
+                  background: 'linear-gradient(90deg, var(--accent), var(--violet))',
                   boxShadow: '0 0 8px rgba(34,211,238,0.6)',
                 }} />
               </div>
@@ -91,24 +91,24 @@ export function AnalyticsTab() {
         <div style={cardHead}>Популярные игры</div>
         {popularGames.length === 0 && <div style={emptyStyle}>Нет данных за последние 30 дней</div>}
         {popularGames.map((g: any) => (
-          <div key={g.gameModuleId} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '10px 0', borderBottom: '1px solid #1a2040', flexWrap: 'wrap' }}>
+          <div key={g.gameModuleId} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '10px 0', borderBottom: '1px solid var(--surface-2)', flexWrap: 'wrap' }}>
             <div style={{ minWidth: 220, flex: '1 1 220px' }}>
               <div style={{ fontSize: 14, fontWeight: 700 }}>{g.gameName}</div>
               <div style={{ fontSize: 12, opacity: 0.6 }}><code>{g.gameModuleId}</code></div>
             </div>
             <div style={{ flex: '2 1 260px', minWidth: 260 }}>
-              <div style={{ height: 8, background: '#0a0e1f', borderRadius: 4, overflow: 'hidden' }}>
+              <div style={{ height: 8, background: 'var(--bg-deep)', borderRadius: 4, overflow: 'hidden' }}>
                 <div style={{
                   width: `${Math.round((g.matches / maxMatchesPerDay) * 100)}%`, height: '100%',
-                  background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)',
+                  background: 'linear-gradient(90deg, var(--accent), var(--violet))',
                   boxShadow: '0 0 8px rgba(34,211,238,0.6)',
                 }} />
               </div>
             </div>
             <div style={{ display: 'flex', gap: 18, minWidth: 280 }}>
-              <Metric label="матчей" value={g.matches} color="#22d3ee" />
-              <Metric label="средняя длит." value={`${g.avgDurationMin} мин`} color="#a78bfa" />
-              <Metric label="сред. игроков" value={g.avgPlayers} color="#4ade80" />
+              <Metric label="матчей" value={g.matches} color="var(--accent)" />
+              <Metric label="средняя длит." value={`${g.avgDurationMin} мин`} color="var(--violet-light)" />
+              <Metric label="сред. игроков" value={g.avgPlayers} color="var(--ok)" />
             </div>
           </div>
         ))}
@@ -119,9 +119,9 @@ export function AnalyticsTab() {
         <div style={cardStyle}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={cardHeadNoMargin}>Матчи по дням</div>
-            <div style={{ fontSize: 12, color: '#22d3ee' }}>{matchesPerDay.length} дней</div>
+            <div style={{ fontSize: 12, color: 'var(--accent)' }}>{matchesPerDay.length} дней</div>
           </div>
-          <AreaChart data={matchesPerDay.map((d: any) => d.count)} color="#22d3ee" height={170} />
+          <AreaChart data={matchesPerDay.map((d: any) => d.count)} color="var(--accent)" height={170} />
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, opacity: 0.6 }}>
             <span>{matchesPerDay[0]?.day || ''}</span>
             <span>пик: {Math.max(0, ...matchesPerDay.map((d: any) => d.count))}</span>
@@ -132,12 +132,12 @@ export function AnalyticsTab() {
         <div style={cardStyle}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={cardHeadNoMargin}>Новые игроки по неделям</div>
-            <div style={{ fontSize: 12, color: '#a78bfa' }}>{newUsersPerWeek.length} недель</div>
+            <div style={{ fontSize: 12, color: 'var(--violet-light)' }}>{newUsersPerWeek.length} недель</div>
           </div>
           <MiniBarChart
             data={newUsersPerWeek.map((w: any) => w.count)}
             labels={newUsersPerWeek.map((w: any) => formatDateShort(w.week))}
-            color="#a78bfa"
+            color="var(--violet-light)"
             height={150}
           />
         </div>

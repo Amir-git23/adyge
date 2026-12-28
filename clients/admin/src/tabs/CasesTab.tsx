@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { dataColor } from '../components/tint';
 
 // ==================== Вкладка «Кейсы» ====================
 // Просто и удобно: карточка кейса → понятный редактор из шагов,
 // живые проценты у каждого предмета и встроенный симулятор-гистограмма.
 
-const COLOR_PRESETS = ['#22d3ee', '#8b5cf6', '#ec4899', '#f59e0b', '#ef4444', '#4ade80', '#eab308', '#f97316', '#94a3b8', '#facc15'];
+const COLOR_PRESETS = ['var(--accent)', 'var(--violet)', 'var(--pink)', 'var(--orange)', 'var(--danger)', 'var(--ok)', '#eab308', '#f97316', 'var(--text-muted)', 'var(--warn)'];
 
 export function CasesTab() {
   const [cases, setCases] = useState<any[]>([]);
@@ -41,10 +42,10 @@ export function CasesTab() {
         </div>
         <button onClick={() => { setShowNew(!showNew); setOpenId(null); }} style={btn}>{showNew ? 'Свернуть форму' : '+ Создать кейс'}</button>
       </div>
-      {err && <div style={{ padding: 10, background: '#ef444422', border: '1px solid #ef444455', borderRadius: 9, marginBottom: 12, fontSize: 12, color: '#f87171' }}>{err}</div>}
+      {err && <div style={{ padding: 10, background: 'color-mix(in srgb, var(--danger) 13%, transparent)', border: '1px solid color-mix(in srgb, var(--danger) 33%, transparent)', borderRadius: 9, marginBottom: 12, fontSize: 12, color: 'var(--danger)' }}>{err}</div>}
 
       {rarities.length === 0 && (
-        <div style={{ padding: 12, background: 'rgba(250,204,21,0.09)', border: '1px solid rgba(250,204,21,0.45)', borderRadius: 10, marginBottom: 12, fontSize: 14, color: '#facc15' }}>
+        <div style={{ padding: 12, background: 'rgba(250,204,21,0.09)', border: '1px solid rgba(250,204,21,0.45)', borderRadius: 10, marginBottom: 12, fontSize: 14, color: 'var(--warn)' }}>
           Сначала создай редкости во вкладке «Предметы и редкости → Редкости» — они задают шансы кейса.
           Стандартный набор заливается одной кнопкой.
         </div>
@@ -88,6 +89,11 @@ export function CasesTab() {
 
 // ==================== Шансы содержимого (теоретические) ====================
 
+/** Полупрозрачный цвет редкости (приглушённый, если у редкости нет своего цвета) */
+function cm(hex: string | undefined, alpha = 0.27): string {
+  return `color-mix(in srgb, ${hex || 'var(--text-muted)'} ${Math.round(alpha * 100)}%, transparent)`;
+}
+
 function computeChances(tiers: any[], contents: any[]) {
   const tierTotal = tiers.reduce((s, t) => s + (t.weight || 0), 0);
   const tierProb: Record<number, number> = {};
@@ -122,13 +128,13 @@ function SimPanel({ c, rarities, onClose }: any) {
   return (
     <div style={{ marginTop: 12, padding: 14, borderRadius: 14, background: 'rgba(34,211,238,0.05)', border: '1px solid rgba(34,211,238,0.35)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-        <div style={{ fontSize: 14, fontWeight: 800, color: '#22d3ee' }}>
+        <div style={{ fontSize: 14, fontWeight: 800, color: 'var(--accent)' }}>
           🎲 Проверка наудачу — сколько реально выпадает
           <span style={{ fontSize: 12, opacity: 0.6, marginLeft: 8, fontWeight: 500 }}>по активной версии кейса</span>
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
           {[1000, 10000].map(n => (
-            <button key={n} onClick={() => run(n)} disabled={busy} style={{ ...sBtn, background: '#22d3ee' }}>
+            <button key={n} onClick={() => run(n)} disabled={busy} style={{ ...sBtn, background: 'var(--accent)' }}>
               {busy ? '…' : `Открыть ×${n.toLocaleString('ru-RU')}`}
             </button>
           ))}
@@ -147,7 +153,7 @@ function SimPanel({ c, rarities, onClose }: any) {
               const actual = cnt / res.total * 100;
               const th = (c.tiers || []).find((t: any) => rarityById.get(t.rarityId)?.name === name);
               const thPct = th && tierTotal > 0 ? th.weight / tierTotal * 100 : null;
-              const rcolor = rarityById.get(th?.rarityId)?.color || '#94a3b8';
+              const rcolor = rarityById.get(th?.rarityId)?.color || 'var(--text-muted)';
               return (
                 <div key={name} style={{ marginBottom: 7 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, marginBottom: 2 }}>
@@ -188,7 +194,7 @@ function SimPanel({ c, rarities, onClose }: any) {
 
 function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged }: any) {
   const isLottery = (c.kind || 'box') === 'lottery';
-  const color: string = c.color || (isLottery ? '#f59e0b' : '#22d3ee');
+  const color: string = c.color || (isLottery ? 'var(--orange)' : 'var(--accent)');
   const tiers = c.tiers || [];
   const contents = c.items || [];
   const tierTotal = tiers.reduce((s: number, t: any) => s + (t.weight || 0), 0);
@@ -230,8 +236,8 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
             <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 800, background: `${color}2a`, color, borderRadius: 6, letterSpacing: 1 }}>
               {isLottery ? 'ЛОТЕРЕЯ' : 'КЕЙС'}
             </span>
-            {!c.active && <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 800, background: '#ef44442a', color: '#f87171', borderRadius: 6 }}>ВЫКЛ</span>}
-            {c.archivedAt && <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 800, background: '#94a3b82a', color: '#94a3b8', borderRadius: 6 }}>АРХИВ</span>}
+            {!c.active && <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 800, background: 'color-mix(in srgb, var(--danger) 16%, transparent)', color: 'var(--danger)', borderRadius: 6 }}>ВЫКЛ</span>}
+            {c.archivedAt && <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 800, background: 'color-mix(in srgb, var(--text-muted) 16%, transparent)', color: 'var(--text-muted)', borderRadius: 6 }}>АРХИВ</span>}
           </div>
           <div style={{ fontSize: 12, opacity: 0.6, marginTop: 3, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <code style={{ color }}>{c.code}</code>
@@ -243,10 +249,10 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button onClick={onToggleOpen} style={{ ...sBtn, background: open ? '#8b5cf6' : '#22d3ee' }}>{open ? 'Закрыть редактор' : 'Редактор'}</button>
+          <button onClick={onToggleOpen} style={{ ...sBtn, background: open ? 'var(--violet)' : 'var(--accent)' }}>{open ? 'Закрыть редактор' : 'Редактор'}</button>
           <button onClick={() => setSimOpen(!simOpen)} style={{ ...sBtn, background: simOpen ? '#0e7490' : '#0e7490' }}>🎲 Наудачу</button>
           <button onClick={toggleActive} style={ghostBtn}>{c.active ? 'Выключить' : 'Включить'}</button>
-          <button onClick={archive} style={{ ...ghostBtn, color: '#f87171', borderColor: '#ef444455' }}>Архив</button>
+          <button onClick={archive} style={{ ...ghostBtn, color: 'var(--danger)', borderColor: 'color-mix(in srgb, var(--danger) 33%, transparent)' }}>Архив</button>
         </div>
       </div>
 
@@ -258,7 +264,7 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
               {tiers.map((t: any, i: number) => {
                 const r = rarityById.get(t.rarityId);
                 const pct = t.weight / tierTotal * 100;
-                return <div key={i} style={{ width: `${pct}%`, background: r?.color || '#94a3b8' }} title={`${r?.name}: ${pct.toFixed(1)}%`} />;
+                return <div key={i} style={{ width: `${pct}%`, background: r?.color || 'var(--text-muted)' }} title={`${r?.name}: ${pct.toFixed(1)}%`} />;
               })}
             </div>
           )}
@@ -267,9 +273,9 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
               <span key={it.itemId} style={{
                 display: 'inline-flex', alignItems: 'center', gap: 5,
                 fontSize: 12.5, fontWeight: 700, padding: '3px 8px', borderRadius: 7,
-                background: 'rgba(0,0,0,0.3)', border: `1px solid ${(it.rarityColor || '#94a3b8')}44`,
+                background: 'rgba(0,0,0,0.3)', border: `1px solid ${cm(it.rarityColor)}`,
               }}>
-                <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || 'var(--text-muted)' }} />
                 {(itemsById.get(it.itemId)?.name) || `#${it.itemId}`}
                 <span style={{ opacity: 0.6 }}>{(it.chance * 100).toFixed(1)}%</span>
               </span>
@@ -303,7 +309,7 @@ function SectionTitle({ n, title, hint }: { n: number; title: string; hint?: str
       <span style={{
         width: 26, height: 26, borderRadius: '50%', flexShrink: 0,
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        fontSize: 14, fontWeight: 900, color: '#070912', background: 'linear-gradient(135deg,#22d3ee,#8b5cf6)',
+        fontSize: 14, fontWeight: 900, color: 'var(--on-accent)', background: 'linear-gradient(135deg,var(--accent),var(--violet))',
       }}>{n}</span>
       <span style={{ fontSize: 15, fontWeight: 800 }}>{title}</span>
       {hint && <span style={{ fontSize: 12, opacity: 0.55 }}>{hint}</span>}
@@ -459,9 +465,9 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
           {(['box', 'lottery'] as const).map(k => (
             <button key={k} onClick={() => setKind(k)} style={{
               flex: 1, padding: 12, fontSize: 14, fontWeight: 700, cursor: 'pointer',
-              background: kind === k ? `${color}22` : '#0a0e1f',
-              color: kind === k ? color : '#a9b2cc',
-              border: kind === k ? `1px solid ${color}` : '1px solid #242b52',
+              background: kind === k ? `${color}22` : 'var(--bg-deep)',
+              color: kind === k ? color : 'var(--text-muted)',
+              border: kind === k ? `1px solid ${color}` : '1px solid var(--border)',
               borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
             }}>
               <span style={{ fontSize: 22 }}>{k === 'box' ? '🎁' : '🎟'}</span>
@@ -514,14 +520,14 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
           return (
             <div key={i} style={{
               display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px',
-              borderRadius: 10, background: 'rgba(0,0,0,0.3)', border: `1px solid ${(r?.color || '#94a3b8')}55`,
+              borderRadius: 10, background: 'rgba(0,0,0,0.3)', border: `1px solid ${cm(r?.color)}`,
             }}>
-              <span style={{ width: 12, height: 12, borderRadius: '50%', background: r?.color || '#94a3b8', boxShadow: `0 0 8px ${(r?.color || '#94a3b8')}88` }} />
+              <span style={{ width: 12, height: 12, borderRadius: '50%', background: r?.color || 'var(--text-muted)', boxShadow: `0 0 8px ${cm(r?.color, 0.53)}` }} />
               <select value={t.rarityId} onChange={e => { const n = [...tiers]; n[i].rarityId = parseInt(e.target.value, 10); setTiers(n); }} style={{ ...inp(120), padding: 6 }}>
                 {rarities.map((r2: any) => <option key={r2.id} value={r2.id}>{r2.name}</option>)}
               </select>
               <WeightStepper value={t.weight} onChange={(v: number) => { const n = [...tiers]; n[i].weight = v; setTiers(n); }} color={r?.color} />
-              <span style={{ fontSize: 15, fontWeight: 900, color: r?.color, width: 58, textAlign: 'right' }}>{pct.toFixed(1)}%</span>
+              <span style={{ fontSize: 15, fontWeight: 900, width: 58, textAlign: 'right', ...dataColor(r?.color) }}>{pct.toFixed(1)}%</span>
               <button onClick={() => setTiers(tiers.filter((_, j) => j !== i))} style={delBtn}>✕</button>
             </div>
           );
@@ -538,7 +544,7 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
           {tiers.map((t, i) => {
             const r = rarityById.get(t.rarityId);
             const pct = tierTotal > 0 ? (t.weight / tierTotal * 100) : 0;
-            return <div key={i} style={{ width: `${pct}%`, background: r?.color || '#94a3b8' }} title={`${r?.name}: ${pct.toFixed(1)}%`} />;
+            return <div key={i} style={{ width: `${pct}%`, background: r?.color || 'var(--text-muted)' }} title={`${r?.name}: ${pct.toFixed(1)}%`} />;
           })}
         </div>
       )}
@@ -550,10 +556,10 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
         const r = rarityById.get(rid);
         const groupPct = tierProb(rid) * 100;
         return (
-          <div key={rid} style={{ marginBottom: 10, borderRadius: 12, border: `1px solid ${(r?.color || '#94a3b8')}44`, overflow: 'hidden' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 12px', background: `${(r?.color || '#94a3b8')}14` }}>
-              <span style={{ fontSize: 14, fontWeight: 800, color: r?.color || '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <span style={{ width: 9, height: 9, borderRadius: '50%', background: r?.color || '#94a3b8' }} />
+          <div key={rid} style={{ marginBottom: 10, borderRadius: 12, border: `1px solid ${cm(r?.color)}`, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 12px', background: `color-mix(in srgb, ${r?.color || 'var(--text-muted)'} 8%, transparent)` }}>
+              <span style={{ fontSize: 14, fontWeight: 800, display: 'inline-flex', alignItems: 'center', ...dataColor(r?.color), gap: 7 }}>
+                <span style={{ width: 9, height: 9, borderRadius: '50%', background: r?.color || 'var(--text-muted)' }} />
                 {r?.name || `редкость ${rid}`} · {list.length} шт
               </span>
               <span style={{ fontSize: 12, fontWeight: 800, opacity: 0.7 }}>вся группа: {groupPct.toFixed(1)}%</span>
@@ -574,7 +580,7 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
                       {items.map((itm: any) => <option key={itm.id} value={itm.id}>{itm.name} (#{itm.id})</option>)}
                     </select>
                     <WeightStepper value={sel.weight} onChange={(v: number) => { const n = [...contents]; n[sel.index] = { ...sel, weight: v }; setContents(n); }} />
-                    <span style={{ fontSize: 14, fontWeight: 900, color: r?.color || '#94a3b8', width: 70, textAlign: 'right' }}>
+                    <span style={{ fontSize: 14, fontWeight: 900, width: 70, textAlign: 'right', ...dataColor(r?.color) }}>
                       {(ch * 100).toFixed(2)}%
                     </span>
                     {info && <span style={{ fontSize: 12, opacity: 0.6 }}>{info.category}</span>}
@@ -605,11 +611,11 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
           }} style={{
             display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700,
             padding: '5px 9px', borderRadius: 8, cursor: 'pointer',
-            background: contents.some(x => x.itemId === it.id) ? `${it.rarityColor || '#94a3b8'}33` : 'rgba(255,255,255,0.05)',
-            border: `1px solid ${(it.rarityColor || '#94a3b8')}55`, color: '#e8ecf5',
+            background: contents.some(x => x.itemId === it.id) ? `${it.rarityColor || 'var(--text-muted)'}33` : 'rgba(255,255,255,0.05)',
+            border: `1px solid color-mix(in srgb, ${it.rarityColor || 'var(--text-muted)'} 33%, transparent)`, color: 'var(--text)',
             opacity: contents.some(x => x.itemId === it.id) ? 0.55 : 1,
           }}>
-            <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || 'var(--text-muted)' }} />
             {it.name}
           </button>
         ))}
@@ -627,15 +633,15 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
         <input placeholder="N" value={pityN} onChange={e => setPityN(e.target.value.replace(/\D/g, ''))} style={inp(70)} />
         <span style={{ fontSize: 14, opacity: 0.85 }}>открытий подряд — следующее открытие гарантированно даст её или выше.</span>
         {pityRarityId && pityN && (
-          <span style={{ fontSize: 12, fontWeight: 800, color: '#facc15' }}>
+          <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--warn)' }}>
             Итого: не повезло {pityN} раз → гарантия {pityRarityName}+
           </span>
         )}
       </div>
 
       {/* Ошибки / успех */}
-      {err && <div style={{ marginTop: 10, padding: 10, background: '#ef444422', border: '1px solid #ef444455', borderRadius: 9, fontSize: 12, color: '#f87171' }}>{err}</div>}
-      {okMsg && <div style={{ marginTop: 10, padding: 10, background: '#4ade8022', border: '1px solid #4ade8055', borderRadius: 9, fontSize: 12, color: '#4ade80' }}>{okMsg}</div>}
+      {err && <div style={{ marginTop: 10, padding: 10, background: 'color-mix(in srgb, var(--danger) 13%, transparent)', border: '1px solid color-mix(in srgb, var(--danger) 33%, transparent)', borderRadius: 9, fontSize: 12, color: 'var(--danger)' }}>{err}</div>}
+      {okMsg && <div style={{ marginTop: 10, padding: 10, background: 'color-mix(in srgb, var(--ok) 13%, transparent)', border: '1px solid color-mix(in srgb, var(--ok) 33%, transparent)', borderRadius: 9, fontSize: 12, color: 'var(--ok)' }}>{okMsg}</div>}
 
       {/* Кнопки сохранения */}
       <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -644,7 +650,7 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
         ) : (
           <>
             <button onClick={saveMain} disabled={busy} style={btn}>Сохранить основное</button>
-            <button onClick={() => saveVersion(true)} disabled={busy} style={{ ...btn, background: 'linear-gradient(90deg,#8b5cf6,#ec4899)' }}>Сохранить предметы как новую версию (активировать)</button>
+            <button onClick={() => saveVersion(true)} disabled={busy} style={{ ...btn, background: 'linear-gradient(90deg,var(--violet),var(--pink))' }}>Сохранить предметы как новую версию (активировать)</button>
             <button onClick={() => saveVersion(false)} disabled={busy} style={ghostBtn}>Черновик версии</button>
           </>
         )}
@@ -662,40 +668,40 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
 // ==================== Стили ====================
 
 const cardStyle: CSSProperties = {
-  background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
-  border: '1px solid #1f2544', borderRadius: 18, padding: 18,
+  background: 'linear-gradient(145deg, var(--surface) 0%, var(--bg-deep) 100%)',
+  border: '1px solid var(--border-soft)', borderRadius: 18, padding: 18,
 };
 const inp = (w?: number): CSSProperties => ({
-  padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5',
-  border: '1px solid #242b52', borderRadius: 9, outline: 'none', width: w ?? '100%',
+  padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 9, outline: 'none', width: w ?? '100%',
 });
 const btn: CSSProperties = {
   padding: '10px 18px', fontSize: 14, fontWeight: 700,
-  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a',
+  background: 'linear-gradient(90deg,var(--accent),var(--violet))', color: 'var(--accent-text)',
   border: 'none', borderRadius: 9, cursor: 'pointer',
 };
 const sBtn: CSSProperties = {
   padding: '6px 12px', fontSize: 12, fontWeight: 700,
-  background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer',
+  background: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: 6, cursor: 'pointer',
 };
 const ghostBtn: CSSProperties = {
   padding: '6px 12px', fontSize: 12, fontWeight: 700,
-  background: 'transparent', color: '#a9b2cc',
-  border: '1px solid #242b52', borderRadius: 6, cursor: 'pointer',
+  background: 'transparent', color: 'var(--text-muted)',
+  border: '1px solid var(--border)', borderRadius: 6, cursor: 'pointer',
 };
 const delBtn: CSSProperties = {
   padding: '4px 9px', fontSize: 12, fontWeight: 700,
-  background: '#ef444433', color: '#f87171',
-  border: '1px solid #ef444455', borderRadius: 6, cursor: 'pointer', flexShrink: 0,
+  background: 'color-mix(in srgb, var(--danger) 20%, transparent)', color: 'var(--danger)',
+  border: '1px solid color-mix(in srgb, var(--danger) 33%, transparent)', borderRadius: 6, cursor: 'pointer', flexShrink: 0,
 };
 const addBtn: CSSProperties = {
   padding: '6px 12px', fontSize: 12, fontWeight: 700,
-  background: '#4ade8022', color: '#4ade80',
-  border: '1px solid #4ade8055', borderRadius: 6, cursor: 'pointer',
+  background: 'color-mix(in srgb, var(--ok) 13%, transparent)', color: 'var(--ok)',
+  border: '1px solid color-mix(in srgb, var(--ok) 33%, transparent)', borderRadius: 6, cursor: 'pointer',
 };
 const stepBtn: CSSProperties = {
   width: 24, height: 24, fontSize: 14, fontWeight: 900, lineHeight: 1,
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  background: 'rgba(255,255,255,0.07)', color: '#e8ecf5',
+  background: 'rgba(255,255,255,0.07)', color: 'var(--text)',
   border: '1px solid rgba(255,255,255,0.18)', borderRadius: 7, cursor: 'pointer', flexShrink: 0,
 };

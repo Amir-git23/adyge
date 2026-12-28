@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback, useMemo, type CSSProperties }
 import { io, type Socket } from 'socket.io-client';
 import { api, getDeviceId, WS_URL, resolveAssetUrl } from './api';
 import { InventoryScreen } from './screens/InventoryScreen';
+import { BrandMark } from './components/Brand';
 import { ShopScreen } from './screens/ShopScreen';
 import { TournamentScreen } from './screens/TournamentScreen';
 import { ChronicleScreen } from './screens/ChronicleScreen';
@@ -1287,7 +1288,10 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
 
   return (
     <div style={{ maxWidth: 420, margin: '0 auto', padding: 24, minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      <h1 style={{ fontSize: 36, textAlign: 'center', marginBottom: 8, letterSpacing: 4, fontWeight: 800 }}>АДЫГЭ</h1>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+        <BrandMark size={84} />
+        <h1 style={{ fontSize: 34, textAlign: 'center', margin: 0, letterSpacing: 4, fontWeight: 700 }}>АДЫГЭ</h1>
+      </div>
       <div style={{ display: 'flex', marginBottom: 24, borderRadius: 12, overflow: 'hidden', background: 'var(--card-bg)' }}>
         <button onClick={() => setMode('login')} style={tabStyle(mode === 'login')}>Вход</button>
         <button onClick={() => setMode('register')} style={tabStyle(mode === 'register')}>Регистрация</button>

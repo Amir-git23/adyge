@@ -22,7 +22,20 @@ import {
   IconStore, IconTicket, IconMedal, IconSliders, IconCoins, IconChart, IconClock,
   IconChevronDown, IconLogout, IconUser,
 } from './components/icons';
+import { BrandMark } from './components/Brand';
 import './styles/shell.css';
+import { dataColor } from './components/tint';
+
+// Тема панели: светлая «день» по умолчанию, тёмная «вечер» — по кнопке в верхнем баре
+type Theme = 'light' | 'dark';
+const THEME_KEY = 'adyge_admin_theme';
+function currentTheme(): Theme {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+}
+function applyTheme(t: Theme) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch {}
+}
 
 type Tab = 'overview' | 'analytics' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'achievements' | 'guides' | 'history' | 'settings';
 type GroupId = 'game' | 'people' | 'shop' | 'rare';
@@ -37,7 +50,7 @@ interface NavGroup { id: GroupId; title: string; short: string; color: string; i
  */
 const GROUPS: Record<GroupId, NavGroup> = {
   game: {
-    id: 'game', title: 'Игра', short: 'Игра', color: '#22d3ee',
+    id: 'game', title: 'Игра', short: 'Игра', color: 'var(--accent)',
     items: [
       { id: 'overview', label: 'Главная', icon: IconHome },
       { id: 'rooms', label: 'Комнаты и игры', icon: IconGamepad },
@@ -46,14 +59,14 @@ const GROUPS: Record<GroupId, NavGroup> = {
     ],
   },
   people: {
-    id: 'people', title: 'Люди', short: 'Люди', color: '#4ade80',
+    id: 'people', title: 'Люди', short: 'Люди', color: 'var(--ok)',
     items: [
       { id: 'users', label: 'Пользователи', icon: IconUsers },
       { id: 'nickname-requests', label: 'Заявки на ник', icon: IconPencil },
     ],
   },
   shop: {
-    id: 'shop', title: 'Магазин и предметы', short: 'Магазин', color: '#f59e0b',
+    id: 'shop', title: 'Магазин и предметы', short: 'Магазин', color: 'var(--orange)',
     items: [
       { id: 'items', label: 'Предметы', icon: IconGem },
       { id: 'cases', label: 'Кейсы', icon: IconBox },
@@ -64,7 +77,7 @@ const GROUPS: Record<GroupId, NavGroup> = {
     ],
   },
   rare: {
-    id: 'rare', title: 'Редко используемое', short: 'Прочее', color: '#a78bfa',
+    id: 'rare', title: 'Редко используемое', short: 'Прочее', color: 'var(--violet-light)',
     items: [
       { id: 'settings', label: 'Настройки', icon: IconSliders },
       { id: 'economy', label: 'Экономика', icon: IconCoins },
@@ -100,6 +113,7 @@ export default function App() {
   const [admin, setAdmin] = useState<any>(null);
   const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [openMenu, setOpenMenu] = useState<GroupId | null>(null);
+  const [theme, setTheme] = useState<Theme>(currentTheme);
   const contentRef = useRef<HTMLElement>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
 
@@ -158,7 +172,7 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark" aria-hidden="true">А</div>
+          <span className="brand-mark"><BrandMark size={38} title /></span>
           <div className="brand-text">
             <span className="brand-name">АДЫГЭ</span>
             <span className="brand-sub">Панель ведущего</span>
@@ -179,6 +193,15 @@ export default function App() {
             <IconUser size={18} />
             <span>{admin.nickname}</span>
           </span>
+          <button
+            type="button"
+            className="btn-ghost"
+            title={theme === 'dark' ? 'Включить светлую тему «день»' : 'Включить тёмную тему «вечер»'}
+            aria-label="Переключить тему"
+            onClick={() => { const next = theme === 'dark' ? 'light' : 'dark'; applyTheme(next); setTheme(next); }}
+          >
+            {theme === 'dark' ? '☀ День' : '☾ Вечер'}
+          </button>
           <button type="button" className="btn-logout" onClick={logout}>
             <IconLogout size={18} />Выйти
           </button>
@@ -315,30 +338,27 @@ function LoginScreen({ onLogin }: any) {
 
   return (
     <div style={{
-      minHeight: '100vh', background: 'radial-gradient(circle at 30% 20%, #1b1040 0%, #080b16 60%)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#e8ecf5',
+      minHeight: '100vh', background: 'radial-gradient(circle at 30% 20%, var(--surface-2) 0%, var(--bg-deep) 60%)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)',
     }}>
       <div style={{ ...cardStyle, width: 400, padding: 32 }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{
-            width: 52, height: 52, margin: '0 auto 12px', borderRadius: 16,
-            background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 28, boxShadow: '0 0 24px rgba(236,72,153,0.5)',
-          }}>А</div>
+          <div style={{ width: 64, height: 64, margin: '0 auto 12px', filter: 'drop-shadow(0 6px 14px rgba(11,107,58,0.3))' }}>
+            <BrandMark size={64} />
+          </div>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, letterSpacing: 3 }}>АДЫГЭ</div>
-          <div style={{ fontSize: 12, color: '#9aa3bd', letterSpacing: 2, marginTop: 4 }}>ПАНЕЛЬ ВЕДУЩЕГО</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', letterSpacing: 2, marginTop: 4 }}>ПАНЕЛЬ ВЕДУЩЕГО</div>
         </div>
-        <label style={{ fontSize: 12, color: '#9aa3bd' }}>Ник</label>
+        <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>Ник</label>
         <input value={nickname} onChange={e => setNickname(e.target.value)} style={inputDark} />
-        <label style={{ fontSize: 12, color: '#9aa3bd', marginTop: 14, display: 'block' }}>PIN</label>
+        <label style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 14, display: 'block' }}>PIN</label>
         <input value={pin} onChange={e => setPin(e.target.value)} type="password" style={inputDark} />
-        {err && <div style={{ color: '#f87171', marginTop: 10, fontSize: 14 }}>{err}</div>}
+        {err && <div style={{ color: 'var(--danger)', marginTop: 10, fontSize: 14 }}>{err}</div>}
         <button onClick={submit} style={{
           marginTop: 22, width: '100%', padding: 14, fontSize: 15, fontWeight: 700,
-          background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)', color: '#06121a',
+          background: 'linear-gradient(90deg, var(--accent), var(--violet))', color: 'var(--accent-text)',
           border: 'none', borderRadius: 12, cursor: 'pointer',
-          boxShadow: '0 8px 24px rgba(34,211,238,0.35)',
+          boxShadow: 'var(--glow)',
         }}>Войти</button>
       </div>
     </div>
@@ -378,12 +398,12 @@ function OverviewTab() {
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 700, lineHeight: 1.2, margin: 0 }}>
             Дашборд платформы
           </h1>
-          <div style={{ fontSize: 14, color: '#9aa3bd', marginTop: 4 }}>Сводка активности «Адыгэ» в реальном времени</div>
+          <div style={{ fontSize: 14, color: 'var(--text-muted)', marginTop: 4 }}>Сводка активности «Адыгэ» в реальном времени</div>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <Pill color="#22d3ee">Онлайн: {data.onlineCount}</Pill>
-          <Pill color="#a78bfa">Комнат: {data.roomsActive}</Pill>
-          <Pill color="#ec4899">Жьгъе: {data.currencyInCirculation}</Pill>
+          <Pill color="var(--accent)">Онлайн: {data.onlineCount}</Pill>
+          <Pill color="var(--violet-light)">Комнат: {data.roomsActive}</Pill>
+          <Pill color="var(--pink)">Жьгъе: {data.currencyInCirculation}</Pill>
         </div>
       </div>
 
@@ -391,22 +411,22 @@ function OverviewTab() {
       <div style={rowStyle}>
         <KpiCard
           title="Пользователи" value={data.usersTotal} sub={`Онлайн ${onlinePct}%`}
-          color="#22d3ee" series={txSeries}
+          color="var(--accent)" series={txSeries}
         />
         <KpiCard
           title="Матчи (7 дн.)" value={matchesSeries.reduce((a: number, b: number) => a + b, 0)}
           sub={`Всего комнат: ${data.roomsTotal}`}
-          color="#a78bfa" series={matchesSeries}
+          color="var(--violet-light)" series={matchesSeries}
         />
         <KpiCard
           title="Оборот жьгъе" value={data.currencyInCirculation}
           sub={`Транзакций: ${data.txCount}`}
-          color="#ec4899" series={balanceSeries}
+          color="var(--pink)" series={balanceSeries}
         />
         <KpiCard
           title="Открытия кейсов" value={data.caseOpeningsTotal}
           sub={`За 7 дн.: ${caseSeries.reduce((a: number, b: number) => a + b, 0)}`}
-          color="#f59e0b" series={caseSeries}
+          color="var(--orange)" series={caseSeries}
         />
       </div>
 
@@ -417,14 +437,14 @@ function OverviewTab() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
             <CircularGauge
               value={onlinePct} max={100} size={120}
-              color="#22d3ee" gradientTo="#8b5cf6"
+              color="var(--accent)" gradientTo="var(--violet)"
               label={`${onlinePct}%`} sublabel="онлайн"
             />
             <div style={{ flex: 1 }}>
-              <RowStat label="Активные" value={data.usersTotal} color="#22d3ee" />
-              <RowStat label="Заблокированы" value={data.usersBlocked} color="#f87171" />
-              <RowStat label="Архив" value={data.usersArchived} color="#94a3b8" />
-              <RowStat label="Играют сейчас" value={data.roomsPlaying} color="#4ade80" />
+              <RowStat label="Активные" value={data.usersTotal} color="var(--accent)" />
+              <RowStat label="Заблокированы" value={data.usersBlocked} color="var(--danger)" />
+              <RowStat label="Архив" value={data.usersArchived} color="var(--text-muted)" />
+              <RowStat label="Играют сейчас" value={data.roomsPlaying} color="var(--ok)" />
             </div>
           </div>
         </div>
@@ -436,9 +456,9 @@ function OverviewTab() {
               <MultiRing
                 size={120}
                 rings={[
-                  { value: data.system.activeItems, max: Math.max(10, data.system.activeItems), color: '#22d3ee' },
-                  { value: data.system.activeCases, max: Math.max(5, data.system.activeCases), color: '#ec4899' },
-                  { value: data.system.ruleCount, max: Math.max(5, data.system.ruleCount), color: '#a78bfa' },
+                  { value: data.system.activeItems, max: Math.max(10, data.system.activeItems), color: 'var(--accent)' },
+                  { value: data.system.activeCases, max: Math.max(5, data.system.activeCases), color: 'var(--pink)' },
+                  { value: data.system.ruleCount, max: Math.max(5, data.system.ruleCount), color: 'var(--violet-light)' },
                 ]}
               />
               <div style={{
@@ -449,9 +469,9 @@ function OverviewTab() {
               </div>
             </div>
             <div style={{ flex: 1 }}>
-              <RowStat label="Предметов" value={data.system.activeItems} color="#22d3ee" />
-              <RowStat label="Кейсов" value={data.system.activeCases} color="#ec4899" />
-              <RowStat label="Правил экономики" value={data.system.ruleCount} color="#a78bfa" />
+              <RowStat label="Предметов" value={data.system.activeItems} color="var(--accent)" />
+              <RowStat label="Кейсов" value={data.system.activeCases} color="var(--pink)" />
+              <RowStat label="Правил экономики" value={data.system.ruleCount} color="var(--violet-light)" />
             </div>
           </div>
         </div>
@@ -460,12 +480,12 @@ function OverviewTab() {
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>Состояние сервера</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <CircularGauge
-              value={100 - dbPct} max={100} size={96} color="#22d3ee" gradientTo="#4ade80"
+              value={100 - dbPct} max={100} size={96} color="var(--accent)" gradientTo="var(--ok)"
               label={`${dbPct}MB`} sublabel="БД"
             />
             <div style={{ flex: 1 }}>
-              <DotMeterRow label="Память" percent={memPct} color="#ec4899" />
-              <DotMeterRow label="Бэкапы" percent={Math.min(100, (data.system.backupsCount || 0) * 20)} color="#22d3ee" />
+              <DotMeterRow label="Память" percent={memPct} color="var(--pink)" />
+              <DotMeterRow label="Бэкапы" percent={Math.min(100, (data.system.backupsCount || 0) * 20)} color="var(--accent)" />
               <div style={{ fontSize: 12, opacity: 0.6, marginTop: 6 }}>
                 Uptime: {formatUptime(data.system.uptimeSec)} · Node {data.system.nodeVersion}
               </div>
@@ -479,17 +499,17 @@ function OverviewTab() {
         <div style={flexCard}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={{ fontSize: 14, fontWeight: 700 }}>Недельная активность (матчи)</div>
-            <div style={{ fontSize: 12, color: '#22d3ee' }}>7 дней</div>
+            <div style={{ fontSize: 12, color: 'var(--accent)' }}>7 дней</div>
           </div>
-          <MiniBarChart data={matchesSeries} labels={labels} color="#22d3ee" height={140} />
+          <MiniBarChart data={matchesSeries} labels={labels} color="var(--accent)" height={140} />
         </div>
 
         <div style={flexCard}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={{ fontSize: 14, fontWeight: 700 }}>Оборот жьгъе по дням</div>
-            <div style={{ fontSize: 12, color: '#ec4899' }}>{data.txVolume} всего</div>
+            <div style={{ fontSize: 12, color: 'var(--pink)' }}>{data.txVolume} всего</div>
           </div>
-          <AreaChart data={balanceSeries} color="#ec4899" height={150} />
+          <AreaChart data={balanceSeries} color="var(--pink)" height={150} />
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, opacity: 0.6 }}>
             {labels.map((l: string, i: number) => <span key={i}>{l}</span>)}
           </div>
@@ -506,11 +526,11 @@ function OverviewTab() {
             return (
               <div key={r.id} style={{ marginBottom: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                  <span style={{ color: r.color }}>{r.name}</span>
+                  <span style={dataColor(r.color)}>{r.name}</span>
                   <span style={{ opacity: 0.7 }}>{r.count} ({pct}%)</span>
                 </div>
-                <div style={{ height: 7, background: '#0a0e1f', borderRadius: 4, overflow: 'hidden' }}>
-                  <div style={{ width: `${pct}%`, height: '100%', background: r.color || '#22d3ee', boxShadow: `0 0 8px ${r.color || '#22d3ee'}` }} />
+                <div style={{ height: 7, background: 'var(--bg-deep)', borderRadius: 4, overflow: 'hidden' }}>
+                  <div style={{ width: `${pct}%`, height: '100%', background: r.color || 'var(--accent)', boxShadow: `0 0 8px ${r.color || 'var(--accent)'}` }} />
                 </div>
               </div>
             );
@@ -523,10 +543,10 @@ function OverviewTab() {
           {(data.topUsers || []).map((u: any, idx: number) => (
             <div key={u.id} style={{
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              padding: '7px 0', borderBottom: '1px solid #1a2040', fontSize: 14,
+              padding: '7px 0', borderBottom: '1px solid var(--surface-2)', fontSize: 14,
             }}>
               <span><span style={{ opacity: 0.6, marginRight: 6 }}>#{idx + 1}</span>{u.nickname}</span>
-              <span style={{ color: '#22d3ee', fontWeight: 700 }}>{u.balance} жьгъе</span>
+              <span style={{ color: 'var(--accent)', fontWeight: 700 }}>{u.balance} жьгъе</span>
             </div>
           ))}
         </div>
@@ -536,11 +556,11 @@ function OverviewTab() {
           {(data.recentAudit || []).slice(0, 6).map((a: any) => (
             <div key={a.id} style={{
               display: 'flex', gap: 10, padding: '7px 0',
-              borderBottom: '1px solid #1a2040', fontSize: 12, alignItems: 'center',
+              borderBottom: '1px solid var(--surface-2)', fontSize: 12, alignItems: 'center',
             }}>
               <span style={{
                 width: 8, height: 8, borderRadius: '50%',
-                background: a.action.includes('block') ? '#f87171' : a.action.includes('backup') ? '#22d3ee' : '#a78bfa',
+                background: a.action.includes('block') ? 'var(--danger)' : a.action.includes('backup') ? 'var(--accent)' : 'var(--violet-light)',
                 boxShadow: '0 0 8px currentColor',
               }} />
               <div style={{ flex: 1 }}>
@@ -559,9 +579,9 @@ function OverviewTab() {
 function KpiCard({ title, value, sub, color, series }: any) {
   return (
     <div style={kpiCard}>
-      <div style={{ fontSize: 12, color: '#9aa3bd', marginBottom: 6 }}>{title}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>{title}</div>
       <div style={{ fontSize: 28, fontWeight: 800, color, fontFamily: 'var(--font-display)' }}>{value}</div>
-      <div style={{ fontSize: 12, color: '#9aa3bd', marginBottom: 10 }}>{sub}</div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>{sub}</div>
       <Sparkline data={series && series.length ? series : [0, 1, 0, 1]} color={color} height={36} />
     </div>
   );
@@ -683,7 +703,7 @@ function EconomyTab() {
           </thead>
           <tbody>
             {rules.map(r => (
-              <tr key={r.id} style={{ borderTop: '1px solid #1a2040', fontSize: 14 }}>
+              <tr key={r.id} style={{ borderTop: '1px solid var(--surface-2)', fontSize: 14 }}>
                 <td style={td}>{r.id}</td>
                 <td style={td}>{r.scope}</td>
                 <td style={td}>
@@ -692,13 +712,13 @@ function EconomyTab() {
                   {r.scope === 'global' && <span style={{ opacity: 0.6 }}>все</span>}
                 </td>
                 <td style={td}>{r.event}</td>
-                <td style={{ ...td, color: '#22d3ee', fontWeight: 700 }}>{r.amount}</td>
+                <td style={{ ...td, color: 'var(--accent)', fontWeight: 700 }}>{r.amount}</td>
                 <td style={td}>{r.active ? '✅' : '❌'}</td>
                 <td style={td}>
                   <button onClick={() => toggle(r.id, !r.active)} style={smallBtn}>
                     {r.active ? 'Off' : 'On'}
                   </button>{' '}
-                  <button onClick={() => remove(r.id)} style={{ ...smallBtn, background: '#f87171', color: '#0b0d12' }}>
+                  <button onClick={() => remove(r.id)} style={{ ...smallBtn, background: 'var(--danger)', color: 'var(--on-accent)' }}>
                     Удалить
                   </button>
                 </td>
@@ -714,16 +734,16 @@ function EconomyTab() {
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
 const td: CSSProperties = { padding: '9px 10px' };
 const inputDark: CSSProperties = {
-  padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5',
-  border: '1px solid #242b52', borderRadius: 9, outline: 'none',
+  padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 9, outline: 'none',
 };
 const btnPrimary: CSSProperties = {
   padding: '10px 18px', fontSize: 14, fontWeight: 700,
-  background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)', color: '#06121a',
+  background: 'linear-gradient(90deg, var(--accent), var(--violet))', color: 'var(--accent-text)',
   border: 'none', borderRadius: 9, cursor: 'pointer',
   boxShadow: '0 4px 16px rgba(34,211,238,0.3)',
 };
 const smallBtn: CSSProperties = {
   padding: '6px 10px', fontSize: 12, fontWeight: 600,
-  background: '#22d3ee', color: '#080b16', border: 'none', borderRadius: 6, cursor: 'pointer',
+  background: 'var(--accent)', color: 'var(--on-accent)', border: 'none', borderRadius: 6, cursor: 'pointer',
 };

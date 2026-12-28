@@ -4,18 +4,34 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Адыгэ — Панель ведущего</title>
+    <link rel="icon" type="image/svg+xml" href="/admin/favicon.svg" />
+    <script>
+      // Тема — до первой отрисовки, чтобы не мигало. По умолчанию светлая «день».
+      try {
+        var t = localStorage.getItem('adyge_admin_theme');
+        document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+      } catch (e) { document.documentElement.dataset.theme = 'light'; }
+    </script>
     <style>
       :root {
         /* Бренд и заголовки разделов */
         --font-display: 'Philosopher', 'PT Serif', Georgia, serif;
         /* Весь интерфейс: таблицы, формы, навигация */
         --font-body: 'Golos Text', 'Segoe UI', system-ui, sans-serif;
+        /* Начальная палитра (полная — в styles/shell.css) */
+        --bg: #eef2f8; --bg-deep: #e3e8f1; --surface: #ffffff; --surface-2: #f1f4f9;
+        --border: #d6dce8; --border-soft: #e3e7ef;
+        --text: #17233a; --text-muted: #5b6880;
       }
-      html { color-scheme: dark; }
+      :root[data-theme="dark"] {
+        --bg: #141c30; --bg-deep: #0e1526; --surface: #1b2748; --surface-2: #22305a;
+        --border: #2b3858; --border-soft: #263252;
+        --text: #eef2fa; --text-muted: #a7b3cb;
+      }
       html, body, #root {
         height: 100%; margin: 0;
-        background: #080b16; color: #e8ecf5;
-        font-family: var(--font-body); font-size: 14px; line-height: 1.45;
+        background: var(--bg); color: var(--text);
+        font-family: var(--font-body); font-size: 14px; line-height: 1.5;
         -webkit-font-smoothing: antialiased;
       }
       * { box-sizing: border-box; }
@@ -26,8 +42,8 @@
         font-family: var(--font-display); font-weight: 700; line-height: 1.2; margin-top: 0;
       }
       table { border-collapse: collapse; width: 100%; }
-      th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #2a3042; font-size: 14px; }
-      th { color: #9aa3bd; font-weight: 500; }
+      th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border-soft); font-size: 14px; }
+      th { color: var(--text-muted); font-weight: 500; }
     </style>
   </head>
   <body>

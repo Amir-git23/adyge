@@ -74,11 +74,11 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
     }}>
       <div style={{
-        background: '#0d1124', padding: 24, borderRadius: 18,
+        background: 'var(--bg-deep)', padding: 24, borderRadius: 18,
         border: '1px solid #7f1d1d', maxWidth: 520, width: '100%',
         boxShadow: '0 0 40px rgba(239,68,68,0.25)',
       }}>
-        <div style={{ fontSize: 20, fontWeight: 800, color: '#f87171', marginBottom: 8 }}>
+        <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--danger)', marginBottom: 8 }}>
           ⚠️ Полный сброс данных
         </div>
 
@@ -89,10 +89,10 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
               комнаты, матчи, статистику, транзакции, инвентарь, предметы, редкости, кейсы, достижения,
               промокоды, Бэзэр, турниры, коллективные кейсы, сессии, настройки и аудит.
             </div>
-            <div style={{ fontSize: 14, color: '#f87171', marginBottom: 12 }}>
+            <div style={{ fontSize: 14, color: 'var(--danger)', marginBottom: 12 }}>
               Перед удалением будет автоматически создан бэкап БД в папке <code>backups/</code>.
             </div>
-            <div style={{ fontSize: 14, color: '#f59e0b', marginBottom: 12 }}>
+            <div style={{ fontSize: 14, color: 'var(--orange)', marginBottom: 12 }}>
               Администратор будет пересоздан с PIN из файла <code>.env</code>. После сброса потребуется войти заново.
             </div>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, marginBottom: 16 }}>
@@ -115,7 +115,7 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
             </div>
             <input value={pin} onChange={e => setPin(e.target.value)} type="password" inputMode="numeric"
               placeholder="PIN" style={inputStyle} />
-            {err && <div style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>{err}</div>}
+            {err && <div style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => setStep('warning')} style={btnGhost}>Назад</button>
               <button disabled={!pin.trim()} onClick={() => { setErr(''); setStep('phrase'); }}
@@ -129,14 +129,14 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
         {step === 'phrase' && (
           <>
             <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 12 }}>
-              Введите фразу <b style={{ color: '#f87171' }}>СТЕРЕТЬ ВСЁ</b> (точно, заглавными).
+              Введите фразу <b style={{ color: 'var(--danger)' }}>СТЕРЕТЬ ВСЁ</b> (точно, заглавными).
             </div>
             <input value={phrase} onChange={e => setPhrase(e.target.value)} placeholder="СТЕРЕТЬ ВСЁ" style={inputStyle} />
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, marginTop: 12 }}>
               <input type="checkbox" checked={deleteUploads} onChange={e => setDeleteUploads(e.target.checked)} />
               Также удалить загруженные файлы (uploads)
             </label>
-            {err && <div style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>{err}</div>}
+            {err && <div style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => setStep('pin')} style={btnGhost}>Назад</button>
               <button disabled={busy || phrase.trim().toUpperCase() !== 'СТЕРЕТЬ ВСЁ'} onClick={prepare}
@@ -153,17 +153,17 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
               Одноразовый код подтверждения (действует до {new Date(expiresAt).toLocaleTimeString()}):
             </div>
             <div style={{
-              padding: 16, background: '#070912', borderRadius: 12, textAlign: 'center',
-              marginBottom: 12, border: '1px solid #242b52',
+              padding: 16, background: 'var(--bg-deep)', borderRadius: 12, textAlign: 'center',
+              marginBottom: 12, border: '1px solid var(--border)',
             }}>
-              <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: 8, color: '#facc15' }}>{serverCode}</div>
+              <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: 8, color: 'var(--warn)' }}>{serverCode}</div>
             </div>
             {waitLeft > 0 ? (
-              <div style={{ fontSize: 14, color: '#f59e0b', marginBottom: 12 }}>
+              <div style={{ fontSize: 14, color: 'var(--orange)', marginBottom: 12 }}>
                 Защита от случайного нажатия: подождите {waitLeft} сек…
               </div>
             ) : (
-              <div style={{ fontSize: 14, color: '#4ade80', marginBottom: 12 }}>
+              <div style={{ fontSize: 14, color: 'var(--ok)', marginBottom: 12 }}>
                 Можно вводить код. Осталось {expiresLeft} сек.
               </div>
             )}
@@ -174,7 +174,7 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
               placeholder="Введите код"
               style={{ ...inputStyle, textAlign: 'center', letterSpacing: 4, fontSize: 18 }}
             />
-            {err && <div style={{ color: '#f87171', fontSize: 12, marginTop: 8 }}>{err}</div>}
+            {err && <div style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>{err}</div>}
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button onClick={() => setStep('phrase')} style={btnGhost}>Назад</button>
               <button disabled={!canSubmitCode || busy} onClick={execute}
@@ -187,7 +187,7 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
 
         {step === 'done' && (
           <>
-            <div style={{ fontSize: 14, color: '#4ade80', marginBottom: 12 }}>
+            <div style={{ fontSize: 14, color: 'var(--ok)', marginBottom: 12 }}>
               ✅ Данные удалены. Бэкап: <code>{result?.backup}</code>
             </div>
             <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 16 }}>
@@ -202,12 +202,12 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
 }
 
 const inputStyle: CSSProperties = {
-  width: '100%', padding: 12, fontSize: 15, background: '#070912', color: '#e8ecf5',
-  border: '1px solid #242b52', borderRadius: 10, outline: 'none', boxSizing: 'border-box',
+  width: '100%', padding: 12, fontSize: 15, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 10, outline: 'none', boxSizing: 'border-box',
 };
 const btnGhost: CSSProperties = {
   padding: '10px 16px', fontSize: 14, fontWeight: 600, background: 'transparent',
-  color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, cursor: 'pointer',
+  color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer',
 };
 const btnDanger: CSSProperties = {
   padding: '10px 16px', fontSize: 14, fontWeight: 700,

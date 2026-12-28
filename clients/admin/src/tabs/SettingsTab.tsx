@@ -39,15 +39,15 @@ export function SettingsTab() {
 
   const inp = (): CSSProperties => ({
     width: '100%', padding: 10, fontSize: 14, marginTop: 4,
-    background: '#0b0d12', color: '#e8e6e1',
-    border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
+    background: 'var(--bg-deep)', color: 'var(--text)',
+    border: '1px solid var(--border)', borderRadius: 8, outline: 'none',
   });
 
   return (
     <div>
       <h1 style={{ fontSize: 28, marginBottom: 16 }}>Настройки аутентификации</h1>
 
-      <div style={{ padding: 16, background: '#1c2030', borderRadius: 12, maxWidth: 640 }}>
+      <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, maxWidth: 640 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <label style={{ fontSize: 14 }}>
             Режим
@@ -80,24 +80,24 @@ export function SettingsTab() {
 
         <button
           onClick={() => setConfirm({ kind: 'save' })}
-          style={{ marginTop: 16, padding: '12px 20px', background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 8, fontWeight: 600 }}
+          style={{ marginTop: 16, padding: '12px 20px', background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 8, fontWeight: 600 }}
         >
           Сохранить (с подтверждением)
         </button>
       </div>
 
       <h2 style={{ fontSize: 20, marginTop: 32, marginBottom: 12 }}>Бэкапы базы</h2>
-      <div style={{ padding: 16, background: '#1c2030', borderRadius: 12, maxWidth: 640 }}>
+      <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, maxWidth: 640 }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-          <button onClick={createBackup} disabled={backupBusy} style={{ padding: '12px 20px', background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 8, fontWeight: 600 }}>
+          <button onClick={createBackup} disabled={backupBusy} style={{ padding: '12px 20px', background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 8, fontWeight: 600 }}>
             {backupBusy ? 'Создаю…' : 'Создать бэкап'}
           </button>
-          <button onClick={loadBackups} style={{ padding: '12px 20px', background: 'transparent', color: '#e8e6e1', border: '1px solid #2a3042', borderRadius: 8 }}>
+          <button onClick={loadBackups} style={{ padding: '12px 20px', background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8 }}>
             Обновить список
           </button>
           <button onClick={() => setShowRestore(true)} style={{
-            padding: '12px 20px', fontWeight: 700, color: '#06121a',
-            background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)',
+            padding: '12px 20px', fontWeight: 700, color: 'var(--accent-text)',
+            background: 'linear-gradient(90deg,var(--accent),var(--violet))',
             border: 'none', borderRadius: 8, cursor: 'pointer',
           }}>
             ♻ Восстановить из файла
@@ -108,7 +108,7 @@ export function SettingsTab() {
         </div>
         {backups.length === 0 && <div style={{ opacity: 0.6, fontSize: 14 }}>Бэкапов пока нет</div>}
         {backups.map(b => (
-          <div key={b.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 14 }}>
+          <div key={b.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
             <span style={{ fontFamily: 'monospace' }}>{b.name}</span>
             <span style={{ opacity: 0.6 }}>{(b.size / 1024).toFixed(1)} KB · {new Date(b.createdAt).toLocaleString()}</span>
           </div>
@@ -116,7 +116,7 @@ export function SettingsTab() {
       </div>
 
       <h2 style={{ fontSize: 20, marginTop: 32, marginBottom: 12 }}>Опасные операции</h2>
-      <div style={{ padding: 16, background: '#1c2030', borderRadius: 12, maxWidth: 640, border: '1px solid #7f1d1d' }}>
+      <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, maxWidth: 640, border: '1px solid #7f1d1d' }}>
         <div style={{ fontSize: 14, marginBottom: 12 }}>Завершить все пользовательские сессии и закрыть активные комнаты.</div>
         <input
           value={endReason}
@@ -127,14 +127,14 @@ export function SettingsTab() {
         <button
           onClick={() => { if (endReason.trim().length >= 3) setConfirm({ kind: 'end-all' }); }}
           disabled={endReason.trim().length < 3}
-          style={{ padding: '12px 20px', background: '#f87171', color: '#0b0d12', border: 'none', borderRadius: 8, fontWeight: 600, opacity: endReason.trim().length < 3 ? 0.5 : 1 }}
+          style={{ padding: '12px 20px', background: 'var(--danger)', color: 'var(--on-accent)', border: 'none', borderRadius: 8, fontWeight: 600, opacity: endReason.trim().length < 3 ? 0.5 : 1 }}
         >
           Завершить все сессии
         </button>
       </div>
 
-      <h2 style={{ fontSize: 20, marginTop: 32, marginBottom: 12, color: '#f87171' }}>Полный сброс данных</h2>
-      <div style={{ padding: 16, background: '#1c2030', borderRadius: 12, maxWidth: 640, border: '1px solid #7f1d1d' }}>
+      <h2 style={{ fontSize: 20, marginTop: 32, marginBottom: 12, color: 'var(--danger)' }}>Полный сброс данных</h2>
+      <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, maxWidth: 640, border: '1px solid #7f1d1d' }}>
         <div style={{ fontSize: 14, marginBottom: 12 }}>
           Удалить все данные платформы и вернуть заводское состояние. Требует PIN, фразу, одноразовый код и 5 секунд ожидания.
         </div>

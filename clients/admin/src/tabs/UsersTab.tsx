@@ -38,7 +38,7 @@ export function UsersTab() {
               <td>{u.id}</td>
               <td>{u.nickname}</td>
               <td>{u.status}</td>
-              <td style={{ color: '#facc15', fontWeight: 600 }}>{u.balance ?? 0}</td>
+              <td style={{ color: 'var(--warn)', fontWeight: 600 }}>{u.balance ?? 0}</td>
               <td><button onClick={() => setSelectedId(u.id)} style={smallBtn}>Открыть</button></td>
             </tr>
           ))}
@@ -95,7 +95,7 @@ function BulkPanel({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div style={{ padding: 16, background: '#1c2030', borderRadius: 12, marginBottom: 20 }}>
+    <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, marginBottom: 20 }}>
       <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Массовая операция</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
         <select value={filterMode} onChange={e => setFilterMode(e.target.value as any)} style={inp(160)}>
@@ -144,20 +144,20 @@ function BulkPanel({ onDone }: { onDone: () => void }) {
         <button
           onClick={() => setConfirm(true)}
           disabled={!preview || !reason.trim()}
-          style={{ ...smallBtn, background: '#f87171', opacity: (!preview || !reason.trim()) ? 0.5 : 1 }}
+          style={{ ...smallBtn, background: 'var(--danger)', opacity: (!preview || !reason.trim()) ? 0.5 : 1 }}
         >
           Выполнить
         </button>
         {preview && (
           <span style={{ fontSize: 14, opacity: 0.7 }}>
             Под фильтр: <b>{preview.count}</b> польз.
-            {preview.total > 0 && <> · Итого: <b style={{ color: '#facc15' }}>{preview.total}</b> жьгъе</>}
+            {preview.total > 0 && <> · Итого: <b style={{ color: 'var(--warn)' }}>{preview.total}</b> жьгъе</>}
           </span>
         )}
       </div>
 
       {preview && preview.users.length > 0 && (
-        <div style={{ marginTop: 12, maxHeight: 180, overflow: 'auto', border: '1px solid #2a3042', borderRadius: 8, padding: 8 }}>
+        <div style={{ marginTop: 12, maxHeight: 180, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 8, padding: 8 }}>
           {preview.users.map((u: any) => (
             <div key={u.id} style={{ fontSize: 12, display: 'flex', justifyContent: 'space-between', padding: '4px 0' }}>
               <span>#{u.id} {u.nickname}</span>
@@ -287,11 +287,11 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
       <Section title="Статистика">
         {data.stats.length === 0 && <div style={{ opacity: 0.6 }}>Нет матчей</div>}
         {data.stats.map((s: any) => (
-          <div key={s.gameModuleId} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #2a3042' }}>
+          <div key={s.gameModuleId} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border)' }}>
             <span>{s.gameModuleId}</span>
             <span style={{ opacity: 0.7 }}>
               {s.matchesPlayed} матчей · {s.wins} побед · winrate {Math.round(s.winrate * 100)}% ·{' '}
-              <b style={{ color: '#facc15' }}>{s.rating}</b>
+              <b style={{ color: 'var(--warn)' }}>{s.rating}</b>
             </span>
           </div>
         ))}
@@ -310,7 +310,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
                   await load();
                 } catch (e: any) { alert(e.message); }
               }}
-              style={{ ...smallBtn, background: '#4ade80' }}
+              style={{ ...smallBtn, background: 'var(--ok)' }}
             >
               Разблокировать
             </button>
@@ -342,7 +342,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
                 } catch (e: any) { alert(e.message); }
               }}
               disabled={!blockReason.trim()}
-              style={{ ...smallBtn, background: '#f87171', opacity: blockReason.trim() ? 1 : 0.5 }}
+              style={{ ...smallBtn, background: 'var(--danger)', opacity: blockReason.trim() ? 1 : 0.5 }}
             >
               Заблокировать
             </button>
@@ -353,10 +353,10 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
       <Section title="История блокировок">
         {blocks.length === 0 && <div style={{ opacity: 0.6 }}>Не блокировался</div>}
         {blocks.map(b => (
-          <div key={b.id} style={{ padding: '8px 0', borderBottom: '1px solid #2a3042', fontSize: 14 }}>
+          <div key={b.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>{new Date(b.createdAt).toLocaleString()} · {b.createdByNick}</span>
-              <span style={{ color: b.isActive ? '#f87171' : '#4ade80' }}>
+              <span style={{ color: b.isActive ? 'var(--danger)' : 'var(--ok)' }}>
                 {b.isActive ? 'активна' : 'снята'}
               </span>
             </div>
@@ -374,7 +374,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
           <button
             onClick={() => setConfirmReset(true)}
             disabled={!resetReason.trim()}
-            style={{ ...smallBtn, background: '#f87171', opacity: resetReason.trim() ? 1 : 0.5 }}
+            style={{ ...smallBtn, background: 'var(--danger)', opacity: resetReason.trim() ? 1 : 0.5 }}
           >
             Сбросить ПИН
           </button>
@@ -392,7 +392,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
                   await load();
                 } catch (e: any) { alert(e.message); }
               }}
-              style={{ ...smallBtn, background: '#facc15' }}
+              style={{ ...smallBtn, background: 'var(--warn)' }}
             >
               Архивировать
             </button>
@@ -404,7 +404,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
                   await api(`/api/admin/accounts/users/${id}/unarchive`, { method: 'POST' });
                   await load();
                 }}
-                style={{ ...smallBtn, background: '#4ade80' }}
+                style={{ ...smallBtn, background: 'var(--ok)' }}
               >
                 Разархивировать
               </button>
@@ -422,7 +422,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
         </div>
 
         {deleteState?.step === 'input' && (
-          <div style={{ marginTop: 12, padding: 12, background: '#0b0d12', borderRadius: 8 }}>
+          <div style={{ marginTop: 12, padding: 12, background: 'var(--bg-deep)', borderRadius: 8 }}>
             <div style={{ fontSize: 14, marginBottom: 8 }}>Причина удаления:</div>
             <input
               value={deleteState.reason}
@@ -435,7 +435,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
               <button
                 disabled={!deleteState.reason.trim()}
                 onClick={() => setDeleteState({ step: 'confirm', reason: deleteState.reason.trim() })}
-                style={{ ...smallBtn, background: '#f87171', opacity: deleteState.reason.trim() ? 1 : 0.5 }}
+                style={{ ...smallBtn, background: 'var(--danger)', opacity: deleteState.reason.trim() ? 1 : 0.5 }}
               >
                 Далее → код
               </button>
@@ -456,12 +456,12 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
       <Section title="Транзакции (последние 30)">
         {txs.length === 0 && <div style={{ opacity: 0.6 }}>Нет транзакций</div>}
         {txs.map(t => (
-          <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 14 }}>
+          <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
             <div>
               <div>{t.reason}{t.note ? ` · ${t.note}` : ''}</div>
               <div style={{ fontSize: 12, opacity: 0.6 }}>{new Date(t.createdAt).toLocaleString()}</div>
             </div>
-            <div style={{ fontWeight: 600, color: t.amount > 0 ? '#4ade80' : '#f87171' }}>
+            <div style={{ fontWeight: 600, color: t.amount > 0 ? 'var(--ok)' : 'var(--danger)' }}>
               {t.amount > 0 ? '+' : ''}{t.amount}
             </div>
           </div>
@@ -514,33 +514,33 @@ function Section({ title, children }: any) {
   return (
     <div style={{ marginBottom: 24 }}>
       <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 12 }}>{title}</div>
-      <div style={{ padding: 16, background: '#1c2030', borderRadius: 12 }}>{children}</div>
+      <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12 }}>{children}</div>
     </div>
   );
 }
 function Stat({ label, value }: any) {
   return (
-    <div style={{ padding: 20, background: '#1c2030', borderRadius: 12 }}>
+    <div style={{ padding: 20, background: 'var(--surface-2)', borderRadius: 12 }}>
       <div style={{ fontSize: 12, opacity: 0.6 }}>{label}</div>
-      <div style={{ fontSize: 24, fontWeight: 700, color: '#facc15', marginTop: 6 }}>{value}</div>
+      <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--warn)', marginTop: 6 }}>{value}</div>
     </div>
   );
 }
 
 const inputStyle: CSSProperties = {
   width: '100%', padding: 12, fontSize: 14, marginTop: 6,
-  background: '#0b0d12', color: '#e8e6e1',
-  border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
+  background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none',
 };
 const inp = (w: number): CSSProperties => ({
-  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
-  border: '1px solid #2a3042', borderRadius: 8, outline: 'none', width: w,
+  padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none', width: w,
 });
 const btn: CSSProperties = {
   padding: '12px 20px', fontSize: 14, fontWeight: 600,
-  background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 8,
+  background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 8,
 };
 const smallBtn: CSSProperties = {
   padding: '8px 12px', fontSize: 12, fontWeight: 600,
-  background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 6,
+  background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 6,
 };
