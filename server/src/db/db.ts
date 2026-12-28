@@ -15,6 +15,29 @@ db.pragma('foreign_keys = ON');
 // Миграция идемпотентна: все CREATE IF NOT EXISTS
 db.exec(SCHEMA_SQL);
 ensureAlterMigrations(db);
+seedDefaultRarities();
+
+/**
+ * Стандартный набор редкостей — заливается ОДИН раз, только если таблица пуста.
+ * Нужно, чтобы админке было «четко и понятно»: сразу есть готовые редкости с цветами,
+ * их можно править/отключать в панели «Предметы и редкости → Редкости».
+ */
+function seedDefaultRarities(): void {
+  const count = (db.prepare('SELECT COUNT(*) as c FROM rarities').get() as any).c;
+  if (count > 0) return;
+  const defaults = [
+    { code: 'common',    name: 'Обычная',      color: '#94a3b8', sortOrder: 10 },
+    { code: 'rare',      name: 'Редкая',       color: '#3b82f6', sortOrder: 20 },
+    { code: 'epic',      name: 'Эпическая',    color: '#a855f7', sortOrder: 30 },
+    { code: 'legendary', name: 'Легендарная',  color: '#f59e0b', sortOrder: 40 },
+    { code: 'mythic',    name: 'Мифическая',   color: '#ef4444', sortOrder: 50 },
+  ];
+  const insert = db.prepare('INSERT INTO rarities (code, name, color, sort_order, active) VALUES (?, ?, ?, ?, 1)');
+  db.transaction(() => {
+    for (const r of defaults) insert.run(r.code, r.name, r.color, r.sortOrder);
+  })();
+  console.log('[rarities] Залит стандартный набор редкостей: Обычная → Мифическая (можно править в админке)');
+}
 
 // ==================== HELPERS ====================
 

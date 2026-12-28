@@ -43,6 +43,19 @@ export function CasesTab() {
       </div>
       {err && <div style={{ padding: 10, background: '#ef444422', border: '1px solid #ef444455', borderRadius: 9, marginBottom: 12, fontSize: 12, color: '#f87171' }}>{err}</div>}
 
+      {rarities.length === 0 && (
+        <div style={{ padding: 12, background: 'rgba(250,204,21,0.09)', border: '1px solid rgba(250,204,21,0.45)', borderRadius: 10, marginBottom: 12, fontSize: 13, color: '#facc15' }}>
+          Сначала создай редкости во вкладке «Предметы и редкости → Редкости» — они задают шансы кейса.
+          Стандартный набор заливается одной кнопкой.
+        </div>
+      )}
+      {items.filter((i: any) => i.category === 'key').length === 0 && (
+        <div style={{ padding: 12, background: 'rgba(34,211,238,0.08)', border: '1px solid rgba(34,211,238,0.4)', borderRadius: 10, marginBottom: 12, fontSize: 13 }}>
+          Ключей пока нет. Ключ — это предмет с категорией «🔑 Ключ» во вкладке «Предметы и редкости».
+          Создай его там (категория «Ключ», отметь Soulbound), затем выбери здесь.
+        </div>
+      )}
+
       {showNew && (
         <CaseEditor
           mode="new"

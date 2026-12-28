@@ -10,3 +10,9 @@ backups/
 .DS_Store
 .idea/
 .test-tmp/
+
+# QA-артефакты
+ data/shots/
+data/shots/
+server/adyge.db
+data/*.backup-*.db

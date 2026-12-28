@@ -60,7 +60,7 @@ export function getCaseWithChances(userId: number, caseId: number) {
   const itemsOut = av.items.map(it => {
     const info = db.prepare(`
       SELECT i.id, i.code, i.name, i.category, i.preview_config, i.asset_path,
-             r.name as rn, r.color as rc
+             r.name as rn, r.color as rc, r.sort_order as ro
       FROM items i LEFT JOIN rarities r ON r.id = i.rarity_id WHERE i.id = ?
     `).get(it.itemId) as any;
     if (!info) return null;
@@ -69,7 +69,7 @@ export function getCaseWithChances(userId: number, caseId: number) {
     return {
       itemId: it.itemId, code: info.code, name: info.name, category: info.category,
       previewConfig, assetPath: info.asset_path,
-      rarityId: it.rarityId, rarityName: info.rn, rarityColor: info.rc,
+      rarityId: it.rarityId, rarityName: info.rn, rarityColor: info.rc, rarityOrder: info.ro ?? 0,
       probability: itemProb[it.itemId] || 0,
     };
   }).filter(Boolean);
@@ -160,7 +160,7 @@ export function openCase(userId: number, caseId: number) {
   }
 
   const ts = now();
-  const rarity = db.prepare('SELECT name, color FROM rarities WHERE id = ?').get(picked!.rarityId) as any;
+  const rarity = db.prepare('SELECT name, color, sort_order FROM rarities WHERE id = ?').get(picked!.rarityId) as any;
   const item = db.prepare('SELECT name, category, preview_config, asset_path FROM items WHERE id = ?').get(picked!.itemId) as any;
   let previewConfig: any = null;
   try { previewConfig = item.preview_config ? JSON.parse(item.preview_config) : null; } catch {}
@@ -205,6 +205,7 @@ export function openCase(userId: number, caseId: number) {
     openingId, itemId: picked!.itemId, itemName: item.name,
     itemCategory: item.category, previewConfig, assetPath: item.asset_path,
     rarityId: picked!.rarityId, rarityName: rarity.name, rarityColor: rarity.color,
+    rarityOrder: rarity.sort_order ?? 0,
     rollTier, rollItem, pityTriggered, versionId: av.id,
     keyConsumed: kind !== 'lottery',
     ticketPaid: kind === 'lottery' ? c.ticket_price : 0,
@@ -289,13 +290,13 @@ export function rollCasePrize(caseId: number): {
   let accI = 0; let picked = inR[0];
   for (const it of inR) { accI += it.weight; if (rollItem < accI) { picked = it; break; } }
 
-  const rarity = db.prepare('SELECT name, color FROM rarities WHERE id = ?').get(picked.rarityId) as any;
+  const rarity = db.prepare('SELECT name, color, sort_order FROM rarities WHERE id = ?').get(picked.rarityId) as any;
   const item = db.prepare('SELECT name, category, preview_config, asset_path FROM items WHERE id = ?').get(picked.itemId) as any;
   let pc: any = null; try { pc = item.preview_config ? JSON.parse(item.preview_config) : null; } catch {}
 
   return {
     itemId: picked.itemId, rarityId: picked.rarityId,
-    rarityName: rarity.name, rarityColor: rarity.color,
+    rarityName: rarity.name, rarityColor: rarity.color, rarityOrder: rarity.sort_order ?? 0,
     itemName: item.name, itemCategory: item.category,
     previewConfig: pc, assetPath: item.asset_path,
     rollTier, rollItem, versionId: av.id,

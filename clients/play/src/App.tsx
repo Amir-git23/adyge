@@ -7,6 +7,7 @@ import { TournamentScreen } from './screens/TournamentScreen';
 import { ChronicleScreen } from './screens/ChronicleScreen';
 import { PlayerProfileScreen } from './screens/PlayerProfileScreen';
 import { CollectiveCaseBar } from './components/CollectiveCaseBar';
+import { CollectiveCeremonyModal } from './components/CollectiveCeremonyModal';
 import { AreaChart, MiniBarChart, Sparkline } from './components/charts';
 import { MountainAulPhone } from './MountainAul';
 import { GuidesScreen } from './screens/GuidesScreen';
@@ -81,6 +82,8 @@ export default function App() {
   const [mvpResult, setMvpResult] = useState<any>(null);
   // Разбивка заработка за матч: «за что именно выданы жьгъэ»
   const [rewardsBreakdown, setRewardsBreakdown] = useState<any[]>([]);
+  // Торжественное открытие коллективного кейса
+  const [collectiveCeremony, setCollectiveCeremony] = useState<any>(null);
   const prevScreenRef = useRef<Screen>('main');
   const socketRef = useRef<Socket | null>(null);
 
@@ -216,6 +219,30 @@ export default function App() {
     s.on('match:rewards', (d: any) => {
       setRewardsBreakdown(d.breakdown || []);
     });
+
+    // ==================== Коллективный кейс: торжественное открытие ====================
+    s.on('collective-case:opened', (cc: any) => {
+      if (cc?.result?.prize) setCollectiveCeremony(cc);
+    });
+
+    // Дев-проверка церемонии: откройте телефон с #cc-test
+    if (window.location.hash === '#cc-test') {
+      setTimeout(() => {
+        setCollectiveCeremony({
+          caseName: 'Аульская лотерея (демо)',
+          result: {
+            prize: {
+              itemName: 'Золотой конь', rarityName: 'Легендарная', rarityColor: '#f59e0b',
+              rarityOrder: 40, itemCategory: 'avatar', previewConfig: { emoji: '🐴' },
+            },
+            winners: [
+              { nickname: 'Амир', item: true, currency: 0 },
+              { nickname: 'Тхамада', item: false, currency: 60 },
+            ],
+          },
+        });
+      }, 1200);
+    }
   }
 
   async function refreshMe() {
@@ -429,6 +456,9 @@ export default function App() {
       {AwardsLayer}
       {achUnlock && (
         <AchievementUnlockOverlay a={achUnlock} onClose={() => setAchUnlock(null)} />
+      )}
+      {collectiveCeremony && (
+        <CollectiveCeremonyModal data={collectiveCeremony} onClose={() => setCollectiveCeremony(null)} />
       )}
       <div style={{ minHeight: '100vh', paddingBottom: 84 }}>
         {tab === 'home' && (

@@ -6,6 +6,11 @@
 export interface ThemeFx {
   /** силуэт гор на заднем плане (статичный) */
   mountains: boolean;
+  /** фоновые частицы: neon — светящиеся точки, snow — снег, embers — искры костра,
+   *  fireflies — светлячки, stars — звёзды, petals — лепестки; false — выключены */
+  particles?: 'neon' | 'snow' | 'embers' | 'fireflies' | 'stars' | 'petals' | false;
+  /** мягкая пульсация виньетки по краям экрана */
+  vignettePulse?: boolean;
 }
 
 export interface TvTheme {

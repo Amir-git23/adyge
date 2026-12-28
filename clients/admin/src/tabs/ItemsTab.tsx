@@ -15,36 +15,121 @@ export function ItemsTab() {
   );
 }
 
+// Быстрый код из русского названия: «Эпическая» → «epicheskaya»
+export function slugifyRu(s: string): string {
+  const map: Record<string, string> = {
+    а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
+    й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
+    у: 'u', ф: 'f', х: 'h', ц: 'c', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '',
+    э: 'e', ю: 'yu', я: 'ya',
+  };
+  return s.toLowerCase().split('').map(ch => map[ch] ?? ch)
+    .filter(ch => /[a-z0-9_]/.test(ch))
+    .join('').replace(/_{2,}/g, '_').slice(0, 40) || 'rarity';
+}
+
+const RARITY_PRESETS = [
+  { code: 'common', name: 'Обычная', color: '#94a3b8' },
+  { code: 'rare', name: 'Редкая', color: '#3b82f6' },
+  { code: 'epic', name: 'Эпическая', color: '#a855f7' },
+  { code: 'legendary', name: 'Легендарная', color: '#f59e0b' },
+  { code: 'mythic', name: 'Мифическая', color: '#ef4444' },
+];
+const RARITY_COLORS = [
+  '#94a3b8', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#4ade80',
+  '#ec4899', '#22d3ee', '#facc15', '#f97316', '#8b5cf6', '#64748b',
+];
+
 function RaritiesView() {
   const [list, setList] = useState<any[]>([]);
-  const [form, setForm] = useState({ code: '', name: '', color: '#888888', sortOrder: 0 });
+  const [form, setForm] = useState({ name: '', color: '#94a3b8' });
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editForm, setEditForm] = useState<{ name: string; color: string; sortOrder: number | string }>({ name: '', color: '', sortOrder: 0 });
+  const [busy, setBusy] = useState(false);
+
   async function load() { setList((await api('/api/admin/items/rarities')).rarities); }
   useEffect(() => { load(); }, []);
 
-  async function create() {
+  const nextOrder = () => list.reduce((m, r) => Math.max(m, r.sortOrder || 0), 0) + 10;
+
+  async function create(preset?: { code: string; name: string; color: string }) {
+    setBusy(true);
     try {
-      await api('/api/admin/items/rarities', { method: 'POST', body: JSON.stringify(form) });
-      setForm({ code: '', name: '', color: '#888888', sortOrder: 0 });
+      const body = preset
+        ? { code: preset.code, name: preset.name, color: preset.color, sortOrder: nextOrder() }
+        : { code: slugifyRu(form.name), name: form.name.trim(), color: form.color, sortOrder: nextOrder() };
+      await api('/api/admin/items/rarities', { method: 'POST', body: JSON.stringify(body) });
+      if (!preset) setForm({ name: '', color: '#94a3b8' });
       load();
     } catch (e: any) { alert(e.message); }
+    setBusy(false);
   }
+
+  async function seedDefaults() {
+    setBusy(true);
+    for (const p of RARITY_PRESETS) {
+      try { await create(p); } catch {}
+    }
+    setBusy(false);
+    load();
+  }
+
   async function toggle(r: any) {
     await api(`/api/admin/items/rarities/${r.id}`, { method: 'PATCH', body: JSON.stringify({ active: !r.active }) });
     load();
+  }
+  function startEdit(r: any) {
+    setEditingId(r.id);
+    setEditForm({ name: r.name, color: r.color, sortOrder: r.sortOrder });
+  }
+  async function saveEdit(id: number) {
+    try {
+      await api(`/api/admin/items/rarities/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: editForm.name, color: editForm.color, sortOrder: parseInt(String(editForm.sortOrder), 10) || 0 }),
+      });
+      setEditingId(null);
+      load();
+    } catch (e: any) { alert(e.message); }
   }
 
   return (
     <div>
       <div style={cardStyle}>
-        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Новая редкость</div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <input placeholder="code (common)" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} style={inp(140)} />
-          <input placeholder="Название" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} style={inp(180)} />
-          <input type="color" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} style={{ padding: 4, borderRadius: 8, border: '1px solid #242b52', background: '#0a0e1f', height: 38 }} />
-          <input placeholder="Порядок" type="number" value={form.sortOrder} onChange={e => setForm({ ...form, sortOrder: parseInt(e.target.value) || 0 })} style={inp(100)} />
-          <button onClick={create} style={btn}>Создать</button>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>
+          Новая редкость <span style={{ opacity: 0.55, fontWeight: 400, fontSize: 12 }}>— код создастся сам из названия</span>
         </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input placeholder="Название, напр. «Реликвия»" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} style={inp(220)} />
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', maxWidth: 260 }}>
+            {RARITY_COLORS.map(c => (
+              <button key={c} onClick={() => setForm({ ...form, color: c })} title={c} style={{
+                width: 24, height: 24, borderRadius: '50%', cursor: 'pointer', background: c,
+                border: form.color === c ? '2px solid #fff' : '1px solid rgba(255,255,255,0.25)',
+                boxShadow: form.color === c ? `0 0 10px ${c}` : 'none',
+              }} />
+            ))}
+          </div>
+          <input type="color" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} style={{ width: 40, height: 36, padding: 2, borderRadius: 8, border: '1px solid #242b52', background: '#0a0e1f', cursor: 'pointer' }} />
+          <span style={{
+            padding: '6px 14px', borderRadius: 9, fontSize: 13, fontWeight: 800,
+            background: 'rgba(0,0,0,0.35)', border: `1.5px solid ${form.color}`,
+            color: form.color, textShadow: `0 0 8px ${form.color}66`,
+          }}>
+            {form.name.trim() || 'Как будет выглядеть'}
+          </span>
+          <button onClick={() => create()} disabled={!form.name.trim() || busy} style={btn}>Создать</button>
+        </div>
+        {list.length === 0 && (
+          <div style={{ marginTop: 12, padding: 12, background: 'rgba(34, 211, 238, 0.08)', border: '1px solid rgba(34, 211, 238, 0.35)', borderRadius: 10 }}>
+            <div style={{ fontSize: 13, marginBottom: 8, opacity: 0.85 }}>
+              Редкостей пока нет. Создай свои — или залей готовый стандартный набор одной кнопкой:
+            </div>
+            <button onClick={seedDefaults} disabled={busy} style={btn}>★ Стандартный набор (5 редкостей)</button>
+          </div>
+        )}
       </div>
+
       <div style={cardStyle}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Цвет</th><th style={th}>Порядок</th><th style={th}>Активна</th><th style={th}></th></tr></thead>
@@ -53,15 +138,51 @@ function RaritiesView() {
               <tr key={r.id} style={tbodyRow}>
                 <td style={td}>{r.id}</td>
                 <td style={td}><code style={{ color: '#22d3ee' }}>{r.code}</code></td>
-                <td style={td}>{r.name}</td>
-                <td style={td}><span style={{ display: 'inline-block', width: 22, height: 22, background: r.color, borderRadius: 5 }} /></td>
-                <td style={td}>{r.sortOrder}</td>
-                <td style={td}>{r.active ? '✅' : '❌'}</td>
-                <td style={td}><button onClick={() => toggle(r)} style={sBtn}>{r.active ? 'Off' : 'On'}</button></td>
+                <td style={td}>
+                  {editingId === r.id ? (
+                    <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} style={inp(160)} />
+                  ) : (
+                    <span style={{ color: r.color, fontWeight: 700 }}>● {r.name}</span>
+                  )}
+                </td>
+                <td style={td}>
+                  {editingId === r.id ? (
+                    <input type="color" value={editForm.color} onChange={e => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 34, height: 26, padding: 1, border: '1px solid #242b52', borderRadius: 6, background: '#0a0e1f', cursor: 'pointer' }} />
+                  ) : (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ display: 'inline-block', width: 22, height: 22, background: r.color, borderRadius: 5, boxShadow: `0 0 8px ${r.color}88` }} />
+                      <code style={{ fontSize: 10, opacity: 0.6 }}>{r.color}</code>
+                    </span>
+                  )}
+                </td>
+                <td style={td}>
+                  {editingId === r.id ? (
+                    <input type="number" value={editForm.sortOrder} onChange={e => setEditForm({ ...editForm, sortOrder: e.target.value })} style={inp(70)} />
+                  ) : r.sortOrder}
+                </td>
+                <td style={td}>
+                  <button onClick={() => toggle(r)} style={{ ...sBtn, background: r.active ? '#22c55e' : '#64748b', color: '#fff' }}>
+                    {r.active ? 'Вкл' : 'Выкл'}
+                  </button>
+                </td>
+                <td style={td}>
+                  {editingId === r.id ? (
+                    <span style={{ display: 'flex', gap: 4 }}>
+                      <button onClick={() => saveEdit(r.id)} style={{ ...sBtn, background: '#22c55e', color: '#fff' }}>Сохранить</button>
+                      <button onClick={() => setEditingId(null)} style={{ ...sBtn, background: '#475569', color: '#fff' }}>Отмена</button>
+                    </span>
+                  ) : (
+                    <button onClick={() => startEdit(r)} style={sBtn}>✎ Изменить</button>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+        <div style={{ fontSize: 11, opacity: 0.55, marginTop: 10, lineHeight: 1.5 }}>
+          «Порядок» — от обычных к редким (чем больше, тем ценнее). Порядок влияет на шкалу шансов
+          в кейсах и на гарантию Pity: редкости с порядком ≥ заданного считаются «редкими».
+        </div>
       </div>
     </div>
   );
@@ -139,6 +260,7 @@ function ItemsView() {
           initial={editing}
           rarities={rarities}
           modules={modules}
+          onRaritiesChanged={load}
           onCancel={() => { setShowForm(false); setEditing(null); }}
           onSaved={() => { setShowForm(false); setEditing(null); load(); }}
         />
@@ -190,7 +312,7 @@ function ItemsView() {
 
 // ============ ФОРМА ПРЕДМЕТА ============
 
-function ItemForm({ initial, rarities, modules, onCancel, onSaved }: any) {
+function ItemForm({ initial, rarities, modules, onRaritiesChanged, onCancel, onSaved }: any) {
   const [form, setForm] = useState<any>(() => initial ? {
     code: initial.code, name: initial.name, description: initial.description || '',
     category: initial.category, rarityId: initial.rarityId ? String(initial.rarityId) : '',
@@ -249,6 +371,26 @@ function ItemForm({ initial, rarities, modules, onCancel, onSaved }: any) {
 
   const catMeta = CATEGORIES.find(c => c.id === form.category);
   const cfg = form.previewConfig || {};
+  const selRarity = rarities.find((r: any) => String(r.id) === String(form.rarityId));
+
+  // Быстрое создание редкости прямо в форме предмета
+  const [quickRarity, setQuickRarity] = useState(false);
+  const [qrName, setQrName] = useState('');
+  const [qrColor, setQrColor] = useState('#a855f7');
+  async function createQuickRarity() {
+    try {
+      const maxOrder = rarities.reduce((m: number, r: any) => Math.max(m, r.sortOrder || 0), 0) + 10;
+      const res = await api('/api/admin/items/rarities', {
+        method: 'POST',
+        body: JSON.stringify({ code: slugifyRu(qrName), name: qrName.trim(), color: qrColor, sortOrder: maxOrder }),
+      });
+      const created = (res as any)?.rarity;
+      if (created) setForm((f: any) => ({ ...f, rarityId: String(created.id) }));
+      setQrName('');
+      setQuickRarity(false);
+      onRaritiesChanged?.();
+    } catch (e: any) { alert(e.message); }
+  }
 
   return (
     <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid #22d3ee55' }}>
@@ -390,11 +532,40 @@ function ItemForm({ initial, rarities, modules, onCancel, onSaved }: any) {
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
             <div>
-              <label style={lbl}>Редкость</label>
-              <select value={form.rarityId} onChange={e => setForm({ ...form, rarityId: e.target.value })} style={inp()}>
-                <option value="">— редкость —</option>
-                {rarities.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
+              <label style={lbl}>Редкость (цвет и glow — от редкости)</label>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <span style={{
+                  flexShrink: 0, width: 14, height: 14, borderRadius: '50%',
+                  background: selRarity?.color || 'transparent',
+                  border: selRarity ? `1.5px solid ${selRarity.color}` : '1px solid #242b52',
+                  boxShadow: selRarity ? `0 0 8px ${selRarity.color}99` : 'none',
+                }} />
+                <select value={form.rarityId} onChange={e => setForm({ ...form, rarityId: e.target.value })} style={{ ...inp(), flex: 1 }}>
+                  <option value="">— без редкости —</option>
+                  {rarities.map(r => <option key={r.id} value={r.id}>{r.name} (порядок {r.sortOrder})</option>)}
+                </select>
+                <button onClick={() => setQuickRarity(!quickRarity)} style={{ ...sBtn, background: '#8b5cf6', color: '#fff', flexShrink: 0 }}>
+                  + Редкость
+                </button>
+              </div>
+              {quickRarity && (
+                <div style={{ marginTop: 8, padding: 10, background: '#0a0e1f', borderRadius: 10, border: '1px solid #8b5cf655' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#c4b5fd', marginBottom: 6 }}>Новая редкость (код — автоматически)</div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <input placeholder="Название" value={qrName} onChange={e => setQrName(e.target.value)} style={{ ...inp(), flex: 1, minWidth: 120 }} />
+                    <input type="color" value={qrColor} onChange={e => setQrColor(e.target.value)} style={{ width: 38, height: 36, padding: 2, border: '1px solid #242b52', borderRadius: 8, background: '#0a0e1f', cursor: 'pointer' }} />
+                    <button onClick={createQuickRarity} disabled={!qrName.trim()} style={{ ...sBtn, background: '#22c55e', color: '#fff' }}>Создать</button>
+                  </div>
+                  <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                    {['#94a3b8', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#ec4899'].map(c => (
+                      <button key={c} onClick={() => setQrColor(c)} style={{
+                        width: 20, height: 20, borderRadius: '50%', cursor: 'pointer', background: c,
+                        border: qrColor === c ? '2px solid #fff' : '1px solid rgba(255,255,255,0.25)',
+                      }} />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             <div>
               <label style={lbl}>Описание</label>

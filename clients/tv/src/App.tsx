@@ -6,7 +6,7 @@ import { MountainAulGameScreen } from './MountainAul';
 import {
   speak, initSpeech, stopSpeaking, getEffectiveVoiceConfig, saveLocalVoiceConfig,
   resetLocalVoiceConfig, hasLocalOverride, applyRoomVoiceSettings, listVoices,
-  isSpeechSupported, hasRuVoices, type VoiceConfig,
+  isSpeechSupported, hasRuVoices, getActiveVoiceName, type VoiceConfig,
 } from './speech';
 import { pickLobbyPhrase } from './tvPhrases';
 import {
@@ -293,8 +293,6 @@ function App() {
     s.on('room:state', (st: any) => { roomRef.current = st; setRoom(st); if (st?.status === 'lobby') setGamePublic(null); });
     s.on('game:public', (g: any) => {
       setGamePublic(g);
-      // Новая партия — сбрасываем разбивку прошлого матча
-      if (g?.phase === 'reveal') setMatchRewards(null);
     });
     s.on('game:finished', () => {
       pushBanner('Матч завершён!', 'finish', 4000);
@@ -1501,6 +1499,16 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
           </select>
           <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>
             Найдено голосов: {voices.length}, русских: {ruCount}
+          </div>
+          <div style={{
+            marginTop: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700,
+            background: 'rgba(74, 222, 128, 0.12)', border: '1px solid rgba(74, 222, 128, 0.45)',
+            borderRadius: 8, color: '#4ade80',
+          }}>
+            Сейчас говорит: {getActiveVoiceName() || 'голос ещё не закреплён'}
+            <span style={{ opacity: 0.6, fontWeight: 400, marginLeft: 8 }}>
+              (диктор больше не переключает голоса посреди рассказа)
+            </span>
           </div>
         </div>
 
