@@ -605,13 +605,17 @@ await test('50 игроков: создание, ночи, голосовани�
   const mafiaIds50 = rolesOf(state, 'mafia');
   const killTarget = players.find((u) => !mafiaIds50.includes(u))!;
   const healTarget = players.find((u) => !mafiaIds50.includes(u) && u !== killTarget)!;
+  // Заговорщик блокирует мирного: если заблокировать следопыта или лекаря, их
+  // ночные действия не сойдутся в счётчики, и проверка «каждый следопыт сделал
+  // проверку» станет лотереей (так и падало на CI при неудачной раздаче ролей)
+  const civBlockTarget = players.find((u) => state.assignments[u] === 'civilian' && u !== killTarget && u !== healTarget)!;
   runNight(state, (role, actors) => {
     const map: Record<number, number> = {};
     for (const uid of actors) {
       map[uid] = role === 'mafia' ? killTarget
         : role === 'doctor' ? healTarget
         : role === 'commissar' ? mafiaIds50[0]
-        : players.find((x) => x !== uid)!;
+        : civBlockTarget !== uid ? civBlockTarget : players.find((x) => state.assignments[x] === 'civilian' && x !== uid && x !== killTarget && x !== healTarget)!;
     }
     return map;
   });
