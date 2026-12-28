@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 import { ItemEditor } from '../components/ItemEditor';
 import { EMOJI_FONT, ItemPreview } from '../components/ItemPreview';
 import { PLAYER_THEME_DEFAULTS, categoryMeta } from '../components/itemForms';
@@ -65,7 +66,7 @@ function RaritiesView() {
       await api('/api/admin/items/rarities', { method: 'POST', body: JSON.stringify(body) });
       if (!preset) setForm({ name: '', color: 'var(--text-muted)' });
       load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     setBusy(false);
   }
 
@@ -94,7 +95,7 @@ function RaritiesView() {
       });
       setEditingId(null);
       load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (
@@ -137,7 +138,7 @@ function RaritiesView() {
       <div style={cardStyle}>
         <div style={tableScroll}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Цвет</th><th style={th}>Порядок</th><th style={th}>Активна</th><th style={th}></th></tr></thead>
+            <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Цвет</th><th style={th}>Порядок</th><th style={th}>Активна</th><th style={{ ...th, ...stickyLast }}></th></tr></thead>
             <tbody>
               {list.map(r => (
                 <tr key={r.id} style={tbodyRow}>
@@ -202,7 +203,7 @@ function ItemsView() {
   const [modules, setModules] = useState<any[]>([]);
   const [editing, setEditing] = useState<any | null>(null);
   const [showEditor, setShowEditor] = useState(false);
-  const [toast, setToast] = useState('');
+  const [notice, setNotice] = useState('');
   const toastTimer = useRef<number | undefined>(undefined);
 
   async function load() {
@@ -232,9 +233,9 @@ function ItemsView() {
   function onSaved(item: any, created: boolean) {
     closeEditor();
     load();
-    setToast(created ? `Предмет «${item?.name ?? ''}» создан` : `Изменения «${item?.name ?? ''}» сохранены`);
+    setNotice(created ? `Предмет «${item?.name ?? ''}» создан` : `Изменения «${item?.name ?? ''}» сохранены`);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(''), 3500);
+    toastTimer.current = window.setTimeout(() => setNotice(''), 3500);
   }
 
   return (
@@ -244,7 +245,7 @@ function ItemsView() {
         <button onClick={() => openEditor(null)} style={btn}>+ Новый предмет</button>
       </div>
 
-      {toast && <Toast text={toast} />}
+      {notice && <Toast text={notice} />}
 
       {showEditor && (
         <ItemEditor
@@ -261,7 +262,7 @@ function ItemsView() {
       <div style={cardStyle}>
         <div style={tableScroll}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Вид</th><th style={th}>Название</th><th style={th}>Категория</th><th style={th}>Редкость</th><th style={th}>Цена</th><th style={th}>SB</th><th style={th}>Магазин</th><th style={th}>Статус</th><th style={th}></th></tr></thead>
+            <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Вид</th><th style={th}>Название</th><th style={th}>Категория</th><th style={th}>Редкость</th><th style={th}>Цена</th><th style={th}>SB</th><th style={th}>Магазин</th><th style={th}>Статус</th><th style={{ ...th, ...stickyLast }}></th></tr></thead>
             <tbody>
               {items.map(it => {
                 const meta = categoryMeta(it.category);
@@ -285,7 +286,7 @@ function ItemsView() {
                     <td style={{ ...td, whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
                       {it.archivedAt ? '🗄 архив' : it.active ? '' : 'выкл'}
                     </td>
-                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                  <td style={{ ...td, whiteSpace: 'nowrap', ...stickyLast }}>
                     {!it.archivedAt && (
                       <>
                         <button onClick={() => openEditor(it)} style={{ ...sBtn, background: 'var(--violet)', color: 'var(--on-accent)', marginRight: 4 }}>Изменить</button>
@@ -299,7 +300,7 @@ function ItemsView() {
                           try {
                             await api(`/api/admin/items/${it.id}/permanent?force=1`, { method: 'DELETE' });
                             await load();
-                          } catch (e: any) { alert(e.message); }
+                          } catch (e: any) { toast(e.message, 'error'); }
                         }}
                         style={{ ...sBtn, background: 'var(--danger)', color: 'var(--on-accent)' }}
                       >Удалить</button>
@@ -346,6 +347,9 @@ const th: CSSProperties = { padding: '8px 8px', fontWeight: 600 };
 const td: CSSProperties = { padding: '8px 8px' };
 /** Таблица прокручивается внутри карточки, если колонки не помещаются в узкой области содержимого */
 const tableScroll: CSSProperties = { overflowX: 'auto' };
+// Колонка действий прилипает к правому краю: на узком экране кнопки «Изменить»/«Архив»
+// не уезжают за горизонтальную прокрутку
+const stickyLast: CSSProperties = { position: 'sticky', right: 0, background: 'var(--surface)', boxShadow: '-10px 0 14px -10px rgba(15,23,42,0.35)', zIndex: 1 };
 const seg = (active: boolean): CSSProperties => ({
   flex: 1, padding: 10, fontSize: 14, fontWeight: 700, border: 'none', borderRadius: 8, cursor: 'pointer',
   background: active ? 'linear-gradient(90deg,var(--accent),var(--violet))' : 'transparent',

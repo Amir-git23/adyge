@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 
 export function TournamentsTab() {
   const [list, setList] = useState<any[]>([]);
@@ -82,7 +83,7 @@ function NewTournament({ modules, onCreated }: any) {
   useEffect(() => { if (modules[0]) setModuleId(modules[0].id); }, [modules]);
 
   async function create() {
-    if (!name.trim() || !moduleId) return alert('Заполни поля');
+    if (!name.trim() || !moduleId) return toast('Заполни поля', 'error');
     try {
       const r = await api('/api/admin/tournaments', {
         method: 'POST',
@@ -92,9 +93,9 @@ function NewTournament({ modules, onCreated }: any) {
           format,
         }),
       });
-      alert(`Турнир создан (#${r.id})`);
+      toast(`Турнир создан (#${r.id})`);
       onCreated();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (
@@ -125,7 +126,7 @@ function TournamentDetail({ id, onBack }: any) {
         api('/api/admin/users?limit=200'),
       ]);
       setT(d.tournament); setUsers(u.users);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
   useEffect(() => { load(); }, [id]);
 
@@ -134,27 +135,27 @@ function TournamentDetail({ id, onBack }: any) {
     try {
       await api(`/api/admin/tournaments/${id}/participants`, { method: 'POST', body: JSON.stringify({ userId: parseInt(selUser, 10) }) });
       setSelUser(''); await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
   async function removeParticipant(uid: number) {
     try {
       await api(`/api/admin/tournaments/${id}/participants/${uid}`, { method: 'DELETE' });
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
   async function start() {
     if (!confirm('Запустить турнир? Сетка сформируется автоматически.')) return;
     try { await api(`/api/admin/tournaments/${id}/start`, { method: 'POST' }); await load(); }
-    catch (e: any) { alert(e.message); }
+    catch (e: any) { toast(e.message, 'error'); }
   }
   async function advance() {
     try { await api(`/api/admin/tournaments/${id}/advance`, { method: 'POST' }); await load(); }
-    catch (e: any) { alert(e.message); }
+    catch (e: any) { toast(e.message, 'error'); }
   }
   async function cancel() {
     if (!confirm('Отменить турнир? Все активные столы будут закрыты.')) return;
     try { await api(`/api/admin/tournaments/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: 'cancelled' }) }); await load(); }
-    catch (e: any) { alert(e.message); }
+    catch (e: any) { toast(e.message, 'error'); }
   }
 
   if (!t) return <div>Загрузка…</div>;

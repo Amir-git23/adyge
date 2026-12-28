@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { WipeModal } from '../components/WipeModal';
 import { RestoreModal } from '../components/RestoreModal';
@@ -29,9 +30,9 @@ export function SettingsTab() {
     setBackupBusy(true);
     try {
       const r = await api('/api/admin/backups', { method: 'POST', body: JSON.stringify({ tag: 'manual' }) });
-      alert(`Бэкап создан: ${r.backup}`);
+      toast(`Бэкап создан: ${r.backup}`);
       await loadBackups();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setBackupBusy(false); }
   }
 
@@ -110,7 +111,7 @@ export function SettingsTab() {
         {backups.map(b => (
           <div key={b.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
             <span style={{ fontFamily: 'monospace' }}>{b.name}</span>
-            <span style={{ opacity: 0.6 }}>{(b.size / 1024).toFixed(1)} KB · {new Date(b.createdAt).toLocaleString()}</span>
+            <span style={{ opacity: 0.6 }}>{(b.size / 1024).toFixed(1)} KB · {new Date(b.createdAt).toLocaleString('ru-RU')}</span>
           </div>
         ))}
       </div>

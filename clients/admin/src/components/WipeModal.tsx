@@ -150,7 +150,7 @@ export function WipeModal({ onClose, onDone }: { onClose: () => void; onDone: ()
         {step === 'code' && (
           <>
             <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>
-              Одноразовый код подтверждения (действует до {new Date(expiresAt).toLocaleTimeString()}):
+              Одноразовый код подтверждения (действует до {new Date(expiresAt).toLocaleTimeString('ru-RU')}):
             </div>
             <div style={{
               padding: 16, background: 'var(--bg-deep)', borderRadius: 12, textAlign: 'center',

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { io } from 'socket.io-client';
+import { toast, confirmDialog } from '../components/Toast';
 import { api, WS_URL } from '../api';
 import { cardCss, backBtnCss, PlayerLink, fmtDate } from './ui';
 
@@ -71,14 +72,14 @@ export function TournamentScreen({ onBack, onOpenPlayer, myUserId }: {
       await api(`/api/tournaments/${id}/join`, { method: 'POST' });
       await loadDetails(id);
       await loadList();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
   async function leave(id: number) {
     try {
       await api(`/api/tournaments/${id}/leave`, { method: 'POST' });
       await loadDetails(id);
       await loadList();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   if (selected !== null && details) {

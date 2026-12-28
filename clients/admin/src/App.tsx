@@ -22,6 +22,7 @@ import {
   IconStore, IconTicket, IconMedal, IconSliders, IconCoins, IconChart, IconClock,
   IconChevronDown, IconLogout, IconUser,
 } from './components/icons';
+import { ToastHost, toast } from './components/Toast';
 import { BrandMark } from './components/Brand';
 import './styles/shell.css';
 import { dataColor } from './components/tint';
@@ -208,6 +209,8 @@ export default function App() {
         </div>
       </header>
 
+      <ToastHost />
+
       <div className="shell-body">
         <nav className="rail rail--left" aria-label="Разделы «Игра» и «Люди»">
           <RailGroup group={GROUPS.game} tab={tab} onSelect={setTab} />
@@ -341,7 +344,7 @@ function LoginScreen({ onLogin }: any) {
       minHeight: '100vh', background: 'radial-gradient(circle at 30% 20%, var(--surface-2) 0%, var(--bg-deep) 60%)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text)',
     }}>
-      <div style={{ ...cardStyle, width: 400, padding: 32 }}>
+      <form onSubmit={e => { e.preventDefault(); submit(); }} style={{ ...cardStyle, width: 400, padding: 32, margin: 16 }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <div style={{ width: 64, height: 64, margin: '0 auto 12px', filter: 'drop-shadow(0 6px 14px rgba(11,107,58,0.3))' }}>
             <BrandMark size={64} />
@@ -352,15 +355,15 @@ function LoginScreen({ onLogin }: any) {
         <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>Ник</label>
         <input value={nickname} onChange={e => setNickname(e.target.value)} style={inputDark} />
         <label style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 14, display: 'block' }}>PIN</label>
-        <input value={pin} onChange={e => setPin(e.target.value)} type="password" style={inputDark} />
-        {err && <div style={{ color: 'var(--danger)', marginTop: 10, fontSize: 14 }}>{err}</div>}
-        <button onClick={submit} style={{
+        <input value={pin} onChange={e => setPin(e.target.value)} type="password" inputMode="numeric" autoComplete="current-password" style={inputDark} />
+        {err && <div role="alert" style={{ color: 'var(--danger)', marginTop: 10, fontSize: 14 }}>{err}</div>}
+        <button type="submit" disabled={!pin} style={{
           marginTop: 22, width: '100%', padding: 14, fontSize: 15, fontWeight: 700,
           background: 'linear-gradient(90deg, var(--accent), var(--violet))', color: 'var(--accent-text)',
           border: 'none', borderRadius: 12, cursor: 'pointer',
-          boxShadow: 'var(--glow)',
+          boxShadow: 'var(--glow)', opacity: pin ? 1 : 0.6,
         }}>Войти</button>
-      </div>
+      </form>
     </div>
   );
 }
@@ -565,7 +568,7 @@ function OverviewTab() {
               }} />
               <div style={{ flex: 1 }}>
                 <div><b>{a.admin_nick}</b> · {a.action}</div>
-                <div style={{ opacity: 0.55 }}>{new Date(a.created_at).toLocaleString()} {a.reason ? `· ${a.reason}` : ''}</div>
+                <div style={{ opacity: 0.55 }}>{new Date(a.created_at).toLocaleString('ru-RU')} {a.reason ? `· ${a.reason}` : ''}</div>
               </div>
             </div>
           ))}
@@ -648,7 +651,7 @@ function EconomyTab() {
         }),
       });
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   async function toggle(id: number, active: boolean) {

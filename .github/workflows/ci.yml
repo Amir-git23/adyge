@@ -34,3 +34,6 @@ jobs:
 
       - name: Полный прогон платформы
         run: pnpm test:platform
+
+      - name: Коды подтверждения (хеш payload)
+        run: pnpm test:confirm

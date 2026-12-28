@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 import { ConfirmModal } from '../components/ConfirmModal';
 
 export function UsersTab() {
@@ -91,41 +92,41 @@ function BulkPanel({ onDone }: { onDone: () => void }) {
     try {
       const r = await api('/api/admin/bulk/preview', { method: 'POST', body: JSON.stringify(payload()) });
       setPreview(r);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (
     <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, marginBottom: 20 }}>
       <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Массовая операция</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-        <select value={filterMode} onChange={e => setFilterMode(e.target.value as any)} style={inp(160)}>
+        <select value={filterMode} onChange={e => setFilterMode(e.target.value as any)} style={inp(230)}>
           <option value="search">Фильтр: ник содержит</option>
           <option value="status">Фильтр: статус</option>
           <option value="ids">Список ID через запятую</option>
         </select>
         {filterMode === 'search' && (
-          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="часть ника" style={inp(160)} />
+          <input value={search} onChange={e => setSearch(e.target.value)} placeholder="часть ника" style={{ ...inp(180), flex: '1 1 180px' }} />
         )}
         {filterMode === 'status' && (
-          <select value={status} onChange={e => setStatus(e.target.value)} style={inp(140)}>
+          <select value={status} onChange={e => setStatus(e.target.value)} style={inp(160)}>
             <option value="active">active</option>
             <option value="blocked">blocked</option>
             <option value="archived">archived</option>
           </select>
         )}
         {filterMode === 'ids' && (
-          <input value={ids} onChange={e => setIds(e.target.value)} placeholder="1,2,3" style={inp(200)} />
+          <input value={ids} onChange={e => setIds(e.target.value)} placeholder="1,2,3" style={{ ...inp(200), flex: '1 1 200px' }} />
         )}
       </div>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-        <select value={operation} onChange={e => setOperation(e.target.value as any)} style={inp(160)}>
+        <select value={operation} onChange={e => setOperation(e.target.value as any)} style={inp(190)}>
           <option value="currency">Валюта ±</option>
           <option value="item">Выдать предмет</option>
           <option value="block">Заблокировать</option>
         </select>
         {operation === 'currency' && (
-          <input value={amount} onChange={e => setAmount(e.target.value.replace(/[^\-\d]/g, ''))} placeholder="±сумма" style={inp(120)} />
+          <input value={amount} onChange={e => setAmount(e.target.value.replace(/[^\-\d]/g, ''))} placeholder="±сумма" style={inp(130)} />
         )}
         {operation === 'item' && (
           <>
@@ -136,15 +137,15 @@ function BulkPanel({ onDone }: { onDone: () => void }) {
             <input value={quantity} onChange={e => setQuantity(e.target.value.replace(/\D/g, ''))} placeholder="кол-во" style={inp(80)} />
           </>
         )}
-        <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Причина (обязательно)" style={inp(260)} />
+        <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Причина (обязательно)" style={{ ...inp(280), flex: '1 1 260px' }} />
       </div>
 
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <button onClick={doPreview} style={smallBtn}>Предпросмотр</button>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button onClick={doPreview} style={{ ...smallBtn, padding: '10px 18px', borderRadius: 10 }}>Предпросмотр</button>
         <button
           onClick={() => setConfirm(true)}
           disabled={!preview || !reason.trim()}
-          style={{ ...smallBtn, background: 'var(--danger)', opacity: (!preview || !reason.trim()) ? 0.5 : 1 }}
+          style={{ ...smallBtn, padding: '10px 18px', borderRadius: 10, background: 'var(--danger)', opacity: (!preview || !reason.trim()) ? 0.5 : 1 }}
         >
           Выполнить
         </button>
@@ -180,7 +181,7 @@ function BulkPanel({ onDone }: { onDone: () => void }) {
             });
             setConfirm(false);
             setPreview(null);
-            alert(`Обработано: ${r.processed}${r.errors?.length ? `\nОшибки:\n${r.errors.join('\n')}` : ''}`);
+            toast(`Обработано: ${r.processed}${r.errors?.length ? `\nОшибки:\n${r.errors.join('\n')}` : ''}`);
             onDone();
           }}
         />
@@ -229,7 +230,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
       });
       setAmount(''); setReason(''); setNote('');
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   }
 
@@ -240,8 +241,8 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
         method: 'POST',
         body: JSON.stringify({ caseId: parseInt(caseId, 10), dailyLimit: dailyLimit === '' ? null : parseInt(dailyLimit, 10) }),
       });
-      alert('Лимит сохранён');
-    } catch (e: any) { alert(e.message); }
+      toast('Лимит сохранён');
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   if (!data) return <div>Загрузка…</div>;
@@ -257,8 +258,8 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
         <Stat label="Баланс" value={`${u.balance} жьгъе`} />
-        <Stat label="Регистрация" value={new Date(u.createdAt).toLocaleDateString()} />
-        <Stat label="Последний вход" value={u.lastSeenAt ? new Date(u.lastSeenAt).toLocaleString() : '—'} />
+        <Stat label="Регистрация" value={new Date(u.createdAt).toLocaleDateString('ru-RU')} />
+        <Stat label="Последний вход" value={u.lastSeenAt ? new Date(u.lastSeenAt).toLocaleString('ru-RU') : '—'} />
       </div>
 
       <Section title="Начислить / списать">
@@ -308,7 +309,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
                 try {
                   await api(`/api/admin/blocks/users/${id}/unblock`, { method: 'POST' });
                   await load();
-                } catch (e: any) { alert(e.message); }
+                } catch (e: any) { toast(e.message, 'error'); }
               }}
               style={{ ...smallBtn, background: 'var(--ok)' }}
             >
@@ -339,7 +340,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
                   });
                   setBlockReason('');
                   await load();
-                } catch (e: any) { alert(e.message); }
+                } catch (e: any) { toast(e.message, 'error'); }
               }}
               disabled={!blockReason.trim()}
               style={{ ...smallBtn, background: 'var(--danger)', opacity: blockReason.trim() ? 1 : 0.5 }}
@@ -355,13 +356,13 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
         {blocks.map(b => (
           <div key={b.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>{new Date(b.createdAt).toLocaleString()} · {b.createdByNick}</span>
+              <span>{new Date(b.createdAt).toLocaleString('ru-RU')} · {b.createdByNick}</span>
               <span style={{ color: b.isActive ? 'var(--danger)' : 'var(--ok)' }}>
                 {b.isActive ? 'активна' : 'снята'}
               </span>
             </div>
             <div style={{ opacity: 0.7 }}>
-              {b.reason}{b.untilAt ? ` · до ${new Date(b.untilAt).toLocaleString()}` : ' · бессрочно'}
+              {b.reason}{b.untilAt ? ` · до ${new Date(b.untilAt).toLocaleString('ru-RU')}` : ' · бессрочно'}
             </div>
           </div>
         ))}
@@ -390,7 +391,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
                 try {
                   await api(`/api/admin/accounts/users/${id}/archive`, { method: 'POST' });
                   await load();
-                } catch (e: any) { alert(e.message); }
+                } catch (e: any) { toast(e.message, 'error'); }
               }}
               style={{ ...smallBtn, background: 'var(--warn)' }}
             >
@@ -459,7 +460,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
           <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border)', fontSize: 14 }}>
             <div>
               <div>{t.reason}{t.note ? ` · ${t.note}` : ''}</div>
-              <div style={{ fontSize: 12, opacity: 0.6 }}>{new Date(t.createdAt).toLocaleString()}</div>
+              <div style={{ fontSize: 12, opacity: 0.6 }}>{new Date(t.createdAt).toLocaleString('ru-RU')}</div>
             </div>
             <div style={{ fontWeight: 600, color: t.amount > 0 ? 'var(--ok)' : 'var(--danger)' }}>
               {t.amount > 0 ? '+' : ''}{t.amount}
@@ -481,7 +482,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
             });
             setConfirmReset(false);
             setResetReason('');
-            alert(`Временный PIN: ${r.tempPin}`);
+            toast(`Временный PIN: ${r.tempPin}`);
             load();
           }}
         />

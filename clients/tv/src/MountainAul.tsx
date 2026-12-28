@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { speak } from './speech';
 import { useServerCountdown, formatCountdown } from './useServerCountdown';
 import { Icon, RoleIcon } from './icons';
@@ -1523,13 +1524,15 @@ function MorningMystery({ revealAt, count, now }: { revealAt: number; count: num
   };
   const secLeft = Math.max(0, Math.ceil((revealAt - now) / 1000));
   const names = Array.from({ length: count }, (_, i) => scramble(6 + (i % 3) * 3));
-  return (
+  // Портал в body: внутри игрового слоя оверлей жил бы в чужом stacking context,
+  // и нижние панели (хроника, плитки игроков) просвечивали бы сквозь «тёмный субтитр»
+  return createPortal(
     <div style={{
-      position: 'fixed', inset: 0, zIndex: 45, pointerEvents: 'none',
-      background: 'radial-gradient(ellipse at 50% 70%, rgba(2,6,23,0.9), rgba(0,0,0,0.97))',
+      position: 'fixed', inset: 0, zIndex: 15000, pointerEvents: 'none',
+      background: 'radial-gradient(ellipse at 50% 70%, rgba(2,6,23,0.92), rgba(0,0,0,0.98))',
       animation: 'aul-mystery-in 1.2s ease-out both',
-      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end',
-      paddingBottom: '9vh', fontFamily: FONT_BODY,
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      fontFamily: FONT_BODY,
     }}>
       {/* Сканер-полосы — «шифровка» */}
       <div style={{
@@ -1558,7 +1561,8 @@ function MorningMystery({ revealAt, count, now }: { revealAt: number; count: num
         }}>{secLeft}</span>
         <span style={{ fontSize: 30, color: '#cbd5e1', fontWeight: 500 }}>с</span>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

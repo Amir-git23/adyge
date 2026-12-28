@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { toast, confirmDialog } from '../components/Toast';
 import { api } from '../api';
 import { ItemPreview } from '../components/ItemPreview';
 import { CaseRevealModal } from '../components/CaseRevealModal';
@@ -384,7 +385,7 @@ function CasesSection() {
       setDetail(d.case);
       setReveal({ caseData: d.case, result: r.result });
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setOpening(false); }
   }
 

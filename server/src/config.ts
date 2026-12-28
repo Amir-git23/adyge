@@ -13,6 +13,7 @@ export const config = {
   adminCookie: env.adminCookie,
   allowLan: env.allowLan,
   cookieSecure: env.cookieSecure,
+  https: env.https,
 
   defaults: {
     'auth.mode': env.authDefaultMode,

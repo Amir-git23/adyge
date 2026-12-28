@@ -3,9 +3,12 @@ import { db, now } from '../db/db.ts';
 import { AppError } from '../utils/errors.ts';
 
 function stableStringify(obj: any): string {
+  // undefined-ключи пропускаем — как JSON.stringify: клиент присылает payload через JSON,
+  // где таких ключей нет, а сервер собирает объект литералом (ключ есть, значение undefined).
+  if (obj === undefined) return 'undefined';
   if (obj === null || typeof obj !== 'object') return JSON.stringify(obj);
   if (Array.isArray(obj)) return '[' + obj.map(stableStringify).join(',') + ']';
-  const keys = Object.keys(obj).sort();
+  const keys = Object.keys(obj).filter(k => obj[k] !== undefined).sort();
   return '{' + keys.map(k => JSON.stringify(k) + ':' + stableStringify(obj[k])).join(',') + '}';
 }
 

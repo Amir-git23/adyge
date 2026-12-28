@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { toast, confirmDialog } from '../components/Toast';
 import { api } from '../api';
 import { ItemPreview } from '../components/ItemPreview';
 import { BazaarScreen } from './BazaarScreen';
@@ -46,13 +47,13 @@ function ShopItems() {
   useEffect(() => { load(); }, []);
 
   async function buy(itemId: number, name: string) {
-    if (!confirm(`Купить «${name}»?`)) return;
+    if (!(await confirmDialog(`Купить «${name}»?`))) return;
     try {
       await api('/api/shop/buy', { method: 'POST', body: JSON.stringify({ itemId, quantity: 1 }) });
       setBoughtId(itemId);
       setTimeout(() => setBoughtId(null), 1600);
       load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   const categories = useMemo(() => {

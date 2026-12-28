@@ -1407,7 +1407,7 @@ function PredictionPanel({ priv, myUserId, onPredict }: { priv: any; myUserId?: 
         background: 'transparent', border: 'none', color: '#f1f5f9', cursor: 'pointer',
       }}>
         <span style={{ fontSize: 13, fontWeight: 800, color: '#c084fc', letterSpacing: 1 }}>
-          ПРОГНОЗ РОЛИ · «Амир — мафия»
+          ПРОГНОЗ РОЛИ · «Ник — роль»
         </span>
         <span style={{ fontSize: 12, fontWeight: 800, color: remaining > 0 ? '#c084fc' : '#7c86a6' }}>
           {remaining > 0 ? `осталось ${remaining}` : 'лимит исчерпан'} {open ? '▲' : '▼'}

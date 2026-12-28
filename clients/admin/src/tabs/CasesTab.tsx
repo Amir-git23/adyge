@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 import { dataColor } from '../components/tint';
 
 // ==================== Вкладка «Кейсы» ====================
@@ -118,7 +119,7 @@ function SimPanel({ c, rarities, onClose }: any) {
     try {
       const r = await api(`/api/admin/cases/${c.id}/simulate`, { method: 'POST', body: JSON.stringify({ n }) });
       setRes(r.result);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     setBusy(false);
   }
 
@@ -207,12 +208,12 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
 
   async function toggleActive() {
     try { await api(`/api/admin/cases/${c.id}`, { method: 'PATCH', body: JSON.stringify({ active: !c.active }) }); onChanged(); }
-    catch (e: any) { alert(e.message); }
+    catch (e: any) { toast(e.message, 'error'); }
   }
   async function archive() {
     if (!confirm(`Архивировать «${c.name}»? Кейс скроется из магазина и сrossoff.`)) return;
     try { await api(`/api/admin/cases/${c.id}/archive`, { method: 'POST' }); onChanged(); }
-    catch (e: any) { alert(e.message); }
+    catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (

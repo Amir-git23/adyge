@@ -23,7 +23,9 @@ export function ConfirmModal({ action, payload, title, onConfirm, onCancel }: {
         setCode(r.code);
       } catch (e: any) { setErr(e.message); }
     })();
-  }, [action, payload]);
+    // payload — новый объект на каждом рендере; зависим от его содержимого, иначе
+    // код запрашивается заново при каждом нажатии клавиши и «меняется на глазах»
+  }, [action, JSON.stringify(payload)]);
 
   async function submit() {
     setErr(''); setBusy(true);

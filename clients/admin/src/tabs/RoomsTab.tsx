@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 
 const AUL_DEFAULTS = {
   revealSeconds: 30,
@@ -83,7 +84,7 @@ export function RoomsTab() {
     try {
       await api('/api/admin/rooms', { method: 'POST', body: JSON.stringify({ gameModuleId: selModule, settings: {} }) });
       await loadAll();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
   async function makeActive(id: number) {
     await api(`/api/admin/rooms/${id}/active`, { method: 'POST' });
@@ -93,7 +94,7 @@ export function RoomsTab() {
     try {
       await api(`/api/admin/rooms/${id}/start`, { method: 'POST' });
       loadAll();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
   async function closeRoom(id: number) {
     if (!confirm('Закрыть комнату?')) return;
@@ -105,7 +106,7 @@ export function RoomsTab() {
     try {
       await api(`/api/admin/rooms/${id}/restart`, { method: 'POST' });
       await loadAll();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (
@@ -231,7 +232,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
         body: JSON.stringify({ settings: form }),
       });
       onSaved();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   }
 
@@ -681,7 +682,7 @@ function ModeratorsPanel({ room }: { room: any }) {
       });
       setSelUser('');
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   async function remove(userId: number) {

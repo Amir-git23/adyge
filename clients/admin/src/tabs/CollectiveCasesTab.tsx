@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 
 export function CollectiveCasesTab() {
   const [list, setList] = useState<any[]>([]);
@@ -20,7 +21,7 @@ export function CollectiveCasesTab() {
   async function cancel(id: number) {
     if (!confirm('Отменить коллективный кейс? Ключи вернутся участникам.')) return;
     try { await api(`/api/admin/collective-cases/${id}/cancel`, { method: 'POST' }); await load(); }
-    catch (e: any) { alert(e.message); }
+    catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (
@@ -71,7 +72,7 @@ function NewCollective({ rooms, cases, onCreated }: any) {
   }, [rooms, cases]);
 
   async function create() {
-    if (!roomId || !caseId) return alert('Заполни поля');
+    if (!roomId || !caseId) return toast('Заполни поля', 'error');
     try {
       await api('/api/admin/collective-cases', {
         method: 'POST',
@@ -83,7 +84,7 @@ function NewCollective({ rooms, cases, onCreated }: any) {
         }),
       });
       onCreated();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (

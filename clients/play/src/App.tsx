@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import { api, getDeviceId, WS_URL, resolveAssetUrl } from './api';
 import { InventoryScreen } from './screens/InventoryScreen';
 import { BrandMark } from './components/Brand';
+import { ToastHost, confirmDialog } from './components/Toast';
 import { ShopScreen } from './screens/ShopScreen';
 import { TournamentScreen } from './screens/TournamentScreen';
 import { ChronicleScreen } from './screens/ChronicleScreen';
@@ -345,7 +346,7 @@ export default function App() {
   if (screen === 'change-pin' && user) {
     return (
       <div style={rootStyle}>
-        {ToastLayer}
+        {ToastLayer}<ToastHost />
         <ChangePinScreen forced
           onDone={async () => {
             const me = await api('/api/me');
@@ -361,7 +362,7 @@ export default function App() {
   if (screen === 'auth' || !user) {
     return (
       <div style={rootStyle}>
-        {ToastLayer}
+        {ToastLayer}<ToastHost />
         <AuthScreen onAuth={async (u) => {
           setUser(u); setBalance(u.balance || 0);
           if (u.mustChangePin) { setScreen('change-pin'); return; }
@@ -374,7 +375,7 @@ export default function App() {
 
   if (screen === 'lobby' && room) return (
     <div style={rootStyle}>
-      {ToastLayer}
+      {ToastLayer}<ToastHost />
       {AwardsLayer}
       <LobbyScreen room={room} emojis={emojis}
         onLeave={async () => {
@@ -389,7 +390,7 @@ export default function App() {
 
   if (screen === 'game' && room) return (
     <div style={rootStyle}>
-      {ToastLayer}
+      {ToastLayer}<ToastHost />
       {AwardsLayer}
       <GameScreen room={room} priv={gamePrivate} myUserId={user.id} emojis={emojis}
         onAction={(action: string, data: any) => {
@@ -410,7 +411,7 @@ export default function App() {
 
   if (screen === 'finished') return (
     <div style={rootStyle}>
-      {ToastLayer}
+      {ToastLayer}<ToastHost />
       {AwardsLayer}
       <FinishedScreen results={results} room={room} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }}
         onRematch={() => {
@@ -423,7 +424,7 @@ export default function App() {
 
   if (screen === 'chronicle') return (
     <div style={rootStyle}>
-      {ToastLayer}
+      {ToastLayer}<ToastHost />
       <ChronicleScreen
         myUserId={user.id}
         onBack={() => setScreen(prevScreenRef.current)}
@@ -433,7 +434,7 @@ export default function App() {
 
   if (screen === 'player' && playerProfileId !== null) return (
     <div style={rootStyle}>
-      {ToastLayer}
+      {ToastLayer}<ToastHost />
       {AwardsLayer}
       <PlayerProfileScreen
         userId={playerProfileId}
@@ -444,7 +445,7 @@ export default function App() {
 
   if (screen === 'guides') return (
     <div style={rootStyle}>
-      {ToastLayer}
+      {ToastLayer}<ToastHost />
       {AwardsLayer}
       <GuidesScreen
         onBack={() => setScreen(prevScreenRef.current || 'lobby')}
@@ -454,7 +455,7 @@ export default function App() {
 
   return (
     <div style={rootStyle}>
-      {ToastLayer}
+      {ToastLayer}<ToastHost />
       {AwardsLayer}
       {achUnlock && (
         <AchievementUnlockOverlay a={achUnlock} onClose={() => setAchUnlock(null)} />
@@ -543,7 +544,7 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab }: any) {
 
   const hour = nowTime.getHours();
   const greeting = hour < 6 ? 'Доброй ночи' : hour < 12 ? 'Доброе утро' : hour < 18 ? 'Добрый день' : 'Добрый вечер';
-  const timeStr = nowTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const timeStr = nowTime.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
   const winratePct = Math.round((summary.winrate || 0) * 100);
   const avatarUrl = avatar?.previewConfig?.url ? resolveAssetUrl(avatar.previewConfig.url) : null;
 
@@ -1119,7 +1120,7 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
           }}>
             <div>
               <div>{t.reason}</div>
-              <div style={{ fontSize: 10, opacity: 0.5 }}>{new Date(t.createdAt).toLocaleString()}</div>
+              <div style={{ fontSize: 10, opacity: 0.5 }}>{new Date(t.createdAt).toLocaleString('ru-RU')}</div>
             </div>
             <div style={{ fontWeight: 700, color: t.amount > 0 ? '#4ade80' : '#f87171' }}>
               {t.amount > 0 ? '+' : ''}{t.amount}
@@ -1458,7 +1459,7 @@ function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, on
               style={{ width: 70, padding: 8, background: 'var(--bg-input)', color: 'var(--text)', border: '1px solid var(--card-border)', borderRadius: 6 }} />
             <button onClick={() => onMod('extend_timer', { seconds: parseInt(extendSec, 10) || 30 })} style={sBtn}>Продлить таймер</button>
           </div>
-          <button onClick={() => { if (confirm('Закрыть комнату?')) onMod('close_room'); }}
+          <button onClick={async () => { if (await confirmDialog('Закрыть комнату?')) onMod('close_room'); }}
             style={{ ...sBtn, background: '#7f1d1d', color: '#fff' }}>Закрыть</button>
         </div>
       )}

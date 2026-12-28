@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { toast, confirmDialog } from '../components/Toast';
 import { api, resolveAssetUrl } from '../api';
 import { ItemPreview } from '../components/ItemPreview';
 
@@ -34,11 +35,11 @@ function ActiveList() {
   useEffect(() => { load(); }, []);
 
   async function buy(l: any) {
-    if (!confirm(`Купить «${l.itemName}» ×${l.quantity} за ${l.totalPrice} жьгъе?`)) return;
+    if (!(await confirmDialog(`Купить «${l.itemName}» ×${l.quantity} за ${l.totalPrice} жьгъе?`))) return;
     try {
       await api(`/api/bazaar/${l.id}/buy`, { method: 'POST' });
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   if (loading) return <div style={{ opacity: 0.6 }}>Загрузка…</div>;
@@ -111,16 +112,16 @@ function SellForm({ onDone }: { onDone: () => void }) {
     if (!sel) return;
     const q = parseInt(qty, 10) || 0;
     const p = parseInt(price, 10) || 0;
-    if (q < 1 || q > sel.quantity) return alert('Некорректное количество');
-    if (p < 1) return alert('Цена должна быть > 0');
+    if (q < 1 || q > sel.quantity) return toast('Некорректное количество', 'error');
+    if (p < 1) return toast('Цена должна быть > 0', 'error');
     try {
       await api('/api/bazaar/list', {
         method: 'POST',
         body: JSON.stringify({ itemId: sel.itemId, quantity: q, pricePerUnit: p }),
       });
-      alert('Лот отправлен на проверку админу');
+      toast('Лот отправлен на проверку админу');
       onDone();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (
@@ -177,12 +178,12 @@ function MyList() {
   }, []);
 
   async function cancel(id: number) {
-    if (!confirm('Отменить лот? Предмет вернётся в инвентарь.')) return;
+    if (!(await confirmDialog('Отменить лот? Предмет вернётся в инвентарь.'))) return;
     try {
       await api(`/api/bazaar/${id}/cancel`, { method: 'POST' });
       const d = await api('/api/bazaar/my');
       setListings(d.listings || []);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   if (!listings.length) return <div style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7, fontSize: 13 }}>Вы ещё не выставляли лоты</div>;

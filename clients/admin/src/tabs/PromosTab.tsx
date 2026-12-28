@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 
 export function PromosTab() {
   const [list, setList] = useState<any[]>([]);
@@ -34,7 +35,7 @@ export function PromosTab() {
       });
       setForm({ ...form, code: '', currencyAmount: '', itemId: '' });
       load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
   async function toggle(p: any) {
     await api(`/api/admin/promos/${p.id}`, { method: 'PATCH', body: JSON.stringify({ active: !p.active }) });
@@ -47,12 +48,12 @@ export function PromosTab() {
 
       <div style={{ padding: 16, background: 'var(--surface-2)', borderRadius: 12, marginBottom: 20 }}>
         <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Новый промокод</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
           <input placeholder="КОД" value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase() })} style={inp()} />
           <select value={form.type} onChange={e => setForm({ ...form, type: e.target.value })} style={inp()}>
-            <option value="currency">currency</option>
-            <option value="item">item</option>
-            <option value="combo">combo</option>
+            <option value="currency">Валюта</option>
+            <option value="item">Предмет</option>
+            <option value="combo">Валюта + предмет</option>
           </select>
           <input placeholder="Сумма валюты" value={form.currencyAmount} onChange={e => setForm({ ...form, currencyAmount: e.target.value.replace(/\D/g, '') })} style={inp()} />
           <select value={form.itemId} onChange={e => setForm({ ...form, itemId: e.target.value })} style={inp()}>
@@ -73,7 +74,7 @@ export function PromosTab() {
             <tr key={p.id}>
               <td>{p.id}</td>
               <td><code>{p.code}</code></td>
-              <td>{p.type}</td>
+              <td>{{ currency: 'Валюта', item: 'Предмет', combo: 'Валюта + предмет' }[p.type] || p.type}</td>
               <td>{p.currencyAmount ?? '—'}</td>
               <td>{p.itemId ? `#${p.itemId}×${p.itemQuantity}` : '—'}</td>
               <td>{p.usedCount} / {p.maxActivations ?? '∞'}</td>
@@ -90,7 +91,7 @@ export function PromosTab() {
 
 const inp = (): React.CSSProperties => ({
   padding: 10, fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
-  border: '1px solid var(--border)', borderRadius: 8, outline: 'none',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none', minWidth: 0, width: '100%',
 });
 const btn: React.CSSProperties = { padding: '10px 16px', fontSize: 14, fontWeight: 600, background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 8 };
 const sBtn: React.CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 600, background: 'var(--warn)', color: 'var(--on-accent)', border: 'none', borderRadius: 6 };

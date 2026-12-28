@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { downloadFile, toCSV, toJSON } from '../utils/export';
 import { dataColor } from '../components/tint';
@@ -73,7 +74,7 @@ function TransactionsView() {
           {txs.map(t => (
             <tr key={t.id}>
               <td>{t.id}</td>
-              <td>{new Date(t.createdAt).toLocaleString()}</td>
+              <td>{new Date(t.createdAt).toLocaleString('ru-RU')}</td>
               <td>{t.userNick} <span style={{ opacity: 0.6 }}>#{t.userId}</span></td>
               <td style={{ fontWeight: 600, color: t.amount > 0 ? 'var(--ok)' : 'var(--danger)' }}>{t.amount > 0 ? '+' : ''}{t.amount}</td>
               <td>{t.balanceAfter}</td>
@@ -123,7 +124,7 @@ function OpeningsView() {
           {list.map(o => (
             <tr key={o.id}>
               <td>{o.id}</td>
-              <td>{new Date(o.createdAt).toLocaleString()}</td>
+              <td>{new Date(o.createdAt).toLocaleString('ru-RU')}</td>
               <td>{o.userNick} <span style={{ opacity: 0.6 }}>#{o.userId}</span></td>
               <td>{o.caseName}</td>
               <td>{o.itemName}</td>
@@ -210,7 +211,7 @@ function SalesView() {
           {list.map(s => (
             <tr key={s.id}>
               <td>{s.id}</td>
-              <td>{new Date(s.createdAt).toLocaleString()}</td>
+              <td>{new Date(s.createdAt).toLocaleString('ru-RU')}</td>
               <td>{s.userNick} <span style={{ opacity: 0.6 }}>#{s.userId}</span></td>
               <td>{s.itemName}</td>
               <td>{s.quantity}</td>
@@ -257,7 +258,7 @@ function AuditView() {
           {list.map(a => (
             <tr key={a.id}>
               <td>{a.id}</td>
-              <td>{new Date(a.created_at).toLocaleString()}</td>
+              <td>{new Date(a.created_at).toLocaleString('ru-RU')}</td>
               <td>{a.admin_nick}</td>
               <td>{a.action}</td>
               <td>{a.target_type}{a.target_id ? `#${a.target_id}` : ''}</td>
@@ -334,7 +335,7 @@ function ChronicleView() {
       setEvents(d.events || []);
       setTotal(d.total || 0);
       setExpanded(null);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     setLoading(false);
   }
   useEffect(() => { load(); /* eslint-disable-line react-hooks/exhaustive-deps */ }, []);
@@ -345,7 +346,7 @@ function ChronicleView() {
       const d = await api(`/api/admin/history/chronicle?${buildQuery(events.length)}`);
       setEvents(prev => [...prev, ...(d.events || [])]);
       setTotal(d.total || 0);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     setLoading(false);
   }
 
@@ -424,7 +425,7 @@ function ChronicleView() {
                   onClick={() => setExpanded(isOpen ? null : ev.id)}
                   style={{ cursor: 'pointer', background: isOpen ? 'rgba(34,211,238,0.06)' : undefined }}
                 >
-                  <td style={{ whiteSpace: 'nowrap' }}>{new Date(ev.ts).toLocaleString()}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{new Date(ev.ts).toLocaleString('ru-RU')}</td>
                   <td>
                     <span style={{
                       padding: '2px 8px', fontSize: 12, fontWeight: 700,

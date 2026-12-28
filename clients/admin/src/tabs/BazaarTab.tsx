@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 
 export function BazaarTab() {
   const [status, setStatus] = useState<'pending' | 'active' | 'sold' | 'rejected' | 'cancelled' | ''>('pending');
@@ -20,7 +21,7 @@ export function BazaarTab() {
     try {
       await api(`/api/admin/bazaar/${id}/approve`, { method: 'POST' });
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   }
 
@@ -33,7 +34,7 @@ export function BazaarTab() {
       });
       setRejectId(null); setReason('');
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   }
 
@@ -43,7 +44,7 @@ export function BazaarTab() {
     try {
       await api(`/api/admin/bazaar/${id}/revoke`, { method: 'POST', body: JSON.stringify({ reason: r }) });
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
   }
 
   return (
@@ -86,11 +87,11 @@ export function BazaarTab() {
                   Цена: {l.pricePerUnit} × {l.quantity} = <b style={{ color: 'var(--accent)' }}>{l.totalPrice} жьгъе</b>
                 </div>
                 <div style={{ fontSize: 12, opacity: 0.55, marginTop: 4 }}>
-                  Создано: {new Date(l.createdAt).toLocaleString()}
+                  Создано: {new Date(l.createdAt).toLocaleString('ru-RU')}
                 </div>
                 {l.buyerNick && (
                   <div style={{ fontSize: 12, opacity: 0.7, marginTop: 4 }}>
-                    Покупатель: {l.buyerNick} · {new Date(l.soldAt).toLocaleString()}
+                    Покупатель: {l.buyerNick} · {new Date(l.soldAt).toLocaleString('ru-RU')}
                   </div>
                 )}
                 {l.reviewReason && (

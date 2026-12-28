@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { toast } from '../components/Toast';
 
 export function NicknameRequestsTab() {
   const [status, setStatus] = useState<'pending' | 'approved' | 'rejected'>('pending');
@@ -19,7 +20,7 @@ export function NicknameRequestsTab() {
     try {
       await api(`/api/admin/nickname-requests/${id}/approve`, { method: 'POST' });
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   }
 
@@ -34,7 +35,7 @@ export function NicknameRequestsTab() {
       setRejectId(null);
       setRejectReason('');
       await load();
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   }
 
@@ -63,7 +64,7 @@ export function NicknameRequestsTab() {
           {list.map(r => (
             <tr key={r.id}>
               <td>{r.id}</td>
-              <td>{new Date(r.createdAt).toLocaleString()}</td>
+              <td>{new Date(r.createdAt).toLocaleString('ru-RU')}</td>
               <td>{r.currentNickname} <span style={{ opacity: 0.6 }}>#{r.userId}</span></td>
               <td>{r.oldNickname}</td>
               <td style={{ color: 'var(--warn)' }}>{r.newNickname}</td>

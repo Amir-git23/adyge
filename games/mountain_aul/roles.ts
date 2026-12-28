@@ -49,7 +49,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     icon: 'eagle',
     emoji: '🔍',
     team: 'town',
-    description: 'Ты — следопыт. Каждую ночь проверяешь одного игрока и узнаёшь, альмаст ли он. Помогай аулу найти мафию.',
+    description: 'Ты — следопыт. Каждую ночь проверяешь одного игрока и узнаёшь, альмаст ли он. Помогай аулу найти альмастов.',
     nightAction: true,
   },
   doctor: {
