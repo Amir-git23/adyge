@@ -238,7 +238,7 @@ export function leaveRoom(userId: number): number | null {
     SELECT rp.room_id FROM room_players rp
     JOIN rooms r ON r.id = rp.room_id
     WHERE rp.user_id = ? AND rp.left_at IS NULL AND r.status IN ('lobby','playing')
-    LIMIT 1
+    ORDER BY r.id DESC LIMIT 1
   `).get(userId) as { room_id: number } | undefined;
   if (!row) return null;
   db.prepare('UPDATE room_players SET left_at = ? WHERE room_id = ? AND user_id = ?').run(now(), row.room_id, userId);
@@ -251,7 +251,7 @@ export function getUserActiveRoom(userId: number): RoomRow | null {
     SELECT r.* FROM rooms r
     JOIN room_players rp ON rp.room_id = r.id
     WHERE rp.user_id = ? AND rp.left_at IS NULL AND r.status IN ('lobby','playing')
-    LIMIT 1
+    ORDER BY r.id DESC LIMIT 1
   `).get(userId) as RoomRow | undefined;
   return row || null;
 }

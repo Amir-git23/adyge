@@ -57,9 +57,14 @@ async function api(path_: string, opts: RequestInit = {}, cookie?: string) {
 }
 
 // ===== WS =====
-function connectUser(cookie: string): Promise<any> {
+// Обработчики game:private/game:public нужно вешать ДО connect: сервер шлёт состояние
+// прямо в обработчике соединения, и на медленном CI пакет приходит в одном батче с
+// 'connect' — если подписаться после await connect, событие теряется
+function connectUser(cookie: string, on?: { private?: (pv: any) => void; public?: (pv: any) => void }): Promise<any> {
   return new Promise((resolve, reject) => {
     const sock = io(BASE, { extraHeaders: { Cookie: cookie }, transports: ['websocket', 'polling'], reconnection: false, timeout: 10000 });
+    if (on?.private) sock.on('game:private', on.private);
+    if (on?.public) sock.on('game:public', on.public);
     const timer = setTimeout(() => reject(new Error('socket timeout')), 12000);
     sock.on('connect', () => { clearTimeout(timer); resolve(sock); });
     sock.on('connect_error', (e: any) => { clearTimeout(timer); reject(new Error('connect_error: ' + e.message)); });
@@ -426,9 +431,7 @@ try {
   let pubState: any = null;
   const users = [u1, u2, u3, u4, u5];
   for (let i = 0; i < users.length; i++) {
-    const sock = await connectUser(users[i].cookie);
-    sock.on('game:private', (pv: any) => privates.set(i, pv));
-    sock.on('game:public', (pv: any) => { pubState = pv; });
+    const sock = await connectUser(users[i].cookie, { private: (pv: any) => privates.set(i, pv), public: (pv: any) => { pubState = pv; } });
     sockets.set(i, sock);
   }
   ok('5 сокетов подключено', sockets.size === 5);
@@ -571,9 +574,8 @@ try {
   }
   const st2 = await api(`/api/admin/rooms/${ROOM2.id}/start`, { method: 'POST' }, adminCk);
   ok('второй матч стартовал (3 игрока — победа чужаков возможна)', st2.status === 200 || st2.status >= 400, JSON.stringify(st2.data).slice(0, 120));
-  const sockA = await connectUser(u1.cookie);
   const privA: any = { v: null };
-  sockA.on('game:private', (pv: any) => { privA.v = pv; });
+  const sockA = await connectUser(u1.cookie, { private: (pv: any) => { privA.v = pv; } });
   // Ждём приватное состояние с опросом — скорость доставки зависит от машины
   for (let t = 0; t < 30 && !privA.v?.myRole; t++) await sleep(200);
   await emitAck(sockA, 'game:action', { action: 'acknowledge', data: {} });
@@ -581,9 +583,8 @@ try {
   const roleBefore = privA.v?.myRole;
   sockA.disconnect();
   await sleep(2500);
-  const sockA2 = await connectUser(u1.cookie);
   const privA2: any = { v: null };
-  sockA2.on('game:private', (pv: any) => { privA2.v = pv; });
+  const sockA2 = await connectUser(u1.cookie, { private: (pv: any) => { privA2.v = pv; } });
   for (let t = 0; t < 30 && !privA2.v?.myRole; t++) await sleep(200);
   ok('после реконнекта роль и состояние восстановлены', privA2.v?.myRole === roleBefore && roleBefore, JSON.stringify(privA2.v ?? {}).slice(0, 120));
   sockA2.disconnect();
