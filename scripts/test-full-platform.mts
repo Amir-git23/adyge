@@ -432,7 +432,10 @@ try {
     sockets.set(i, sock);
   }
   ok('5 сокетов подключено', sockets.size === 5);
-  await sleep(800);
+  // Состояние приходит по факту подключения каждого сокета: на медленном CI это
+  // дольше 800 мс, поэтому ждём с опросом, а не фиксированной паузой
+  const rolesReady = () => privates.size === 5 && [...privates.values()].every((pv) => pv.myRole);
+  for (let t = 0; t < 40 && !rolesReady(); t++) await sleep(200);
   const roles = [...privates.entries()].map(([i, pv]) => `${users[i].nickname}=${pv.myRole}`);
   console.log('  роли: ' + roles.join(', '));
   ok('роли розданы приватно', privates.size === 5 && [...privates.values()].every((pv) => pv.myRole));
@@ -571,15 +574,17 @@ try {
   const sockA = await connectUser(u1.cookie);
   const privA: any = { v: null };
   sockA.on('game:private', (pv: any) => { privA.v = pv; });
+  // Ждём приватное состояние с опросом — скорость доставки зависит от машины
+  for (let t = 0; t < 30 && !privA.v?.myRole; t++) await sleep(200);
   await emitAck(sockA, 'game:action', { action: 'acknowledge', data: {} });
-  await sleep(500);
+  await sleep(300);
   const roleBefore = privA.v?.myRole;
   sockA.disconnect();
   await sleep(2500);
   const sockA2 = await connectUser(u1.cookie);
   const privA2: any = { v: null };
   sockA2.on('game:private', (pv: any) => { privA2.v = pv; });
-  await sleep(1200);
+  for (let t = 0; t < 30 && !privA2.v?.myRole; t++) await sleep(200);
   ok('после реконнекта роль и состояние восстановлены', privA2.v?.myRole === roleBefore && roleBefore, JSON.stringify(privA2.v ?? {}).slice(0, 120));
   sockA2.disconnect();
 
