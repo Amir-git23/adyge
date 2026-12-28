@@ -28,7 +28,7 @@ function pluralVotes(n: number): string {
 // Уникальная анимация и стиль баннера под каждую категорию фразы
 const PHRASE_STYLES: Record<string, PhraseStyle> = {
   reveal_start: { color: '#c4b5fd', border: '#a855f7', bg: 'rgba(46,16,101,0.55)', anim: 'aul-rise', icon: 'cards' },
-  stage_mafia: { color: '#fca5a5', border: '#dc2626', bg: 'rgba(80,7,7,0.6)', anim: 'aul-spot', icon: 'dagger' },
+  stage_mafia: { color: '#fca5a5', border: '#dc2626', bg: 'rgba(80,7,7,0.6)', anim: 'aul-spot', icon: 'snowman' },
   stage_doctor: { color: '#86efac', border: '#16a34a', bg: 'rgba(5,46,22,0.55)', anim: 'aul-spot', icon: 'jug' },
   stage_commissar: { color: '#7dd3fc', border: '#0284c7', bg: 'rgba(12,41,82,0.55)', anim: 'aul-spot', icon: 'eagle' },
   stage_mistress: { color: '#f0abfc', border: '#c026d3', bg: 'rgba(59,7,100,0.55)', anim: 'aul-spot', icon: 'hood' },
@@ -60,6 +60,11 @@ const PHASE_FALLBACK_STYLE: Record<string, string> = {
   vote_result: 'aul-rise', finished: 'aul-sunburst',
 };
 
+/** Нейтральные иконки «дождя» для игроков без экипированной иконки из магазина */
+const DEFAULT_SPEECH_EMOJIS = ['🏔️', '🔥', '🍵', '☀️', '💬', '📜'];
+/** Мягкий нейтральный дождь для общего обсуждения */
+const DAY_AMBIENT_EMOJIS = ['🏔️', '🔥', '🍵', '☀️', '🫖', '🍞', '💬', '⭐'];
+
 function phraseStyle(category?: string, phase?: string): PhraseStyle {
   if (category && PHRASE_STYLES[category]) return PHRASE_STYLES[category];
   const anim = PHASE_FALLBACK_STYLE[phase || ''] || 'aul-rise';
@@ -88,6 +93,82 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
   useEffect(() => {
     if (game && game.phaseSecondsLeft != null) setTimerAnchor({ v: game.phaseSecondsLeft, at: Date.now() });
   }, [game?.phase, game?.dayNumber, game?.phaseEndsAt]);
+
+  // ============================================================
+  //  «ДОЖДЬ» ИЗ ИКОНОК — реакция на действия игроков.
+  //  Ночь: иконки ТЕКУЩЕЙ РОЛИ (никогда не иконки игрока — иначе раскрытие).
+  //  День: иконки конкретного игрока (экипировка из магазина) или нейтральные.
+  // ============================================================
+  const [rain, setRain] = useState<{ id: number; emojis: string[]; color?: string; mode: 'burst' | 'ambient' } | null>(null);
+
+  // Новая ночная стадия → крупный дождь из иконки роли («ходит Лекарь» и т.д.)
+  const nightStageKeyRef = useRef<string>('');
+  useEffect(() => {
+    const st = game?.nightStage;
+    if (game?.phase === 'night' && st) {
+      const key = `${game.dayNumber}|${st.role}|${st.stageNumber}`;
+      if (nightStageKeyRef.current !== key) {
+        nightStageKeyRef.current = key;
+        setRain({ id: Date.now(), emojis: [st.emoji || '🌙', '🌙', '⭐', '✨'], mode: 'burst' });
+      }
+    }
+  }, [game?.phase, game?.dayNumber, game?.nightStage?.role, game?.nightStage?.stageNumber]);
+
+  // Кто-то из роли сделал выбор ночью → короткий всплеск иконки роли (БЕЗ имён)
+  const nightPendingRef = useRef<number>(-1);
+  useEffect(() => {
+    if (game?.phase !== 'night' || !game?.nightStage) { nightPendingRef.current = -1; return; }
+    const pc = game.nightStage.pendingCount ?? 0;
+    if (nightPendingRef.current >= 0 && pc < nightPendingRef.current) {
+      setRain({ id: Date.now(), emojis: [game.nightStage.emoji || '🌙'], mode: 'burst' });
+    }
+    nightPendingRef.current = pc;
+  }, [game?.phase, game?.nightStage?.pendingCount, game?.nightStage?.role]);
+
+  // Выступление: дождь из иконки говорящего (экипировка из магазина) или нейтральных
+  const speakerRef = useRef<number | null>(null);
+  useEffect(() => {
+    const sp = game?.speech;
+    if (game?.phase === 'speeches' && sp?.userId != null) {
+      if (speakerRef.current !== sp.userId) {
+        speakerRef.current = sp.userId;
+        const ic = game.icons?.[sp.userId]?.emoji;
+        setRain({ id: Date.now(), emojis: ic ? [ic, ic, '💬', '📜'] : DEFAULT_SPEECH_EMOJIS, mode: 'burst' });
+      }
+    } else {
+      speakerRef.current = null;
+    }
+  }, [game?.phase, game?.speech?.userId, game?.icons]);
+
+  // Голосование: каждый голос → всплеск иконки проголосовавшего (голосование открытое)
+  const votesRef = useRef<Record<number, number> | null>(null);
+  useEffect(() => {
+    if (game?.phase === 'voting') {
+      const cur: Record<number, number> = {};
+      for (const p of game.alive || []) cur[p.userId] = p.votes || 0;
+      const prev = votesRef.current;
+      if (prev) {
+        for (const uid of Object.keys(cur)) {
+          const id = Number(uid);
+          if ((cur[id] || 0) > (prev[id] || 0)) {
+            const ic = game.icons?.[id]?.emoji;
+            setRain({ id: Date.now(), emojis: ic ? [ic, ic, '⚖️'] : ['⚖️', '🗳️'], mode: 'burst' });
+            break; // один голос за раз — ждём следующий
+          }
+        }
+      }
+      votesRef.current = cur;
+    } else {
+      votesRef.current = null;
+    }
+  }, [game?.phase, game?.alive]);
+
+  // Автоуборка «всплеска» после окончания анимации
+  useEffect(() => {
+    if (!rain || rain.mode !== 'burst') return;
+    const t = setTimeout(() => setRain(null), 9500);
+    return () => clearTimeout(t);
+  }, [rain?.id]);
 
   const secondsLeft = timerAnchor
     ? Math.max(0, timerAnchor.v - Math.floor((now - timerAnchor.at) / 1000))
@@ -138,7 +219,7 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
   }, [voteAnnKey, game?.settings?.voiceEnabled]);
 
   const countdownKey =
-    game?.phase === 'night' && game?.nightStage && game.nightStage.pending.length > 0 && secondsLeft <= 10 && secondsLeft > 0
+    game?.phase === 'night' && game?.nightStage && (game.nightStage.pendingCount ?? 0) > 0 && secondsLeft <= 10 && secondsLeft > 0
       ? `night|${game.dayNumber}|${game.nightStage.role}|${game.nightStage.stageNumber}|${secondsLeft}`
       : game?.phase === 'voting' && game?.pendingVoters?.length > 0 && secondsLeft <= 10 && secondsLeft > 0
         ? `vote|${game.dayNumber}|${secondsLeft}`
@@ -202,7 +283,9 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchRewar
       {isNight && <AmbientNight />}
       {isMorning && <AmbientMorning />}
       {game.phase === 'day' && <AmbientDay />}
+      {game.phase === 'day' && <IconRain emojis={DAY_AMBIENT_EMOJIS} mode="ambient" />}
       {game.phase === 'voting' && <AmbientVoting />}
+      {rain && <IconRain key={rain.id} emojis={rain.emojis} mode={rain.mode} />}
       <VillageSilhouette tint={pm.color} />
 
       {/* ===== Кинематографичный переход между фазами ===== */}
@@ -737,8 +820,20 @@ function SpeechPanel({ game, secondsLeft, total }: any) {
         <div style={{ fontSize: 18, opacity: 0.8, letterSpacing: 2, marginBottom: 6 }}>
           СЕЙЧАС ГОВОРИТ · ВЫСТУПЛЕНИЕ {sp.index} ИЗ {sp.total}{isLast ? ' · ПОСЛЕДНЕЕ' : ''}
         </div>
-        <div style={{ fontSize: 58, fontWeight: 900, color: '#f3e8ff', textShadow: '0 0 40px rgba(192,132,252,0.7)', lineHeight: 1.05 }}>
-          {sp.nickname}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+          {(() => {
+            const ic = game.icons?.[sp.userId];
+            return ic?.emoji ? (
+              <span style={{
+                fontSize: 64, lineHeight: 1,
+                filter: `drop-shadow(0 0 26px ${ic.color || '#c084fc'})`,
+                animation: 'aul-float-soft 2.6s ease-in-out infinite',
+              }}>{ic.emoji}</span>
+            ) : null;
+          })()}
+          <span style={{ fontSize: 58, fontWeight: 900, color: '#f3e8ff', textShadow: '0 0 40px rgba(192,132,252,0.7)', lineHeight: 1.05 }}>
+            {sp.nickname}
+          </span>
         </div>
         <div style={{ marginTop: 10, height: 12, borderRadius: 6, overflow: 'hidden', background: 'rgba(0,0,0,0.5)' }}>
           <div style={{
@@ -814,6 +909,10 @@ function PlayersBoard({ game }: any) {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'relative' }}>
                 <span style={{ fontSize: 20, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
                   {isLeader && <span style={{ animation: 'aul-float-soft 2s ease-in-out infinite', display: 'inline-flex' }}><Icon name="crown" size={18} color="#facc15" /></span>}
+                  {(() => {
+                    const ic = game.icons?.[p.userId];
+                    return ic?.emoji ? <span style={{ fontSize: 22, lineHeight: 1, filter: `drop-shadow(0 0 10px ${ic.color || '#e2e8f0'}66)` }}>{ic.emoji}</span> : null;
+                  })()}
                   {p.nickname}
                   {isLeader && game.phase === 'voting' && (
                     <span style={{ fontSize: 12, fontWeight: 900, color: '#f9a8d4', letterSpacing: 1 }}>ЛИДИРУЕТ</span>
@@ -1182,6 +1281,73 @@ function AmbientDay() {
  * Дождь многослойный: дальний план (мелкие, медленные) и передний (крупные, быстрые),
  * каждый шар качается по ветру (sway) и медленно вращается.
  */
+/**
+ * Универсальный «дождь» из иконок.
+ *  - mode='ambient': постоянный мягкий дождь (общее обсуждение);
+ *  - mode='burst'  : короткий плотный всплеск (3 волны) — ночь, речь, голос.
+ * Эмодзи передаются снаружи: ночь — иконка роли, день — иконка игрока.
+ */
+function IconRain({ emojis, mode }: { emojis: string[]; mode: 'burst' | 'ambient' }) {
+  const drops = useMemo(() => {
+    const out: Array<{
+      left: string; emoji: string; size: number;
+      delay: string; dur: string; sway: number; swayDur: string;
+      opacity: number; front: boolean;
+    }> = [];
+    const pick = (i: number) => emojis[i % emojis.length] || '🏔️';
+    const waves = mode === 'burst' ? 2 : 1;
+    const farCount = mode === 'burst' ? 20 : 14;
+    const frontCount = mode === 'burst' ? 8 : 5;
+    for (let w = 0; w < waves; w++) {
+      for (let i = 0; i < farCount; i++) {
+        const k = w * farCount + i;
+        out.push({
+          left: `${(k * 47 + (k % 7) * 6) % 100}%`,
+          emoji: pick(k),
+          size: 16 + (k % 4) * 6,
+          delay: `${w * 2.8 + (k % 11) * 0.45}s`,
+          dur: `${4.2 + (k % 5) * 0.6}s`,
+          sway: 26 + (k % 6) * 14,
+          swayDur: `${2 + (k % 3) * 0.7}s`,
+          opacity: 0.4 + (k % 3) * 0.12,
+          front: false,
+        });
+      }
+      for (let i = 0; i < frontCount; i++) {
+        const k = w * frontCount + i;
+        out.push({
+          left: `${(k * 131 + 13) % 100}%`,
+          emoji: pick(k + 2),
+          size: 42 + (k % 3) * 16,
+          delay: `${w * 2.8 + (k % 6) * 0.8}s`,
+          dur: `${3 + (k % 4) * 0.5}s`,
+          sway: 40 + (k % 4) * 20,
+          swayDur: `${1.6 + (k % 3) * 0.6}s`,
+          opacity: 0.9,
+          front: true,
+        });
+      }
+    }
+    return out;
+  }, [emojis, mode]);
+  const iterations = mode === 'burst' ? 3 : 'infinite';
+  return (
+    <div style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0, overflow: 'hidden' }}>
+      {drops.map((d, i) => (
+        <div key={`drop${i}`} style={{
+          position: 'absolute', left: d.left, top: -70,
+          fontSize: d.size, opacity: d.opacity, zIndex: d.front ? 2 : 1,
+          filter: d.front
+            ? 'drop-shadow(0 6px 16px rgba(0,0,0,0.75))'
+            : 'drop-shadow(0 3px 8px rgba(0,0,0,0.5))',
+          animation: `aul-rain-fall ${d.dur} linear ${d.delay} ${iterations}, aul-rain-sway ${d.swayDur} ease-in-out ${d.delay} ${iterations}`,
+          ['--sway' as any]: `${d.sway}px`,
+        }}>{d.emoji}</div>
+      ))}
+    </div>
+  );
+}
+
 function AmbientVoting() {
   const drops = useMemo(() => {
     const EMOJIS = ['🗳️', '⚖️', '🔥', '😱', '🤔', '👏', '🤫', '💔', '😈', '😇', '👀', '🎭', '🏆', '💀', '🙏', '🎩'];

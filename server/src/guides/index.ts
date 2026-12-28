@@ -381,11 +381,52 @@ const AUL_ROLE_GUIDES: GuideInput[] = [
 ];
 
 /** Засеять гайды по умолчанию (только если кода ещё нет) */
+/** Переименование «Чужаки с гор» → «Альмасты» в старых записях гайдов (разовое, идемпотентно) */
+function renameChuzhakiInGuides(): void {
+  const rows = db.prepare("SELECT id, title, goal, subtitle, phases_json, tips_json, mistakes_json FROM guides").all() as any[];
+  const map: Array<[RegExp, string]> = [
+    [/Чужак из гор/g, 'Альмаст'],
+    [/Чужаки с гор/g, 'Альмасты'],
+    [/Чужаки/g, 'Альмасты'],
+    [/Чужака/g, 'альмаста'],
+    [/Чужаку/g, 'альмасту'],
+    [/Чужаком/g, 'альмастом'],
+    [/Чужаке/g, 'альмасте'],
+    [/Чужак/g, 'Альмаст'],
+    [/чужаков/g, 'альмастов'],
+    [/чужакам/g, 'альмастам'],
+    [/чужаки/g, 'альмасты'],
+    [/чужака/g, 'альмаста'],
+    [/чужаком/g, 'альмастом'],
+    [/чужак/g, 'альмаст'],
+  ];
+  for (const r of rows) {
+    const fields = ['title', 'goal', 'subtitle', 'phases_json', 'tips_json', 'mistakes_json'];
+    const updates: string[] = [];
+    const vals: any[] = [];
+    let changed = false;
+    for (const f of fields) {
+      let v = r[f];
+      if (typeof v !== 'string') continue;
+      for (const [re, to] of map) {
+        if (re.test(v)) { v = v.replace(re, to); changed = true; }
+      }
+      updates.push(`${f} = ?`);
+      vals.push(v);
+    }
+    if (changed) {
+      vals.push(r.id);
+      db.prepare(`UPDATE guides SET ${updates.join(', ')} WHERE id = ?`).run(...vals);
+    }
+  }
+}
+
 export function ensureGuidesSeed(): void {
   tx(() => {
     for (const g of [AUL_GAME_GUIDE, ...AUL_ROLE_GUIDES]) {
       const exists = db.prepare('SELECT 1 FROM guides WHERE code = ?').get(g.code);
       if (!exists) createGuide(g);
     }
+    renameChuzhakiInGuides();
   });
 }

@@ -951,6 +951,13 @@ const game: GameModule = {
           if (tid === playerId) throw new Error('Нельзя голосовать за себя');
           state.votes[playerId] = tid;
         }
+        // Публичное событие: кто проголосовал (голосование открытое, имена можно).
+        // ТВ использует его для «дождя» из иконок проголосовавшего игрока.
+        const voter = playerById(state, playerId);
+        events.push({
+          type: 'vote_cast',
+          data: { userId: playerId, nickname: voter?.nickname || '?', dayNumber: state.dayNumber },
+        });
         const alive = aliveIds(state);
         const allVoted = alive.every(uid => uid in state.votes);
         if (allVoted) {

@@ -136,6 +136,7 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
            ai.name as avatar_name, ai.preview_config as avatar_preview,
            ar.name as avatar_rarity_name, ar.color as avatar_rarity_color,
            an.preview_config as anim_preview,
+           ic.preview_config as icon_preview,
            ps.rating as game_rating, ps.wins as game_wins, ps.matches_played as game_matches
     FROM room_players rp
     JOIN users u ON u.id = rp.user_id
@@ -147,6 +148,8 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
     LEFT JOIN rarities ar ON ar.id = ai.rarity_id
     LEFT JOIN user_equipped ue_a ON ue_a.user_id = u.id AND ue_a.slot = 'animation_set'
     LEFT JOIN items an ON an.id = ue_a.item_id
+    LEFT JOIN user_equipped ue_i ON ue_i.user_id = u.id AND ue_i.slot = 'icon'
+    LEFT JOIN items ic ON ic.id = ue_i.item_id AND ic.category = 'cosmetic_icon'
     LEFT JOIN profile_stats ps ON ps.user_id = u.id
       AND ps.game_module_id = ?
     WHERE rp.room_id = ? AND rp.left_at IS NULL
@@ -168,6 +171,8 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
       try { tp = p.title_preview ? JSON.parse(p.title_preview) : null; } catch {}
       let anim: any = null;
       try { anim = p.anim_preview ? JSON.parse(p.anim_preview) : null; } catch {}
+      let ip: any = null;
+      try { ip = p.icon_preview ? JSON.parse(p.icon_preview) : null; } catch {}
       const rating = typeof p.game_rating === 'number' ? p.game_rating : null;
       const wins = typeof p.game_wins === 'number' ? p.game_wins : null;
       const matches = typeof p.game_matches === 'number' ? p.game_matches : null;
@@ -188,6 +193,9 @@ export function getRoomPublicState(roomId: number): RoomPublicState | null {
         titleRarityColor: p.title_color ?? null,
         titleGlow: tp?.glow !== false,
         animation: anim,
+        iconEmoji: ip?.emoji ?? null,
+        iconColor: ip?.color ?? null,
+        icon: ip?.emoji ? { emoji: ip.emoji, color: ip.color || '#e2e8f0' } : null,
         rating,
         wins,
         matchesPlayed: matches,
@@ -554,12 +562,37 @@ export function finishMatch(
   return { results, rewards, achievements, matchAchievements, awards, bets: betResults, mvp, predictions: predictionResults, rewardsBreakdown };
 }
 
+/**
+ * Экипированные «иконки» игроков комнаты: слот 'icon' (категория cosmetic_icon).
+ * Используются на ТВ: у имени в лобби и в анимации «дождя», когда игрок
+ * говорит или голосует. Ночью иконки игроков НЕ используются — только роль.
+ */
+export function equippedIconMap(roomId: number): Record<number, { emoji: string; color: string }> {
+  const rows = db.prepare(`
+    SELECT rp.user_id, i.preview_config
+    FROM room_players rp
+    JOIN user_equipped ue ON ue.user_id = rp.user_id AND ue.slot = 'icon'
+    JOIN items i ON i.id = ue.item_id AND i.category = 'cosmetic_icon'
+    WHERE rp.room_id = ? AND rp.left_at IS NULL
+  `).all(roomId) as Array<{ user_id: number; preview_config: string | null }>;
+  const out: Record<number, { emoji: string; color: string }> = {};
+  for (const r of rows) {
+    try {
+      const cfg = r.preview_config ? JSON.parse(r.preview_config) : null;
+      if (cfg?.emoji) out[r.user_id] = { emoji: cfg.emoji, color: cfg.color || '#e2e8f0' };
+    } catch { /* кривой preview_config — пропускаем */ }
+  }
+  return out;
+}
+
 export function broadcastGameState(roomId: number, io: any): void {
   const match = activeMatches.get(roomId);
   if (!match) return;
   const mod = gameModules.get(match.moduleId);
   if (!mod) return;
-  io.to(`room:${roomId}`).emit('game:public', mod.getPublicView(match.state));
+  const pv = mod.getPublicView(match.state);
+  pv.icons = equippedIconMap(roomId);
+  io.to(`room:${roomId}`).emit('game:public', pv);
   const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(roomId) as { user_id: number }[];
   for (const p of players) {
     io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(match.state, p.user_id));
@@ -578,7 +611,18 @@ export function broadcastMatchUpdate(
   const mod = gameModules.get(moduleId);
   if (!mod) return;
 
-  io.to(`room:${roomId}`).emit('game:public', mod.getPublicView(state));
+  const pv = mod.getPublicView(state);
+  // Экипированные иконки игроков (для лобби-дождя, речей и голосования на ТВ)
+  pv.icons = equippedIconMap(roomId);
+  // Обогащаем публичные события иконкой игрока: speech_start/vote_cast —
+  // дневные, публичные события, имена там уже открыты.
+  const icons = pv.icons;
+  for (const ev of events || []) {
+    if ((ev?.type === 'speech_start' || ev?.type === 'vote_cast') && ev.data?.userId != null) {
+      ev.data.icon = icons[ev.data.userId] || null;
+    }
+  }
+  io.to(`room:${roomId}`).emit('game:public', pv);
 
   const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL')
     .all(roomId) as { user_id: number }[];

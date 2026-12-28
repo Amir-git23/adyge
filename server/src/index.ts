@@ -6,6 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { config } from './config.ts';
 import { db, ensureDefaultSettings, ensureRolesAndAdmin } from './db/db.ts';
+import { ensureShopIconItems } from './items/catalog.ts';
 import { authRouter } from './auth/routes.ts';
 import { roomsRouter } from './rooms/routes.ts';
 import { adminRouter } from './admin/routes.ts';
@@ -38,6 +39,7 @@ async function main() {
   ensureDefaultRules();
   ensureAchievementsSeed();
   ensureGuidesSeed();
+  ensureShopIconItems();
   await ensureRolesAndAdmin();
   await loadGameModules();
 

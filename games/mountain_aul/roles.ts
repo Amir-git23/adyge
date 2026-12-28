@@ -8,7 +8,7 @@ export type IconKey =
   | 'mountain' | 'dagger' | 'eagle' | 'horse' | 'saber' | 'crown'
   | 'papakha' | 'hood' | 'jug' | 'path' | 'moon' | 'sun'
   | 'scroll' | 'urn' | 'trophy' | 'flame' | 'cards' | 'scales'
-  | 'medal' | 'person';
+  | 'medal' | 'person' | 'snowman';
 
 export interface RoleDef {
   id: RoleId;
@@ -36,8 +36,8 @@ export const ROLES: Record<RoleId, RoleDef> = {
     id: 'mafia',
     name: 'Альмаст',
     shortName: 'Альмаст',
-    icon: 'dagger',
-    emoji: '🌑',
+    icon: 'snowman',
+    emoji: '☃️',
     team: 'mafia',
     description: 'Ты — альмаст. Каждую ночь ты выбираешь жертву. Цель — уничтожить всех мирных. Днём притворяйся своим.',
     nightAction: true,

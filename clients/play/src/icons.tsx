@@ -7,7 +7,7 @@ export type IconKey =
   | 'mountain' | 'dagger' | 'eagle' | 'horse' | 'saber' | 'crown'
   | 'papakha' | 'hood' | 'jug' | 'path' | 'moon' | 'sun'
   | 'scroll' | 'urn' | 'trophy' | 'flame' | 'cards' | 'scales'
-  | 'medal' | 'person' | 'chat' | 'coins';
+  | 'medal' | 'person' | 'chat' | 'coins' | 'snowman';
 
 const PATHS: Record<IconKey, JSX.Element> = {
   mountain: (
@@ -59,6 +59,33 @@ const PATHS: Record<IconKey, JSX.Element> = {
       <path d="M6.5 12 C6.5 8 8.3 5.8 12 5.8 C15.7 5.8 17.5 8 17.5 12" />
       <path d="M5 12 H19 V15.2 C19 16.8 17.2 17.8 12 17.8 C6.8 17.8 5 16.8 5 15.2 Z" />
       <path d="M8 13.5 V16.2 M10.5 13.8 V16.4 M13.5 13.8 V16.4 M16 13.5 V16.2" />
+    </>
+  ),
+  // Альмасты — снежный человек: круглая голова в шапке, снежное тело, лапы-ветки
+  snowman: (
+    <>
+      {/* шапка-башлык */}
+      <path d="M9.2 5.6 C9.2 3.6 10.4 2.4 12 2.4 C13.6 2.4 14.8 3.6 14.8 5.6 L14.8 6.4 L9.2 6.4 Z" />
+      <path d="M8.4 6.4 H15.6" />
+      {/* голова */}
+      <circle cx="12" cy="9.4" r="3" />
+      {/* глаза-угольки */}
+      <circle cx="10.9" cy="8.8" r="0.45" fill="currentColor" stroke="none" />
+      <circle cx="13.1" cy="8.8" r="0.45" fill="currentColor" stroke="none" />
+      {/* морковка-нос */}
+      <path d="M12 9.6 L13.6 10.1 L12 10.6 Z" />
+      {/* тело — снежный ком */}
+      <circle cx="12" cy="16.4" r="4.6" />
+      {/* пуговицы */}
+      <circle cx="12" cy="14.8" r="0.5" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="17" r="0.5" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="19.2" r="0.5" fill="currentColor" stroke="none" />
+      {/* лапы-ветки */}
+      <path d="M7.4 14.6 L4.6 12.6 M4.6 12.6 L3.6 13.4" />
+      <path d="M16.6 14.6 L19.4 12.6 M19.4 12.6 L20.4 13.4" />
+      {/* снежинки вокруг */}
+      <path d="M3.4 8.2 L4.8 8.2 M4.1 7.5 L4.1 8.9" />
+      <path d="M19.6 18.2 L21 18.2 M20.3 17.5 L20.3 18.9" />
     </>
   ),
   hood: (
@@ -194,7 +221,7 @@ export function RoleIcon({ role, size = 24, color, style }: {
   role: string; size?: number; color?: string; style?: CSSProperties;
 }) {
   const map: Record<string, IconKey> = {
-    civilian: 'mountain', mafia: 'dagger', commissar: 'eagle',
+    civilian: 'mountain', mafia: 'snowman', commissar: 'eagle',
     doctor: 'jug', mistress: 'hood', tamada: 'papakha',
   };
   return <Icon name={map[role] || 'person'} size={size} color={color} style={style} />;
