@@ -300,6 +300,10 @@ function aliveIds(state: AulState): number[] {
 }
 
 function isAlive(state: AulState, userId: number): boolean {
+  // Живой = есть в партии И не погиб. Без проверки на участие любой несуществующий
+  // id (например, 999999) считался «живым»: мафия могла «убить» призрака,
+  // а голос за несуществующего игрока принимался.
+  if (!state.players.some(p => p.userId === userId)) return false;
   return !state.deaths.some(d => d.userId === userId);
 }
 
@@ -1176,6 +1180,9 @@ const game: GameModule = {
     return {
       phase: state.phase,
       phaseEndsAt: state.phaseEndsAt,
+      // Часы сервера в момент отправки: клиенты вычисляют смещение своих часов и
+      // считают остаток на серверной сетке — ТВ и телефоны показывают одно число
+      serverNow: Date.now(),
       // Серверные секунды: клиенты считают остаток по ним, а не по своим часам
       phaseSecondsLeft: phaseSecondsLeftFor(state),
       phaseTotalSeconds: phaseTotalFor(state),
@@ -1328,6 +1335,7 @@ const game: GameModule = {
     return {
       phase: state.phase,
       phaseEndsAt: state.phaseEndsAt,
+      serverNow: Date.now(),
       dayNumber: state.dayNumber,
       isAlive: alive,
       myRole: role,

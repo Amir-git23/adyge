@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { api } from './api';
 import { UsersTab } from './tabs/UsersTab';
 import { NicknameRequestsTab } from './tabs/NicknameRequestsTab';
@@ -17,12 +17,91 @@ import { GuidesTab } from './tabs/GuidesTab';
 import {
   Sparkline, CircularGauge, MultiRing, MiniBarChart, AreaChart, DotMeter, cardStyle,
 } from './components/charts';
+import {
+  IconHome, IconGamepad, IconTrophy, IconBook, IconUsers, IconPencil, IconGem, IconBox, IconGift,
+  IconStore, IconTicket, IconMedal, IconSliders, IconCoins, IconChart, IconClock,
+  IconChevronDown, IconLogout, IconUser,
+} from './components/icons';
+import './styles/shell.css';
 
 type Tab = 'overview' | 'analytics' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'achievements' | 'guides' | 'history' | 'settings';
+type GroupId = 'game' | 'people' | 'shop' | 'rare';
+
+interface NavItem { id: Tab; label: string; icon: (p: { size?: number }) => JSX.Element }
+interface NavGroup { id: GroupId; title: string; short: string; color: string; items: NavItem[] }
+
+/**
+ * Четыре тематические группы — по углам экрана:
+ * левая рейка — «Игра» (сверху) и «Люди» (снизу), правая — «Магазин и предметы» (сверху)
+ * и «Редко используемое» (снизу). Бэкапы живут внутри раздела «Настройки».
+ */
+const GROUPS: Record<GroupId, NavGroup> = {
+  game: {
+    id: 'game', title: 'Игра', short: 'Игра', color: '#22d3ee',
+    items: [
+      { id: 'overview', label: 'Главная', icon: IconHome },
+      { id: 'rooms', label: 'Комнаты и игры', icon: IconGamepad },
+      { id: 'tournaments', label: 'Турниры', icon: IconTrophy },
+      { id: 'guides', label: 'Гайды', icon: IconBook },
+    ],
+  },
+  people: {
+    id: 'people', title: 'Люди', short: 'Люди', color: '#4ade80',
+    items: [
+      { id: 'users', label: 'Пользователи', icon: IconUsers },
+      { id: 'nickname-requests', label: 'Заявки на ник', icon: IconPencil },
+    ],
+  },
+  shop: {
+    id: 'shop', title: 'Магазин и предметы', short: 'Магазин', color: '#f59e0b',
+    items: [
+      { id: 'items', label: 'Предметы', icon: IconGem },
+      { id: 'cases', label: 'Кейсы', icon: IconBox },
+      { id: 'collective-cases', label: 'Коллективные кейсы', icon: IconGift },
+      { id: 'bazaar', label: 'Бэзэр', icon: IconStore },
+      { id: 'promos', label: 'Промокоды', icon: IconTicket },
+      { id: 'achievements', label: 'Достижения', icon: IconMedal },
+    ],
+  },
+  rare: {
+    id: 'rare', title: 'Редко используемое', short: 'Прочее', color: '#a78bfa',
+    items: [
+      { id: 'settings', label: 'Настройки', icon: IconSliders },
+      { id: 'economy', label: 'Экономика', icon: IconCoins },
+      { id: 'analytics', label: 'Аналитика', icon: IconChart },
+      { id: 'history', label: 'История', icon: IconClock },
+    ],
+  },
+};
+
+const GROUP_ORDER: GroupId[] = ['game', 'people', 'shop', 'rare'];
+const DEFAULT_TAB: Tab = 'overview';
+const TAB_IDS: readonly string[] = GROUP_ORDER.flatMap(g => GROUPS[g].items.map(i => i.id));
+
+/** Текущий раздел из адреса (#tournaments); неизвестный или пустой хэш — «Главная» */
+function tabFromHash(): Tab {
+  const h = window.location.hash.replace(/^#\/?/, '');
+  return TAB_IDS.includes(h) ? (h as Tab) : DEFAULT_TAB;
+}
+
+/** Группа и пункт, которым принадлежит раздел */
+function locate(id: Tab): { group: NavGroup; item: NavItem } {
+  for (const gid of GROUP_ORDER) {
+    const group = GROUPS[gid];
+    const item = group.items.find(i => i.id === id);
+    if (item) return { group, item };
+  }
+  return { group: GROUPS.game, item: GROUPS.game.items[0] };
+}
+
+const cs = (...parts: Array<string | false | undefined>) => parts.filter(Boolean).join(' ');
 
 export default function App() {
   const [admin, setAdmin] = useState<any>(null);
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTabState] = useState<Tab>(tabFromHash);
+  const [openMenu, setOpenMenu] = useState<GroupId | null>(null);
+  const contentRef = useRef<HTMLElement>(null);
+  const menuBarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     (async () => {
@@ -33,90 +112,189 @@ export default function App() {
     })();
   }, []);
 
+  // Назад/вперёд и ручной ввод адреса
+  useEffect(() => {
+    const onHash = () => setTabState(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  // Раздел фиксируется в адресе (#tab), чтобы F5 не сбрасывал выбор
+  const setTab = useCallback((t: Tab) => {
+    setOpenMenu(null);
+    setTabState(t);
+    if (tabFromHash() !== t) window.location.hash = t;
+  }, []);
+
+  // Новый раздел открывается с начала страницы
+  useEffect(() => { contentRef.current?.scrollTo({ top: 0, left: 0 }); }, [tab]);
+
+  // Клик мимо меню или Escape закрывает выпадающий список (узкая раскладка)
+  useEffect(() => {
+    if (!openMenu) return;
+    const onDown = (e: PointerEvent) => {
+      if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) setOpenMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenMenu(null); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openMenu]);
+
+  const { group, item } = locate(tab);
+  useEffect(() => { document.title = `${item.label} — Адыгэ, панель ведущего`; }, [item.label]);
+
+  async function logout() {
+    try { await api('/api/admin/logout', { method: 'POST' }); } catch {}
+    setAdmin(null);
+  }
+
   if (!admin) return <LoginScreen onLogin={setAdmin} />;
 
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', background: '#080b16', color: '#e8ecf5' }}>
-      <aside style={{
-        width: 250, background: 'linear-gradient(180deg, #0f1429 0%, #0a0e1f 100%)',
-        borderRight: '1px solid #1c2242', padding: 20, display: 'flex', flexDirection: 'column', gap: 4,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 28 }}>
-          <div style={{
-            width: 38, height: 38, borderRadius: 12,
-            background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontWeight: 800, fontSize: 18, color: '#fff',
-            boxShadow: '0 0 20px rgba(236,72,153,0.45)',
-          }}>А</div>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: 1 }}>АДЫГЭ</div>
-            <div style={{ fontSize: 10, opacity: 0.5 }}>ADMIN PANEL</div>
+    <div className="shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">А</div>
+          <div className="brand-text">
+            <span className="brand-name">АДЫГЭ</span>
+            <span className="brand-sub">Панель ведущего</span>
           </div>
         </div>
-        <NavBtn active={tab === 'overview'} onClick={() => setTab('overview')} icon="📊">Главная</NavBtn>
-        <NavBtn active={tab === 'analytics'} onClick={() => setTab('analytics')} icon="📈">Аналитика</NavBtn>
-        <NavBtn active={tab === 'users'} onClick={() => setTab('users')} icon="👥">Пользователи</NavBtn>
-        <NavBtn active={tab === 'nickname-requests'} onClick={() => setTab('nickname-requests')} icon="✏️">Заявки на ник</NavBtn>
-        <NavBtn active={tab === 'bazaar'} onClick={() => setTab('bazaar')} icon="🏪">Бэзэр</NavBtn>
-        <NavBtn active={tab === 'tournaments'} onClick={() => setTab('tournaments')} icon="🏆">Турниры</NavBtn>
-        <NavBtn active={tab === 'collective-cases'} onClick={() => setTab('collective-cases')} icon="🎁">Коллективные кейсы</NavBtn>
-        <NavBtn active={tab === 'rooms'} onClick={() => setTab('rooms')} icon="🎮">Комнаты и игры</NavBtn>
-        <NavBtn active={tab === 'economy'} onClick={() => setTab('economy')} icon="💰">Экономика</NavBtn>
-        <NavBtn active={tab === 'items'} onClick={() => setTab('items')} icon="💎">Предметы</NavBtn>
-        <NavBtn active={tab === 'cases'} onClick={() => setTab('cases')} icon="🎁">Кейсы</NavBtn>
-        <NavBtn active={tab === 'promos'} onClick={() => setTab('promos')} icon="🏷️">Промокоды</NavBtn>
-        <NavBtn active={tab === 'achievements'} onClick={() => setTab('achievements')} icon="🏆">Достижения</NavBtn>
-        <NavBtn active={tab === 'guides'} onClick={() => setTab('guides')} icon="📖">Гайды</NavBtn>
-        <NavBtn active={tab === 'history'} onClick={() => setTab('history')} icon="🕘">История</NavBtn>
-        <NavBtn active={tab === 'settings'} onClick={() => setTab('settings')} icon="⚙️">Настройки</NavBtn>
-        <div style={{ flex: 1 }} />
-        <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 8 }}>👤 {admin.nickname}</div>
-        <button onClick={async () => {
-          await api('/api/admin/logout', { method: 'POST' });
-          setAdmin(null);
-        }} style={{
-          padding: 10, background: 'rgba(34,211,238,0.1)', color: '#22d3ee',
-          border: '1px solid rgba(34,211,238,0.35)', borderRadius: 10, fontWeight: 600,
-        }}>
-          Выйти
-        </button>
-      </aside>
 
-      <main style={{ flex: 1, padding: 28, overflow: 'auto' }}>
-        {tab === 'overview' && <OverviewTab />}
-        {tab === 'analytics' && <AnalyticsTab />}
-        {tab === 'users' && <UsersTab />}
-        {tab === 'nickname-requests' && <NicknameRequestsTab />}
-        {tab === 'bazaar' && <BazaarTab />}
-        {tab === 'tournaments' && <TournamentsTab />}
-        {tab === 'collective-cases' && <CollectiveCasesTab />}
-        {tab === 'rooms' && <RoomsTab />}
-        {tab === 'economy' && <EconomyTab />}
-        {tab === 'items' && <ItemsTab />}
-        {tab === 'cases' && <CasesTab />}
-        {tab === 'promos' && <PromosTab />}
-        {tab === 'achievements' && <AchievementsTab />}
-        {tab === 'guides' && <GuidesTab />}
-        {tab === 'history' && <HistoryTab />}
-        {tab === 'settings' && <SettingsTab />}
-      </main>
+        <MenuBar current={tab} open={openMenu} onToggle={setOpenMenu} onSelect={setTab} rootRef={menuBarRef} />
+
+        <div className="indicator" title="Текущий раздел">
+          <span className="indicator-dot" style={{ background: group.color, boxShadow: `0 0 6px ${group.color}` }} />
+          <span className="indicator-group">{group.title}</span>
+          <span className="indicator-sep">/</span>
+          <span className="indicator-current">{item.label}</span>
+        </div>
+
+        <div className="topbar-end">
+          <span className="user-chip" title={`Вы вошли как ${admin.nickname}`}>
+            <IconUser size={18} />
+            <span>{admin.nickname}</span>
+          </span>
+          <button type="button" className="btn-logout" onClick={logout}>
+            <IconLogout size={18} />Выйти
+          </button>
+        </div>
+      </header>
+
+      <div className="shell-body">
+        <nav className="rail rail--left" aria-label="Разделы «Игра» и «Люди»">
+          <RailGroup group={GROUPS.game} tab={tab} onSelect={setTab} />
+          <div className="rail-spacer" />
+          <RailGroup group={GROUPS.people} tab={tab} onSelect={setTab} />
+        </nav>
+
+        <main className="content" ref={contentRef}>
+          {tab === 'overview' && <OverviewTab />}
+          {tab === 'analytics' && <AnalyticsTab />}
+          {tab === 'users' && <UsersTab />}
+          {tab === 'nickname-requests' && <NicknameRequestsTab />}
+          {tab === 'bazaar' && <BazaarTab />}
+          {tab === 'tournaments' && <TournamentsTab />}
+          {tab === 'collective-cases' && <CollectiveCasesTab />}
+          {tab === 'rooms' && <RoomsTab />}
+          {tab === 'economy' && <EconomyTab />}
+          {tab === 'items' && <ItemsTab />}
+          {tab === 'cases' && <CasesTab />}
+          {tab === 'promos' && <PromosTab />}
+          {tab === 'achievements' && <AchievementsTab />}
+          {tab === 'guides' && <GuidesTab />}
+          {tab === 'history' && <HistoryTab />}
+          {tab === 'settings' && <SettingsTab />}
+        </main>
+
+        <nav className="rail rail--right" aria-label="Разделы магазина и редкие">
+          <RailGroup group={GROUPS.shop} tab={tab} onSelect={setTab} />
+          <div className="rail-spacer" />
+          <RailGroup group={GROUPS.rare} tab={tab} onSelect={setTab} />
+        </nav>
+      </div>
     </div>
   );
 }
 
-function NavBtn({ active, onClick, children, icon }: any) {
+/** Группа разделов: приглушённый заголовок + вертикальная стопка пилюль */
+function RailGroup({ group, tab, onSelect }: { group: NavGroup; tab: Tab; onSelect: (t: Tab) => void }) {
   return (
-    <button onClick={onClick} style={{
-      padding: '11px 14px', textAlign: 'left', fontSize: 14,
-      display: 'flex', alignItems: 'center', gap: 10,
-      background: active ? 'linear-gradient(90deg, rgba(34,211,238,0.22), rgba(139,92,246,0.12))' : 'transparent',
-      color: active ? '#22d3ee' : '#a9b2cc',
-      border: active ? '1px solid rgba(34,211,238,0.3)' : '1px solid transparent',
-      borderRadius: 10, fontWeight: active ? 700 : 500, cursor: 'pointer',
-    }}>
-      <span>{icon}</span><span>{children}</span>
-    </button>
+    <section className="rail-group" aria-label={group.title} style={{ '--group-color': group.color } as CSSProperties}>
+      <div className="group-title"><span className="group-dot" /><span>{group.title}</span></div>
+      {group.items.map(it => {
+        const active = it.id === tab;
+        return (
+          <button
+            key={it.id} type="button" title={it.label} data-tab={it.id}
+            className={cs('pill', active && 'pill--active')}
+            aria-current={active ? 'page' : undefined}
+            onClick={() => onSelect(it.id)}
+          >
+            <it.icon size={20} />
+            <span className="pill-label">{it.label}</span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
+interface MenuBarProps {
+  current: Tab;
+  open: GroupId | null;
+  onToggle: (id: GroupId | null) => void;
+  onSelect: (t: Tab) => void;
+  rootRef: RefObject<HTMLDivElement>;
+}
+
+/** Четыре «меню»-кнопки вместо реек на ширине < 1100 px */
+function MenuBar({ current, open, onToggle, onSelect, rootRef }: MenuBarProps) {
+  const lastIdx = GROUP_ORDER.length - 1;
+  return (
+    <div className="menu-bar" ref={rootRef}>
+      {GROUP_ORDER.map((id, idx) => {
+        const g = GROUPS[id];
+        const isOpen = open === id;
+        const inGroup = g.items.some(it => it.id === current);
+        return (
+          <div key={id} className={cs('menu', idx === lastIdx && 'menu--right')}>
+            <button
+              type="button"
+              className={cs('menu-btn', inGroup && !isOpen && 'menu-btn--active')}
+              aria-expanded={isOpen} aria-haspopup="menu" aria-controls={`menu-${id}`}
+              onClick={() => onToggle(isOpen ? null : id)}
+            >
+              <span className="group-dot" style={{ '--group-color': g.color } as CSSProperties} />
+              <span>{g.short}</span>
+              <span className="chevron"><IconChevronDown size={16} /></span>
+            </button>
+            {isOpen && (
+              <div id={`menu-${id}`} className="menu-dropdown" role="menu" aria-label={g.title}>
+                <div className="menu-dropdown-title">{g.title}</div>
+                {g.items.map(it => {
+                  const active = it.id === current;
+                  return (
+                    <button
+                      key={it.id} type="button" role="menuitemradio" aria-checked={active} data-tab={it.id}
+                      className={cs('pill', active && 'pill--active')}
+                      onClick={() => onSelect(it.id)}
+                    >
+                      <it.icon size={20} />
+                      <span className="pill-label">{it.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -146,18 +324,19 @@ function LoginScreen({ onLogin }: any) {
             width: 52, height: 52, margin: '0 auto 12px', borderRadius: 16,
             background: 'linear-gradient(135deg, #ec4899, #8b5cf6)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontWeight: 800, fontSize: 24, boxShadow: '0 0 24px rgba(236,72,153,0.5)',
+            fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 28, boxShadow: '0 0 24px rgba(236,72,153,0.5)',
           }}>А</div>
-          <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: 3 }}>АДЫГЭ · АДМИН</div>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, letterSpacing: 3 }}>АДЫГЭ</div>
+          <div style={{ fontSize: 12, color: '#9aa3bd', letterSpacing: 2, marginTop: 4 }}>ПАНЕЛЬ ВЕДУЩЕГО</div>
         </div>
-        <label style={{ fontSize: 12, opacity: 0.7 }}>Ник</label>
+        <label style={{ fontSize: 12, color: '#9aa3bd' }}>Ник</label>
         <input value={nickname} onChange={e => setNickname(e.target.value)} style={inputDark} />
-        <label style={{ fontSize: 12, opacity: 0.7, marginTop: 14, display: 'block' }}>PIN</label>
+        <label style={{ fontSize: 12, color: '#9aa3bd', marginTop: 14, display: 'block' }}>PIN</label>
         <input value={pin} onChange={e => setPin(e.target.value)} type="password" style={inputDark} />
-        {err && <div style={{ color: '#f87171', marginTop: 10, fontSize: 13 }}>{err}</div>}
+        {err && <div style={{ color: '#f87171', marginTop: 10, fontSize: 14 }}>{err}</div>}
         <button onClick={submit} style={{
           marginTop: 22, width: '100%', padding: 14, fontSize: 15, fontWeight: 700,
-          background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)', color: '#fff',
+          background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)', color: '#06121a',
           border: 'none', borderRadius: 12, cursor: 'pointer',
           boxShadow: '0 8px 24px rgba(34,211,238,0.35)',
         }}>Войти</button>
@@ -167,6 +346,11 @@ function LoginScreen({ onLogin }: any) {
 }
 
 // ==================== OVERVIEW (адаптация 2-го референса) ====================
+
+/** Ряды дашборда переносятся на узком содержимом, а одинокая карточка растягивается на всю ширину */
+const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 18 };
+const flexCard: CSSProperties = { ...cardStyle, flex: '1 1 280px', minWidth: 0 };
+const kpiCard: CSSProperties = { ...flexCard, flex: '1 1 170px', position: 'relative', overflow: 'hidden' };
 
 function OverviewTab() {
   const [data, setData] = useState<any>(null);
@@ -189,20 +373,22 @@ function OverviewTab() {
   return (
     <div>
       {/* Шапка */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 22 }}>
         <div>
-          <div style={{ fontSize: 26, fontWeight: 800 }}>Дашборд платформы</div>
-          <div style={{ fontSize: 13, opacity: 0.6 }}>Сводка активности «Адыгэ» в реальном времени</div>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 700, lineHeight: 1.2, margin: 0 }}>
+            Дашборд платформы
+          </h1>
+          <div style={{ fontSize: 14, color: '#9aa3bd', marginTop: 4 }}>Сводка активности «Адыгэ» в реальном времени</div>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <Pill color="#22d3ee">Онлайн: {data.onlineCount}</Pill>
-          <Pill color="#8b5cf6">Комнат: {data.roomsActive}</Pill>
+          <Pill color="#a78bfa">Комнат: {data.roomsActive}</Pill>
           <Pill color="#ec4899">Жьгъе: {data.currencyInCirculation}</Pill>
         </div>
       </div>
 
       {/* Верхний ряд: 4 KPI со спарклайнами */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 18 }}>
+      <div style={rowStyle}>
         <KpiCard
           title="Пользователи" value={data.usersTotal} sub={`Онлайн ${onlinePct}%`}
           color="#22d3ee" series={txSeries}
@@ -210,7 +396,7 @@ function OverviewTab() {
         <KpiCard
           title="Матчи (7 дн.)" value={matchesSeries.reduce((a: number, b: number) => a + b, 0)}
           sub={`Всего комнат: ${data.roomsTotal}`}
-          color="#8b5cf6" series={matchesSeries}
+          color="#a78bfa" series={matchesSeries}
         />
         <KpiCard
           title="Оборот жьгъе" value={data.currencyInCirculation}
@@ -225,8 +411,8 @@ function OverviewTab() {
       </div>
 
       {/* Средний ряд: круги, мульти-ринг, статус */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.2fr 1fr', gap: 16, marginBottom: 18 }}>
-        <div style={cardStyle}>
+      <div style={rowStyle}>
+        <div style={flexCard}>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>Активность игроков</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
             <CircularGauge
@@ -243,7 +429,7 @@ function OverviewTab() {
           </div>
         </div>
 
-        <div style={cardStyle}>
+        <div style={flexCard}>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>Сводка модулей</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
             <div style={{ position: 'relative' }}>
@@ -252,7 +438,7 @@ function OverviewTab() {
                 rings={[
                   { value: data.system.activeItems, max: Math.max(10, data.system.activeItems), color: '#22d3ee' },
                   { value: data.system.activeCases, max: Math.max(5, data.system.activeCases), color: '#ec4899' },
-                  { value: data.system.ruleCount, max: Math.max(5, data.system.ruleCount), color: '#8b5cf6' },
+                  { value: data.system.ruleCount, max: Math.max(5, data.system.ruleCount), color: '#a78bfa' },
                 ]}
               />
               <div style={{
@@ -265,12 +451,12 @@ function OverviewTab() {
             <div style={{ flex: 1 }}>
               <RowStat label="Предметов" value={data.system.activeItems} color="#22d3ee" />
               <RowStat label="Кейсов" value={data.system.activeCases} color="#ec4899" />
-              <RowStat label="Правил экономики" value={data.system.ruleCount} color="#8b5cf6" />
+              <RowStat label="Правил экономики" value={data.system.ruleCount} color="#a78bfa" />
             </div>
           </div>
         </div>
 
-        <div style={cardStyle}>
+        <div style={flexCard}>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 14 }}>Состояние сервера</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <CircularGauge
@@ -280,7 +466,7 @@ function OverviewTab() {
             <div style={{ flex: 1 }}>
               <DotMeterRow label="Память" percent={memPct} color="#ec4899" />
               <DotMeterRow label="Бэкапы" percent={Math.min(100, (data.system.backupsCount || 0) * 20)} color="#22d3ee" />
-              <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
+              <div style={{ fontSize: 12, opacity: 0.6, marginTop: 6 }}>
                 Uptime: {formatUptime(data.system.uptimeSec)} · Node {data.system.nodeVersion}
               </div>
             </div>
@@ -289,8 +475,8 @@ function OverviewTab() {
       </div>
 
       {/* Графики: столбики + площадь */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 18 }}>
-        <div style={cardStyle}>
+      <div style={rowStyle}>
+        <div style={flexCard}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={{ fontSize: 14, fontWeight: 700 }}>Недельная активность (матчи)</div>
             <div style={{ fontSize: 12, color: '#22d3ee' }}>7 дней</div>
@@ -298,21 +484,21 @@ function OverviewTab() {
           <MiniBarChart data={matchesSeries} labels={labels} color="#22d3ee" height={140} />
         </div>
 
-        <div style={cardStyle}>
+        <div style={flexCard}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={{ fontSize: 14, fontWeight: 700 }}>Оборот жьгъе по дням</div>
             <div style={{ fontSize: 12, color: '#ec4899' }}>{data.txVolume} всего</div>
           </div>
           <AreaChart data={balanceSeries} color="#ec4899" height={150} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 11, opacity: 0.5 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, opacity: 0.6 }}>
             {labels.map((l: string, i: number) => <span key={i}>{l}</span>)}
           </div>
         </div>
       </div>
 
       {/* Нижний ряд: редкости, топ игроков, последние события */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr', gap: 16 }}>
-        <div style={cardStyle}>
+      <div style={{ ...rowStyle, marginBottom: 0 }}>
+        <div style={flexCard}>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Дропы по редкостям</div>
           {(data.rarities || []).map((r: any) => {
             const total = data.rarities.reduce((s: number, x: any) => s + x.count, 0) || 1;
@@ -329,23 +515,23 @@ function OverviewTab() {
               </div>
             );
           })}
-          {(!data.rarities || data.rarities.length === 0) && <div style={{ opacity: 0.5, fontSize: 12 }}>Нет данных</div>}
+          {(!data.rarities || data.rarities.length === 0) && <div style={{ opacity: 0.6, fontSize: 12 }}>Нет данных</div>}
         </div>
 
-        <div style={cardStyle}>
+        <div style={flexCard}>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Топ по балансу</div>
           {(data.topUsers || []).map((u: any, idx: number) => (
             <div key={u.id} style={{
               display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-              padding: '7px 0', borderBottom: '1px solid #1a2040', fontSize: 13,
+              padding: '7px 0', borderBottom: '1px solid #1a2040', fontSize: 14,
             }}>
-              <span><span style={{ opacity: 0.5, marginRight: 6 }}>#{idx + 1}</span>{u.nickname}</span>
+              <span><span style={{ opacity: 0.6, marginRight: 6 }}>#{idx + 1}</span>{u.nickname}</span>
               <span style={{ color: '#22d3ee', fontWeight: 700 }}>{u.balance} жьгъе</span>
             </div>
           ))}
         </div>
 
-        <div style={cardStyle}>
+        <div style={flexCard}>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Последние действия админов</div>
           {(data.recentAudit || []).slice(0, 6).map((a: any) => (
             <div key={a.id} style={{
@@ -354,7 +540,7 @@ function OverviewTab() {
             }}>
               <span style={{
                 width: 8, height: 8, borderRadius: '50%',
-                background: a.action.includes('block') ? '#f87171' : a.action.includes('backup') ? '#22d3ee' : '#8b5cf6',
+                background: a.action.includes('block') ? '#f87171' : a.action.includes('backup') ? '#22d3ee' : '#a78bfa',
                 boxShadow: '0 0 8px currentColor',
               }} />
               <div style={{ flex: 1 }}>
@@ -363,7 +549,7 @@ function OverviewTab() {
               </div>
             </div>
           ))}
-          {(!data.recentAudit || data.recentAudit.length === 0) && <div style={{ opacity: 0.5, fontSize: 12 }}>Пока пусто</div>}
+          {(!data.recentAudit || data.recentAudit.length === 0) && <div style={{ opacity: 0.6, fontSize: 12 }}>Пока пусто</div>}
         </div>
       </div>
     </div>
@@ -372,10 +558,10 @@ function OverviewTab() {
 
 function KpiCard({ title, value, sub, color, series }: any) {
   return (
-    <div style={{ ...cardStyle, position: 'relative', overflow: 'hidden' }}>
-      <div style={{ fontSize: 12, opacity: 0.65, marginBottom: 6 }}>{title}</div>
-      <div style={{ fontSize: 28, fontWeight: 800, color }}>{value}</div>
-      <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 10 }}>{sub}</div>
+    <div style={kpiCard}>
+      <div style={{ fontSize: 12, color: '#9aa3bd', marginBottom: 6 }}>{title}</div>
+      <div style={{ fontSize: 28, fontWeight: 800, color, fontFamily: 'var(--font-display)' }}>{value}</div>
+      <div style={{ fontSize: 12, color: '#9aa3bd', marginBottom: 10 }}>{sub}</div>
       <Sparkline data={series && series.length ? series : [0, 1, 0, 1]} color={color} height={36} />
     </div>
   );
@@ -383,7 +569,7 @@ function KpiCard({ title, value, sub, color, series }: any) {
 
 function RowStat({ label, value, color }: any) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 13 }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontSize: 14 }}>
       <span style={{ opacity: 0.7 }}>{label}</span>
       <span style={{ color, fontWeight: 700 }}>{value}</span>
     </div>
@@ -393,7 +579,7 @@ function RowStat({ label, value, color }: any) {
 function DotMeterRow({ label, percent, color }: any) {
   return (
     <div style={{ marginBottom: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
         <span style={{ opacity: 0.65 }}>{label}</span>
         <span style={{ color }}>{percent}%</span>
       </div>
@@ -490,14 +676,14 @@ function EconomyTab() {
         <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>Правила ({rules.length})</div>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
-            <tr style={{ textAlign: 'left', opacity: 0.6, fontSize: 12 }}>
+            <tr style={{ textAlign: 'left', fontSize: 12 }}>
               <th style={th}>ID</th><th style={th}>Scope</th><th style={th}>Область</th>
               <th style={th}>Событие</th><th style={th}>Сумма</th><th style={th}>Активно</th><th style={th}></th>
             </tr>
           </thead>
           <tbody>
             {rules.map(r => (
-              <tr key={r.id} style={{ borderTop: '1px solid #1a2040', fontSize: 13 }}>
+              <tr key={r.id} style={{ borderTop: '1px solid #1a2040', fontSize: 14 }}>
                 <td style={td}>{r.id}</td>
                 <td style={td}>{r.scope}</td>
                 <td style={td}>
@@ -512,7 +698,7 @@ function EconomyTab() {
                   <button onClick={() => toggle(r.id, !r.active)} style={smallBtn}>
                     {r.active ? 'Off' : 'On'}
                   </button>{' '}
-                  <button onClick={() => remove(r.id)} style={{ ...smallBtn, background: '#f87171', color: '#fff' }}>
+                  <button onClick={() => remove(r.id)} style={{ ...smallBtn, background: '#f87171', color: '#0b0d12' }}>
                     Удалить
                   </button>
                 </td>
@@ -528,12 +714,12 @@ function EconomyTab() {
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
 const td: CSSProperties = { padding: '9px 10px' };
 const inputDark: CSSProperties = {
-  padding: 10, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5',
+  padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5',
   border: '1px solid #242b52', borderRadius: 9, outline: 'none',
 };
 const btnPrimary: CSSProperties = {
-  padding: '10px 18px', fontSize: 13, fontWeight: 700,
-  background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)', color: '#fff',
+  padding: '10px 18px', fontSize: 14, fontWeight: 700,
+  background: 'linear-gradient(90deg, #22d3ee, #8b5cf6)', color: '#06121a',
   border: 'none', borderRadius: 9, cursor: 'pointer',
   boxShadow: '0 4px 16px rgba(34,211,238,0.3)',
 };

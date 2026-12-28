@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { db, now, tx } from '../db/db.ts';
 import { AppError } from '../utils/errors.ts';
 import {
@@ -24,7 +25,7 @@ export const FORMAT_LABELS: Record<TournamentFormat, string> = {
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = crypto.randomInt(0, i + 1);
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -126,12 +127,12 @@ function reduceRematches(tables: number[][], pairs: Set<string>): void {
   let best = rematchCount(tables, pairs);
   if (best === 0) return;
   for (let attempt = 0; attempt < 300 && best > 0; attempt++) {
-    const ti = Math.floor(Math.random() * tables.length);
-    const tj = Math.floor(Math.random() * tables.length);
+    const ti = crypto.randomInt(0, tables.length);
+    const tj = crypto.randomInt(0, tables.length);
     if (ti === tj || !tables[ti].length || !tables[tj].length) continue;
     if (Math.abs(tables[ti].length - tables[tj].length) > 1) continue;
-    const a = Math.floor(Math.random() * tables[ti].length);
-    const b = Math.floor(Math.random() * tables[tj].length);
+    const a = crypto.randomInt(0, tables[ti].length);
+    const b = crypto.randomInt(0, tables[tj].length);
     const tmp = tables[ti][a];
     tables[ti][a] = tables[tj][b];
     tables[tj][b] = tmp;

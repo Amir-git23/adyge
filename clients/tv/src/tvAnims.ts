@@ -81,35 +81,45 @@ export const TV_GLOBAL_CSS = `
 @keyframes tv-in-unfold { 0% { transform: scaleY(0.05) scaleX(1.5); opacity: 0; } 55% { transform: scaleY(1.14) scaleX(0.92); opacity: 1; } 100% { transform: scaleY(1) scaleX(1); opacity: 1; } }
 @keyframes tv-in-stomp { 0% { transform: translateY(-40vh) rotate(-20deg); opacity: 0; } 45% { transform: translateY(0) rotate(0); opacity: 1; } 58% { transform: scale(1.14, 0.86); } 72% { transform: scale(0.92, 1.08); } 100% { transform: scale(1); opacity: 1; } }
 @keyframes tv-in-fade { 0% { opacity: 0; filter: brightness(3); } 100% { opacity: 1; filter: brightness(1); } }
-@keyframes tv-ready-pulse { 0%, 100% { box-shadow: 0 0 6px 1px rgba(74,222,128,0.4); } 50% { box-shadow: 0 0 26px 5px rgba(74,222,128,0.85); } }
+@keyframes tv-ready-pulse { 0%, 100% { box-shadow: 0 0 0 1px rgba(74,222,128,0.35); } 50% { box-shadow: 0 0 0 2px rgba(74,222,128,0.6); } }
 @keyframes tv-ready-spin { 0% { transform: rotate(0); } 100% { transform: rotate(360deg); } }
 @keyframes tv-ready-jump { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-10px) scale(1.04); } 60% { transform: translateY(-6px); } }
-@keyframes tv-ready-bling { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.5) saturate(1.4); } }
+@keyframes tv-ready-bling { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.25) saturate(1.15); } }
 @keyframes tv-ember-rise { 0% { transform: translateY(0) translateX(0) scale(1); opacity: 0; } 12% { opacity: 0.95; } 60% { transform: translateY(-52vh) translateX(-22px) scale(0.8); } 100% { transform: translateY(-96vh) translateX(26px) scale(0.3); opacity: 0; } }
 @keyframes tv-snow-fall { 0% { transform: translateY(-6vh) translateX(0); opacity: 0; } 10% { opacity: 0.85; } 100% { transform: translateY(104vh) translateX(44px); opacity: 0.25; } }
 @keyframes tv-fly-wander { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 0.9; } 35% { transform: translate(40px, -30px); } 55% { transform: translate(-18px, -70px); opacity: 0.55; } 75% { transform: translate(30px, -110px); opacity: 0.9; } 100% { transform: translate(-8px, -160px); opacity: 0; } }
-@keyframes tv-star-twinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes tv-star-twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.55; } }
 @keyframes tv-neon-move { 0% { background-position: 0 0; } 100% { background-position: 90px 90px; } }
 @keyframes tv-petal-drift { 0% { transform: translate(0, -6vh) rotate(0); opacity: 0; } 12% { opacity: 0.8; } 100% { transform: translate(-70px, 104vh) rotate(320deg); opacity: 0.15; } }
-@keyframes tv-vignette-pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.75; } }
+@keyframes tv-vignette-pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 0.5; } }
 @keyframes tv-banner-in { 0% { transform: translateY(-46px) scale(0.86); opacity: 0; } 55% { transform: translateY(4px) scale(1.05); opacity: 1; } 100% { transform: translateY(0) scale(1); opacity: 1; } }
 @keyframes tv-emote-pop { 0% { transform: scale(0.2) rotate(-14deg); opacity: 0; } 45% { transform: scale(1.22) rotate(8deg); opacity: 1; } 62% { transform: scale(0.94) rotate(-4deg); } 78% { transform: scale(1.06) rotate(2deg); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
 @keyframes tv-emote-float { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-12px) rotate(4deg); } }
-@keyframes tv-code-glow { 0%, 100% { text-shadow: 0 0 14px rgba(250,204,21,0.55); } 50% { text-shadow: 0 0 34px rgba(250,204,21,0.95); } }
+@keyframes tv-code-glow { 0%, 100% { text-shadow: 0 2px 10px rgba(0,0,0,0.45); } 50% { text-shadow: 0 2px 14px rgba(0,0,0,0.55); } }
 @keyframes tv-title-shine { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
 @keyframes tv-mist-drift { 0% { transform: translateX(-6%); } 50% { transform: translateX(6%); } 100% { transform: translateX(-6%); } }
-@keyframes tv-float { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-14px) rotate(5deg); } }
-@keyframes tv-glow { 0%, 100% { filter: drop-shadow(0 0 20px rgba(168,85,247,0.5)); } 50% { filter: drop-shadow(0 0 55px rgba(168,85,247,0.9)); } }
+@keyframes tv-float { 0%, 100% { transform: translateY(0) rotate(-1.5deg); } 50% { transform: translateY(-4px) rotate(1.5deg); } }
+@keyframes tv-glow { 0%, 100% { filter: drop-shadow(0 2px 6px rgba(0,0,0,0.35)); } 50% { filter: drop-shadow(0 2px 10px rgba(0,0,0,0.45)); } }
 @keyframes tv-fade { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
 /* Достижение: появление карточки с разворотом, вращающиеся лучи, блик по тексту */
 @keyframes tv-ach-in { 0% { transform: scale(0.2) rotate(-16deg); opacity: 0; } 45% { transform: scale(1.18) rotate(6deg); opacity: 1; } 62% { transform: scale(0.94) rotate(-3deg); } 78% { transform: scale(1.06) rotate(1.5deg); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
 @keyframes tv-ach-out { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.7) translateY(-60px); opacity: 0; } }
 @keyframes tv-ach-rays { 0% { transform: translate(-50%, -50%) rotate(0); } 100% { transform: translate(-50%, -50%) rotate(360deg); } }
 @keyframes tv-ach-shine { 0% { background-position: -220% 0; } 100% { background-position: 220% 0; } }
-@keyframes tv-ach-glow { 0%, 100% { box-shadow: 0 0 40px var(--ach-color), 0 18px 60px rgba(0,0,0,0.65); } 50% { box-shadow: 0 0 90px var(--ach-color), 0 18px 60px rgba(0,0,0,0.65); } }
+@keyframes tv-ach-glow { 0%, 100% { box-shadow: 0 0 18px color-mix(in srgb, var(--ach-color) 60%, transparent), 0 18px 60px rgba(0,0,0,0.65); } 50% { box-shadow: 0 0 30px var(--ach-color), 0 18px 60px rgba(0,0,0,0.65); } }
 @keyframes tv-ach-medal { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-10px) scale(1.06); } }
 /* Живые реакции-эмодзи: пузырь мягко всплывает снизу и растворяется */
 @keyframes tv-react-rise { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 10% { transform: translateY(-6vh) scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(calc(-30vh + var(--react-drift, 0px))) scale(0.9); opacity: 0; } }
 @keyframes tv-react-sway { 0%, 100% { margin-left: -7px; } 50% { margin-left: 7px; } }
 .tv-anim { animation: tv-fade 0.7s ease-out both; }
+/* Служебные кнопки ТВ (Тема / Голос / Табло): маленькие, полупрозрачные, не мешают чтению */
+.tv-ctl { opacity: 0.45; transition: opacity 0.25s ease; cursor: pointer; }
+.tv-ctl:hover, .tv-ctl:focus-visible { opacity: 1; }
+/* Табличные цифры — таймер не «прыгает» при смене секунд */
+.tv-num { font-variant-numeric: tabular-nums; }
+/* Тонкие спокойные полосы прокрутки для панелей */
+.tv-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.22) transparent; }
+.tv-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.tv-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 3px; }
+.tv-scroll::-webkit-scrollbar-track { background: transparent; }
 `;

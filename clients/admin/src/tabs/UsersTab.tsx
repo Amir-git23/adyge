@@ -149,7 +149,7 @@ function BulkPanel({ onDone }: { onDone: () => void }) {
           Выполнить
         </button>
         {preview && (
-          <span style={{ fontSize: 13, opacity: 0.7 }}>
+          <span style={{ fontSize: 14, opacity: 0.7 }}>
             Под фильтр: <b>{preview.count}</b> польз.
             {preview.total > 0 && <> · Итого: <b style={{ color: '#facc15' }}>{preview.total}</b> жьгъе</>}
           </span>
@@ -251,7 +251,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
     <div>
       <button onClick={onBack} style={{ ...btn, marginBottom: 16, padding: '8px 14px' }}>← Назад</button>
       <h1 style={{ fontSize: 28, marginBottom: 4 }}>{u.nickname}</h1>
-      <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 20 }}>
+      <div style={{ fontSize: 14, opacity: 0.6, marginBottom: 20 }}>
         ID {u.id} · {u.roles.join(', ')} · {u.status}
       </div>
 
@@ -300,7 +300,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
       <Section title="Блокировка">
         {u.status === 'blocked' ? (
           <div>
-            <div style={{ marginBottom: 12, padding: 12, background: '#7f1d1d', borderRadius: 8, fontSize: 13 }}>
+            <div style={{ marginBottom: 12, padding: 12, background: '#7f1d1d', borderRadius: 8, fontSize: 14 }}>
               Аккаунт <b>заблокирован</b>
             </div>
             <button
@@ -353,7 +353,7 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
       <Section title="История блокировок">
         {blocks.length === 0 && <div style={{ opacity: 0.6 }}>Не блокировался</div>}
         {blocks.map(b => (
-          <div key={b.id} style={{ padding: '8px 0', borderBottom: '1px solid #2a3042', fontSize: 13 }}>
+          <div key={b.id} style={{ padding: '8px 0', borderBottom: '1px solid #2a3042', fontSize: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>{new Date(b.createdAt).toLocaleString()} · {b.createdByNick}</span>
               <span style={{ color: b.isActive ? '#f87171' : '#4ade80' }}>
@@ -417,13 +417,13 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
             </>
           )}
         </div>
-        <div style={{ fontSize: 12, opacity: 0.5, marginTop: 8 }}>
+        <div style={{ fontSize: 12, opacity: 0.6, marginTop: 8 }}>
           Удалить можно только пустой аккаунт (без матчей, транзакций, инвентаря). Требуется подтверждающий код.
         </div>
 
         {deleteState?.step === 'input' && (
           <div style={{ marginTop: 12, padding: 12, background: '#0b0d12', borderRadius: 8 }}>
-            <div style={{ fontSize: 13, marginBottom: 8 }}>Причина удаления:</div>
+            <div style={{ fontSize: 14, marginBottom: 8 }}>Причина удаления:</div>
             <input
               value={deleteState.reason}
               onChange={e => setDeleteState({ step: 'input', reason: e.target.value })}
@@ -456,10 +456,10 @@ function UserCard({ id, onBack }: { id: number; onBack: () => void }) {
       <Section title="Транзакции (последние 30)">
         {txs.length === 0 && <div style={{ opacity: 0.6 }}>Нет транзакций</div>}
         {txs.map(t => (
-          <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 13 }}>
+          <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 14 }}>
             <div>
               <div>{t.reason}{t.note ? ` · ${t.note}` : ''}</div>
-              <div style={{ fontSize: 11, opacity: 0.5 }}>{new Date(t.createdAt).toLocaleString()}</div>
+              <div style={{ fontSize: 12, opacity: 0.6 }}>{new Date(t.createdAt).toLocaleString()}</div>
             </div>
             <div style={{ fontWeight: 600, color: t.amount > 0 ? '#4ade80' : '#f87171' }}>
               {t.amount > 0 ? '+' : ''}{t.amount}
@@ -533,7 +533,7 @@ const inputStyle: CSSProperties = {
   border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
 };
 const inp = (w: number): CSSProperties => ({
-  padding: 10, fontSize: 13, background: '#0b0d12', color: '#e8e6e1',
+  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
   border: '1px solid #2a3042', borderRadius: 8, outline: 'none', width: w,
 });
 const btn: CSSProperties = {

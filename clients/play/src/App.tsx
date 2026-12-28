@@ -475,7 +475,7 @@ export default function App() {
             }}
             setTab={setTab} />
         )}
-        {tab === 'inventory' && <InventoryScreen />}
+        {tab === 'inventory' && <InventoryScreen onGoShop={() => setTab('shop')} /> }
         {tab === 'shop' && <ShopScreen />}
         {tab === 'achievements' && <AchievementsTab />}
         {tab === 'profile' && <ProfileTab user={user} balance={balance} avatar={avatar} theme={theme} onLogout={logout} refreshBalance={refreshMe} onOpenChronicle={openChronicle} />}

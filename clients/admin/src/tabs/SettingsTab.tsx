@@ -38,7 +38,7 @@ export function SettingsTab() {
   if (!s) return <div>Загрузка…</div>;
 
   const inp = (): CSSProperties => ({
-    width: '100%', padding: 10, fontSize: 13, marginTop: 4,
+    width: '100%', padding: 10, fontSize: 14, marginTop: 4,
     background: '#0b0d12', color: '#e8e6e1',
     border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
   });
@@ -49,30 +49,30 @@ export function SettingsTab() {
 
       <div style={{ padding: 16, background: '#1c2030', borderRadius: 12, maxWidth: 640 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <label style={{ fontSize: 13 }}>
+          <label style={{ fontSize: 14 }}>
             Режим
             <select value={s.mode} onChange={e => setS({ ...s, mode: e.target.value })} style={inp()}>
               <option value="lan_pin">LAN-PIN (4 цифры)</option>
               <option value="strict">Строгий (пароль ≥8)</option>
             </select>
           </label>
-          <label style={{ fontSize: 13 }}>
+          <label style={{ fontSize: 14 }}>
             Длина PIN
             <input type="number" value={s.pinLength} onChange={e => setS({ ...s, pinLength: parseInt(e.target.value) || 4 })} style={inp()} />
           </label>
-          <label style={{ fontSize: 13 }}>
+          <label style={{ fontSize: 14 }}>
             Мин. длина пароля
             <input type="number" value={s.passwordMin} onChange={e => setS({ ...s, passwordMin: parseInt(e.target.value) || 8 })} style={inp()} />
           </label>
-          <label style={{ fontSize: 13 }}>
+          <label style={{ fontSize: 14 }}>
             Макс. неудач
             <input type="number" value={s.maxFailed} onChange={e => setS({ ...s, maxFailed: parseInt(e.target.value) || 5 })} style={inp()} />
           </label>
-          <label style={{ fontSize: 13 }}>
+          <label style={{ fontSize: 14 }}>
             Блокировка (мин)
             <input type="number" value={s.lockMinutes} onChange={e => setS({ ...s, lockMinutes: parseInt(e.target.value) || 5 })} style={inp()} />
           </label>
-          <label style={{ fontSize: 13 }}>
+          <label style={{ fontSize: 14 }}>
             Аккаунтов на устройство
             <input type="number" value={s.maxAccountsPerDevice} onChange={e => setS({ ...s, maxAccountsPerDevice: parseInt(e.target.value) || 3 })} style={inp()} />
           </label>
@@ -96,7 +96,7 @@ export function SettingsTab() {
             Обновить список
           </button>
           <button onClick={() => setShowRestore(true)} style={{
-            padding: '12px 20px', fontWeight: 700, color: '#fff',
+            padding: '12px 20px', fontWeight: 700, color: '#06121a',
             background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)',
             border: 'none', borderRadius: 8, cursor: 'pointer',
           }}>
@@ -106,9 +106,9 @@ export function SettingsTab() {
         <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 8 }}>
           Файлы сохраняются в папку <code>backups/</code> в корне проекта. Для восстановления выберите любой <code>.db</code> файл — текущая БД перед заменой будет сохранена как safety-копия.
         </div>
-        {backups.length === 0 && <div style={{ opacity: 0.6, fontSize: 13 }}>Бэкапов пока нет</div>}
+        {backups.length === 0 && <div style={{ opacity: 0.6, fontSize: 14 }}>Бэкапов пока нет</div>}
         {backups.map(b => (
-          <div key={b.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 13 }}>
+          <div key={b.name} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 14 }}>
             <span style={{ fontFamily: 'monospace' }}>{b.name}</span>
             <span style={{ opacity: 0.6 }}>{(b.size / 1024).toFixed(1)} KB · {new Date(b.createdAt).toLocaleString()}</span>
           </div>

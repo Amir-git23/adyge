@@ -4,8 +4,17 @@
     <meta charset="UTF-8" />
     <title>Адыгэ — ТВ</title>
     <style>
-      html, body, #root { height: 100%; margin: 0; background: #0b0d12; color: #e8e6e1; font-family: system-ui, -apple-system, sans-serif; }
+      :root {
+        /* Заголовки фаз, имена игроков, «АДЫГЭ», «Аул победил» */
+        --tv-font-display: 'Philosopher', 'PT Serif', Georgia, serif;
+        /* Всё остальное, в том числе цифры таймера */
+        --tv-font-body: 'Golos Text', 'Segoe UI', system-ui, sans-serif;
+        /* Единый радиус карточек */
+        --tv-card-radius: 20px;
+      }
+      html, body, #root { height: 100%; margin: 0; background: #0b0d12; color: #e8e6e1; font-family: var(--tv-font-body); }
       * { box-sizing: border-box; }
+      button { font-family: var(--tv-font-body); }
     </style>
   </head>
   <body>

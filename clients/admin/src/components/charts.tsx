@@ -56,7 +56,7 @@ export function CircularGauge({ value, max = 100, size = 110, stroke = 10, color
       </svg>
       <div style={{ position: 'absolute', textAlign: 'center' }}>
         {label && <div style={{ fontSize: size > 90 ? 20 : 16, fontWeight: 800, color: '#fff' }}>{label}</div>}
-        {sublabel && <div style={{ fontSize: 10, opacity: 0.65, marginTop: 2 }}>{sublabel}</div>}
+        {sublabel && <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{sublabel}</div>}
       </div>
     </div>
   );
@@ -106,7 +106,7 @@ export function MiniBarChart({ data, labels, color = '#22d3ee', height = 130, hi
           return (
             <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
               {isMax && v > 0 && (
-                <div style={{ fontSize: 10, fontWeight: 700, color, marginBottom: 4, padding: '2px 6px', borderRadius: 6, background: 'rgba(34,211,238,0.15)' }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color, marginBottom: 4, padding: '2px 6px', borderRadius: 6, background: 'rgba(34,211,238,0.15)' }}>
                   {v}
                 </div>
               )}
@@ -127,7 +127,7 @@ export function MiniBarChart({ data, labels, color = '#22d3ee', height = 130, hi
       {labels && (
         <div style={{ display: 'flex', gap: 10, marginTop: 8, padding: '0 4px' }}>
           {labels.map((l, i) => (
-            <div key={i} style={{ flex: 1, textAlign: 'center', fontSize: 11, opacity: i === maxIdx ? 0.95 : 0.45, color: i === maxIdx ? color : undefined }}>
+            <div key={i} style={{ flex: 1, textAlign: 'center', fontSize: 12, opacity: i === maxIdx ? 0.95 : 0.6, color: i === maxIdx ? color : undefined }}>
               {l}
             </div>
           ))}
@@ -239,14 +239,14 @@ export function HeatMap({ matrix, rowLabels, colLabels, cellSize = 22, gap = 3, 
         <div style={{ display: 'flex', alignItems: 'flex-end', marginLeft: 46 }}>
           {Array.from({ length: cols }).map((_, c) => (
             <div key={c} style={{
-              width: cellSize, marginRight: gap, fontSize: 9, opacity: 0.55,
+              width: cellSize, marginRight: gap, fontSize: 12, opacity: 0.55,
               textAlign: 'center', whiteSpace: 'nowrap',
             }}>{colLabels && colLabels[c] !== undefined && showCol(c) ? colLabels[c] : ''}</div>
           ))}
         </div>
         {rows.map((row, ri) => (
           <div key={ri} style={{ display: 'flex', alignItems: 'center', marginTop: gap }}>
-            <div style={{ width: 42, marginRight: 4, fontSize: 11, opacity: 0.7, textAlign: 'right' }}>
+            <div style={{ width: 42, marginRight: 4, fontSize: 12, opacity: 0.7, textAlign: 'right' }}>
               {rowLabels[ri] ?? ''}
             </div>
             {Array.from({ length: cols }).map((_, ci) => {
@@ -263,7 +263,7 @@ export function HeatMap({ matrix, rowLabels, colLabels, cellSize = 22, gap = 3, 
           </div>
         ))}
         {/* легенда */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 10, opacity: 0.6 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, fontSize: 12, opacity: 0.6 }}>
           <span>{emptyLabel}</span>
           {[0.05, 0.3, 0.5, 0.75, 1].map((t, i) => (
             <div key={i} style={{

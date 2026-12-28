@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from './api';
 import { Icon, RoleIcon } from './icons';
+import { useServerCountdown, formatCountdown } from './useServerCountdown';
 
 interface PhaseMeta {
   icon: string; // ключ SVG-иконки из icons.tsx
@@ -85,18 +86,9 @@ export function MountainAulPhone({
   const [roleCardOpen, setRoleCardOpen] = useState(priv?.phase === 'reveal');
   // Отдельная кнопка ставок — открывает понятную модалку со ставкой
   const [betsOpen, setBetsOpen] = useState(false);
-  // Якорь таймера: остаток секунд приходит С СЕРВЕРА — телефон с кривыми часами
-  // всё равно показывает правильное время
-  const [timerAnchor, setTimerAnchor] = useState<{ v: number; at: number } | null>(null);
-
-  useEffect(() => {
-    const t = setInterval(() => setTimerAnchor(a => a ? { v: Math.max(0, a.v - Math.floor((Date.now() - a.at) / 1000)), at: Date.now() } : a), 500);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    if (priv && priv.phaseSecondsLeft != null) setTimerAnchor({ v: priv.phaseSecondsLeft, at: Date.now() });
-  }, [priv?.phase, priv?.dayNumber, priv?.phaseEndsAt]);
+  // Таймер фазы — по часам СЕРВЕРА (см. useServerCountdown): телефон и ТВ
+  // показывают одно число, отсчёт не замирает и не зависит от часов телефона
+  const cd = useServerCountdown(priv, priv?.phaseTotalSeconds);
 
   useEffect(() => {
     setSelectedTarget(null);
@@ -125,15 +117,17 @@ export function MountainAulPhone({
 
   const phase = priv.phase;
   const meta = PHASE_META[phase] || PHASE_META.reveal;
-  // Секунды считаем от серверного якоря — не по часам телефона
-  const secondsLeft = timerAnchor ? Math.max(0, timerAnchor.v) : 0;
+  // Секунды — по часам сервера (useServerCountdown); формат совпадает с ТВ
+  const secondsLeft = cd.seconds;
   const totalPhaseSeconds = priv.phaseTotalSeconds || getTotalPhaseSeconds(phase, room.settings);
   const progressPct = totalPhaseSeconds > 0
-    ? Math.max(0, Math.min(100, (secondsLeft / totalPhaseSeconds) * 100))
+    ? Math.round(Math.max(0, Math.min(1, cd.remaining / totalPhaseSeconds)) * 100)
     : 0;
-  const min = Math.floor(secondsLeft / 60);
-  const sec = secondsLeft % 60;
-  const timeStr = min > 0 ? `${min}:${String(sec).padStart(2, '0')}` : `${sec}с`;
+  const timeStr = formatCountdown(cd.seconds);
+  // Заголовок шапки: «Ночь 1», «Выступления · день 2», «Раздача ролей»
+  const headerTitle = phase === 'night'
+    ? `Ночь ${priv.dayNumber || 1}`
+    : phase === 'reveal' || !(priv.dayNumber > 0) ? meta.name : `${meta.name} · день ${priv.dayNumber}`;
 
   if (phase === 'finished') {
     return <FinishedView priv={priv} />;
@@ -157,74 +151,82 @@ export function MountainAulPhone({
     }}>
       <style>{ANIM_CSS}</style>
 
-      {/* Шапка фазы — компактная, всегда видна */}
+      {/* Шапка фазы — две строки, всегда видна. Раньше иконка, название, таймер и три
+          кнопки стояли в один ряд: на 390 px названию оставалось ~0 px и оно
+          переносилось по буквам. Теперь: строка 1 — название + таймер, строка 2 — действия */}
       <div className="ap-in" key={`${phase}-${priv.dayNumber}`} style={{
-        padding: '10px 14px',
+        padding: '10px 12px 10px 14px',
         borderRadius: 16,
         background: 'rgba(0,0,0,0.45)',
         border: `1px solid ${meta.color}66`,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 12,
         boxShadow: `0 0 24px ${meta.color}22`,
         flexShrink: 0,
+        display: 'flex', flexDirection: 'column', gap: 8,
       }}>
-        <div className={phase === 'night' ? 'ap-float' : ''} style={{ filter: `drop-shadow(0 0 12px ${meta.color})` }}><Icon name={meta.icon as any} size={38} color={meta.color} /></div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 16, fontWeight: 900, letterSpacing: 1, color: meta.color }}>
-            {meta.name}
-            {priv.dayNumber > 0 && phase !== 'reveal' && ` · ${priv.dayNumber}`}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className={phase === 'night' ? 'ap-float' : ''} style={{ filter: `drop-shadow(0 0 12px ${meta.color})`, flexShrink: 0 }}>
+            <Icon name={meta.icon as any} size={34} color={meta.color} />
           </div>
-          <div style={{ fontSize: 11, opacity: 0.75, marginTop: 2 }}>{meta.instruction}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{
+              fontSize: 20, fontWeight: 700, lineHeight: 1.15,
+              fontFamily: 'var(--font-display)',
+              color: meta.color,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+            }}>
+              {headerTitle}
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.78, marginTop: 2, lineHeight: 1.25 }}>{meta.instruction}</div>
+          </div>
+          <div style={{
+            padding: '6px 12px', borderRadius: 12,
+            background: 'rgba(0,0,0,0.6)',
+            border: `1px solid ${secondsLeft <= 10 ? '#f87171' : meta.color}66`,
+            fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums',
+            color: secondsLeft <= 10 ? '#f87171' : meta.color,
+            minWidth: 64, textAlign: 'center', flexShrink: 0,
+            animation: secondsLeft <= 10 ? 'ap-blink 1s infinite' : undefined,
+          }}>{timeStr}</div>
         </div>
-        <div style={{
-          padding: '7px 12px',
-          borderRadius: 12,
-          background: 'rgba(0,0,0,0.6)',
-          border: `1px solid ${secondsLeft <= 10 ? '#f87171' : meta.color}66`,
-          fontSize: 20, fontWeight: 900, fontVariantNumeric: 'tabular-nums',
-          color: secondsLeft <= 10 ? '#f87171' : meta.color,
-          minWidth: 70, textAlign: 'center',
-          animation: secondsLeft <= 10 ? 'ap-blink 1s infinite' : undefined,
-        }}>{timeStr}</div>
-        {/* Кнопка ставок — отдельная, всегда под рукой */}
-        {priv.bets?.enabled && phase !== 'reveal' && (
-          <button
-            onClick={() => setBetsOpen(true)}
-            title="Ставки"
-            style={{
-              height: 44, padding: '0 12px', borderRadius: 22, flexShrink: 0,
-              background: 'rgba(34,211,238,0.12)', color: '#22d3ee',
-              border: '1px solid #22d3ee77', fontSize: 14, fontWeight: 900,
-              cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5,
-            }}
-          ><Icon name="coins" size={17} color="#22d3ee" />Ставки</button>
-        )}
-        {/* Кнопка карты роли — красивая карточка по нажатию */}
+
         {phase !== 'reveal' && (
-          <button
-            onClick={() => setRoleCardOpen(true)}
-            title="Моя роль"
-            style={{
-              width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
-              background: 'rgba(0,0,0,0.55)', color: '#e8ecf5',
-              border: `1px solid ${teamColor}77`,
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}
-          ><RoleIcon role={priv.myRole} size={24} color={teamColor} /></button>
-        )}
-        {/* Кнопка «?» — полный гайд по моей роли поверх партии */}
-        {phase !== 'reveal' && (
-          <button
-            onClick={() => setGuideOpen(true)}
-            title="Гайд по моей роли"
-            style={{
-              width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
-              background: 'rgba(0,0,0,0.55)', color: '#e8ecf5',
-              border: `1px solid ${teamColor}77`, fontSize: 19, fontWeight: 900,
-              cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
-            }}
-          >?</button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {/* Кнопка ставок — отдельная, всегда под рукой */}
+            {priv.bets?.enabled && (
+              <button
+                onClick={() => setBetsOpen(true)}
+                title="Ставки"
+                style={{
+                  height: 34, padding: '0 12px 0 9px', borderRadius: 17, flexShrink: 0,
+                  background: 'rgba(34,211,238,0.12)', color: '#22d3ee',
+                  border: '1px solid #22d3ee77', fontSize: 13, fontWeight: 600,
+                  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
+                }}
+              ><Icon name="coins" size={15} color="#22d3ee" />Ставки</button>
+            )}
+            {/* Карточка роли — красивая карточка по нажатию */}
+            <button
+              onClick={() => setRoleCardOpen(true)}
+              title="Моя роль"
+              style={{
+                height: 34, padding: '0 12px 0 9px', borderRadius: 17, flexShrink: 0,
+                background: 'rgba(0,0,0,0.55)', color: '#e8ecf5',
+                border: `1px solid ${teamColor}77`, fontSize: 13, fontWeight: 600,
+                cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
+              }}
+            ><RoleIcon role={priv.myRole} size={18} color={teamColor} />Моя роль</button>
+            {/* «?» — полный гайд по моей роли поверх партии */}
+            <button
+              onClick={() => setGuideOpen(true)}
+              title="Гайд по моей роли"
+              style={{
+                height: 34, padding: '0 12px', borderRadius: 17, flexShrink: 0,
+                background: 'rgba(0,0,0,0.55)', color: '#e8ecf5',
+                border: `1px solid ${teamColor}77`, fontSize: 13, fontWeight: 600,
+                cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6,
+              }}
+            ><span style={{ fontSize: 16, fontWeight: 700 }}>?</span>Гайд</button>
+          </div>
         )}
       </div>
 

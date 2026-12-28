@@ -1,8 +1,14 @@
+import crypto from 'node:crypto';
 import { db, now, tx } from '../db/db.ts';
 import { AppError } from '../utils/errors.ts';
 import { grantItem, removeItem } from '../inventory/items.ts';
 import { credit, getBalance } from '../economy/wallet.ts';
 import { rollCasePrize } from '../cases/logic.ts';
+
+/** Случайный участник — на криптографическом ГСЧ: решает, кому достанется предмет */
+function pickRandom<T>(arr: T[]): T {
+  return arr[crypto.randomInt(0, arr.length)];
+}
 
 function safeParse(s: string | null): any {
   if (!s) return null;
@@ -135,7 +141,7 @@ export function openCollectiveCase(collectiveId: number) {
   if (cc.distribution === 'even') {
     const itemRow = db.prepare('SELECT sell_price, soulbound FROM items WHERE id = ?').get(prize.itemId) as any;
     if (!itemRow || itemRow.sell_price == null || itemRow.sell_price <= 0 || itemRow.soulbound === 1) {
-      const rnd = contributions[Math.floor(Math.random() * contributions.length)];
+      const rnd = pickRandom(contributions);
       recipients = [{ userId: rnd.user_id, nickname: rnd.nickname, item: true }];
     } else {
       const uniqueContributors = new Map<number, string>();
@@ -146,7 +152,7 @@ export function openCollectiveCase(collectiveId: number) {
           userId: uid, nickname: nick, currency: perUser,
         }));
       } else {
-        const rnd = contributions[Math.floor(Math.random() * contributions.length)];
+        const rnd = pickRandom(contributions);
         recipients = [{ userId: rnd.user_id, nickname: rnd.nickname, item: true }];
       }
     }
@@ -160,7 +166,7 @@ export function openCollectiveCase(collectiveId: number) {
     for (const [uid, v] of counts) if (v.cnt > best.cnt) best = { uid, nick: v.nick, cnt: v.cnt };
     recipients = [{ userId: best.uid, nickname: best.nick, item: true }];
   } else {
-    const rnd = contributions[Math.floor(Math.random() * contributions.length)];
+    const rnd = pickRandom(contributions);
     recipients = [{ userId: rnd.user_id, nickname: rnd.nickname, item: true }];
   }
 

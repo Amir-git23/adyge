@@ -7,7 +7,13 @@
     "dev:tv": "pnpm --filter tv dev",
     "dev:play": "pnpm --filter play dev",
     "dev:admin": "pnpm --filter admin dev",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "test": "pnpm test:aul && pnpm test:platform",
+    "test:aul": "pnpm --filter server exec tsx ../scripts/test-mountain-aul.mts",
+    "test:platform": "pnpm --filter server exec tsx ../scripts/test-full-platform.mts",
+    "test:lan": "pnpm --filter server exec tsx ../scripts/test-lan-integration.mts",
+    "typecheck": "pnpm -r typecheck",
+    "check": "pnpm typecheck && pnpm build && pnpm test"
   },
   "packageManager": "pnpm@9.12.0",
   "engines": {

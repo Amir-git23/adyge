@@ -42,9 +42,10 @@ export const TV_THEMES: TvTheme[] = [
     vars: {
       bg: '#0a0812', bgAccent: '#2a1206',
       accent: '#f59e0b', gradient: '#a855f7',
-      textColor: '#f5f0e6', textDim: 'rgba(245,240,230,0.6)',
-      cardBg: 'rgba(26,20,38,0.88)', cardBorder: 'rgba(245,158,11,0.35)',
-      cardGlow: 'rgba(245,158,11,0.12)', radius: 18,
+      // textDim: 0.72 — второстепенный текст остаётся читаемым с дивана (контраст ≥ 4.5:1)
+      textColor: '#f5f0e6', textDim: 'rgba(245,240,230,0.72)',
+      cardBg: 'rgba(26,20,38,0.86)', cardBorder: 'rgba(245,158,11,0.28)',
+      cardGlow: 'rgba(245,158,11,0.06)', radius: 20,
     },
     fx: { mountains: true },
   },
@@ -56,9 +57,9 @@ export const TV_THEMES: TvTheme[] = [
     vars: {
       bg: '#101a2e', bgAccent: '#3a2a1a',
       accent: '#fbbf24', gradient: '#38bdf8',
-      textColor: '#f0f6ff', textDim: 'rgba(240,246,255,0.6)',
-      cardBg: 'rgba(16,26,46,0.88)', cardBorder: 'rgba(56,189,248,0.3)',
-      cardGlow: 'rgba(56,189,248,0.1)', radius: 18,
+      textColor: '#f0f6ff', textDim: 'rgba(240,246,255,0.72)',
+      cardBg: 'rgba(16,26,46,0.86)', cardBorder: 'rgba(56,189,248,0.26)',
+      cardGlow: 'rgba(56,189,248,0.05)', radius: 20,
     },
     fx: { mountains: true },
   },
@@ -70,9 +71,9 @@ export const TV_THEMES: TvTheme[] = [
     vars: {
       bg: '#0b1220', bgAccent: '#1e3a5f',
       accent: '#7dd3fc', gradient: '#c4b5fd',
-      textColor: '#eaf4ff', textDim: 'rgba(234,244,255,0.6)',
-      cardBg: 'rgba(15,26,48,0.9)', cardBorder: 'rgba(125,211,252,0.3)',
-      cardGlow: 'rgba(125,211,252,0.1)', radius: 18,
+      textColor: '#eaf4ff', textDim: 'rgba(234,244,255,0.72)',
+      cardBg: 'rgba(15,26,48,0.88)', cardBorder: 'rgba(125,211,252,0.26)',
+      cardGlow: 'rgba(125,211,252,0.05)', radius: 20,
     },
     fx: { mountains: true },
   },
@@ -84,9 +85,9 @@ export const TV_THEMES: TvTheme[] = [
     vars: {
       bg: '#070912', bgAccent: '#101426',
       accent: '#22d3ee', gradient: '#8b5cf6',
-      textColor: '#e8ecf5', textDim: 'rgba(232,236,245,0.6)',
-      cardBg: 'rgba(13,17,36,0.92)', cardBorder: 'rgba(34,211,238,0.3)',
-      cardGlow: 'rgba(34,211,238,0.1)', radius: 16,
+      textColor: '#e8ecf5', textDim: 'rgba(232,236,245,0.72)',
+      cardBg: 'rgba(13,17,36,0.9)', cardBorder: 'rgba(34,211,238,0.26)',
+      cardGlow: 'rgba(34,211,238,0.05)', radius: 20,
     },
     fx: { mountains: false },
   },
@@ -97,10 +98,10 @@ export const TV_THEMES: TvTheme[] = [
     appliesTo: 'global',
     vars: {
       bg: '#050510', bgAccent: '#1a0033',
-      accent: '#f0f', gradient: '#0ff',
-      textColor: '#eafaff', textDim: 'rgba(234,250,255,0.55)',
-      cardBg: 'rgba(10,5,30,0.9)', cardBorder: 'rgba(255,0,255,0.4)',
-      cardGlow: 'rgba(255,0,255,0.12)', radius: 12,
+      accent: '#f472d0', gradient: '#22d3ee',
+      textColor: '#eafaff', textDim: 'rgba(234,250,255,0.72)',
+      cardBg: 'rgba(10,5,30,0.9)', cardBorder: 'rgba(244,114,208,0.3)',
+      cardGlow: 'rgba(244,114,208,0.05)', radius: 20,
     },
     fx: { mountains: false },
   },
@@ -112,9 +113,9 @@ export const TV_THEMES: TvTheme[] = [
     vars: {
       bg: '#0c0a06', bgAccent: '#2c1e08',
       accent: '#fbbf24', gradient: '#f97316',
-      textColor: '#fff7e0', textDim: 'rgba(255,247,224,0.6)',
-      cardBg: 'rgba(24,18,8,0.92)', cardBorder: 'rgba(251,191,36,0.4)',
-      cardGlow: 'rgba(251,191,36,0.12)', radius: 20,
+      textColor: '#fff7e0', textDim: 'rgba(255,247,224,0.72)',
+      cardBg: 'rgba(24,18,8,0.92)', cardBorder: 'rgba(251,191,36,0.3)',
+      cardGlow: 'rgba(251,191,36,0.05)', radius: 20,
     },
     fx: { mountains: false },
   },
@@ -126,9 +127,9 @@ export const TV_THEMES: TvTheme[] = [
     vars: {
       bg: '#071409', bgAccent: '#0e2a12',
       accent: '#4ade80', gradient: '#a3e635',
-      textColor: '#ecfdf3', textDim: 'rgba(236,253,243,0.6)',
-      cardBg: 'rgba(10,26,14,0.9)', cardBorder: 'rgba(74,222,128,0.3)',
-      cardGlow: 'rgba(74,222,128,0.1)', radius: 16,
+      textColor: '#ecfdf3', textDim: 'rgba(236,253,243,0.72)',
+      cardBg: 'rgba(10,26,14,0.9)', cardBorder: 'rgba(74,222,128,0.26)',
+      cardGlow: 'rgba(74,222,128,0.05)', radius: 20,
     },
     fx: { mountains: true },
   },
@@ -159,7 +160,9 @@ export function resolveTheme(gameModuleId: string | null | undefined): TvTheme {
   return TV_THEMES.find(t => t.id === 'klassic')!;
 }
 
-/** CSS-переменные темы — навешиваются на корневой div */
+/** CSS-переменные темы — навешиваются на корневой div.
+ *  Радиус карточек единый (20px) для всех тем; --tv-glow используется только
+ *  как едва заметная тень, не как светящаяся обводка. */
 export function themeToStyle(t: TvTheme): Record<string, string> {
   return {
     '--tv-bg': t.vars.bg,
@@ -171,7 +174,7 @@ export function themeToStyle(t: TvTheme): Record<string, string> {
     '--tv-card': t.vars.cardBg,
     '--tv-border': t.vars.cardBorder,
     '--tv-glow': t.vars.cardGlow,
-    '--tv-radius': t.vars.radius + 'px',
+    '--tv-radius': '20px',
   };
 }
 

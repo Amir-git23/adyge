@@ -1,143 +1,357 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { ItemPreview } from '../components/ItemPreview';
 import { CaseRevealModal } from '../components/CaseRevealModal';
 
 type Sub = 'items' | 'cases';
+type CatKey = 'all' | 'avatar' | 'title' | 'cosmetic_emote' | 'cosmetic_animation' | 'cosmetic_theme' | 'key' | 'other';
 
-export function InventoryScreen() {
-  const [sub, setSub] = useState<Sub>('items');
-  return (
-    <div style={{ padding: 16 }}>
-      <div style={{ display: 'flex', gap: 4, marginBottom: 16, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
-        <button onClick={() => setSub('items')} style={segBtn(sub === 'items')}>Предметы</button>
-        <button onClick={() => setSub('cases')} style={segBtn(sub === 'cases')}>Кейсы и ключи</button>
-      </div>
-      {sub === 'items' ? <ItemsSection /> : <CasesSection />}
-    </div>
-  );
-}
+// Категории: как называются, что значит для игрока и в какой слот надеваются.
+// Подсказка показывается в карточке предмета — чтобы было понятно, ЗАЧЕМ он.
+const CATS: Array<{ key: CatKey; label: string; icon: string; hint: string; slot: string | null }> = [
+  { key: 'all', label: 'Все', icon: '🎒', hint: '', slot: null },
+  { key: 'avatar', label: 'Аватары', icon: '🙂', hint: 'Картинка рядом с твоим именем — на ТВ, в профиле и в списках', slot: 'avatar' },
+  { key: 'title', label: 'Титулы', icon: '🏷', hint: 'Цветная надпись под именем — на ТВ и в профиле', slot: 'title' },
+  { key: 'cosmetic_emote', label: 'Эмоции', icon: '😀', hint: 'Реакции, которые можно отправлять во время партии', slot: 'emote_set' },
+  { key: 'cosmetic_animation', label: 'Анимации', icon: '✨', hint: 'Анимация твоей карточки игрока', slot: 'animation_set' },
+  { key: 'cosmetic_theme', label: 'Темы', icon: '🎨', hint: 'Оформление экрана телефона', slot: 'theme' },
+  { key: 'key', label: 'Ключи', icon: '🔑', hint: 'Открывают кейсы — в разделе «Кейсы и ключи»', slot: null },
+  { key: 'other', label: 'Прочее', icon: '📦', hint: '', slot: null },
+];
+const catOf = (it: any): CatKey => (CATS.some(c => c.key === it.category) ? it.category : 'other');
+const catMeta = (it: any) => CATS.find(c => c.key === catOf(it)) || CATS[CATS.length - 1];
 
 function slotForItem(it: any): string | null {
   if (it.category === 'cosmetic_theme') {
     const appliesTo = it.previewConfig?.appliesTo || 'global';
     return appliesTo === 'global' ? 'theme' : 'theme:' + appliesTo;
   }
-  if (it.category === 'cosmetic_emote') return 'emote_set';
-  if (it.category === 'cosmetic_animation') return 'animation_set';
-  if (it.category === 'avatar') return 'avatar';
-  if (it.category === 'title') return 'title';
-  return null;
+  const byCat: Record<string, string> = {
+    cosmetic_emote: 'emote_set', cosmetic_animation: 'animation_set', avatar: 'avatar', title: 'title',
+  };
+  return byCat[it.category] || null;
 }
 
-function ItemsSection() {
+// «Мой образ»: слоты в порядке важности
+const SLOT_ORDER = ['avatar', 'title', 'emote_set', 'animation_set', 'theme'];
+const SLOT_LABEL: Record<string, string> = { avatar: 'Аватар', title: 'Титул', emote_set: 'Эмоции', animation_set: 'Анимация', theme: 'Тема' };
+const SLOT_CAT: Record<string, CatKey> = { avatar: 'avatar', title: 'title', emote_set: 'cosmetic_emote', animation_set: 'cosmetic_animation', theme: 'cosmetic_theme' };
+const slotLabel = (slot: string) => SLOT_LABEL[slot] || (slot.startsWith('theme:') ? `Тема: ${slot.slice(6)}` : slot);
+
+export function InventoryScreen({ onGoShop }: { onGoShop?: () => void } = {}) {
+  const [sub, setSub] = useState<Sub>('items');
+  return (
+    <div style={{ padding: 16 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10 }}>
+        <h1 style={{ fontSize: 24, margin: 0, lineHeight: 1.15 }}>Инвентарь</h1>
+        <span style={{ fontSize: 12, opacity: 0.6 }}>что надето и что есть</span>
+      </div>
+      <div style={{ display: 'flex', gap: 4, marginBottom: 14, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
+        <button onClick={() => setSub('items')} style={segBtn(sub === 'items')}>Мои вещи</button>
+        <button onClick={() => setSub('cases')} style={segBtn(sub === 'cases')}>Кейсы и ключи</button>
+      </div>
+      {sub === 'items' ? <ItemsSection onGoShop={onGoShop} /> : <CasesSection />}
+    </div>
+  );
+}
+
+/* ==================== МОИ ВЕЩИ ==================== */
+
+function ItemsSection({ onGoShop }: { onGoShop?: () => void }) {
   const [items, setItems] = useState<any[]>([]);
   const [equipped, setEquipped] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
-  const [preview, setPreview] = useState<any>(null);
+  const [cat, setCat] = useState<CatKey>('all');
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [confirmSell, setConfirmSell] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   async function load() {
     setLoading(true);
-    const d = await api('/api/inventory');
-    setItems(d.items || []);
-    setEquipped(d.equipped || {});
+    try {
+      const d = await api('/api/inventory');
+      setItems(d.items || []);
+      setEquipped(d.equipped || {});
+    } catch (e: any) { setMessage({ kind: 'err', text: e.message }); }
     setLoading(false);
   }
   useEffect(() => { load(); }, []);
 
-  async function sell(itemId: number, sellPrice: number, maxQty: number) {
-    if (!confirm(`Продать все дубликаты (${maxQty - 1} шт.) за ${(maxQty - 1) * sellPrice} жьгъе?`)) return;
-    try {
-      await api('/api/inventory/sell', { method: 'POST', body: JSON.stringify({ itemId, quantity: maxQty - 1 }) });
-      load();
-    } catch (e: any) { alert(e.message); }
-  }
+  const byId = useMemo(() => new Map(items.map(i => [i.itemId, i])), [items]);
+  const isEquipped = (it: any) => { const s = slotForItem(it); return !!s && equipped[s] === it.itemId; };
+
+  // Счётчики для вкладок
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: items.length };
+    for (const it of items) c[catOf(it)] = (c[catOf(it)] || 0) + 1;
+    return c;
+  }, [items]);
+
+  // Видимые: сначала надетое, затем по редкости, затем по имени
+  const visible = useMemo(() => items
+    .filter(it => cat === 'all' || catOf(it) === cat)
+    .sort((a, b) => Number(isEquipped(b)) - Number(isEquipped(a)) || (b.rarityOrder || 0) - (a.rarityOrder || 0) || a.name.localeCompare(b.name, 'ru')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [items, cat, equipped]);
 
   async function equip(slot: string, itemId: number | null) {
+    setBusy(true); setMessage(null);
     try {
       await api('/api/inventory/equip', { method: 'POST', body: JSON.stringify({ slot, itemId }) });
-      load();
-    } catch (e: any) { alert(e.message); }
+      await load();
+      setMessage({ kind: 'ok', text: itemId ? 'Надето ✓' : 'Снято' });
+    } catch (e: any) { setMessage({ kind: 'err', text: e.message }); }
+    setBusy(false);
   }
 
-  if (loading) return <div style={{ opacity: 0.6 }}>Загрузка…</div>;
-  if (items.length === 0) return <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>Инвентарь пуст</div>;
+  async function sell(itemId: number, quantity: number) {
+    setBusy(true); setMessage(null);
+    try {
+      const r = await api('/api/inventory/sell', { method: 'POST', body: JSON.stringify({ itemId, quantity }) });
+      await load();
+      setMessage({ kind: 'ok', text: `Продано: +${r.total} жьгъе` });
+      setDetailId(null);
+    } catch (e: any) { setMessage({ kind: 'err', text: e.message }); }
+    setConfirmSell(false);
+    setBusy(false);
+  }
+
+  const detail = detailId != null ? byId.get(detailId) || null : null;
+  const dSlot = detail ? slotForItem(detail) : null;
+
+  if (loading && items.length === 0) return <div style={{ opacity: 0.6, padding: 20 }}>Загрузка…</div>;
+  if (items.length === 0) return <EmptyState text="Инвентарь пуст. Загляни в магазин — там аватары, титулы и эмоции." onGoShop={onGoShop} />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {items.map(it => {
-        const slot = slotForItem(it);
-        const isEq = slot && equipped[slot] === it.itemId;
-        const canSell = it.sellPrice && it.sellPrice > 0 && !it.soulbound && it.quantity > 1;
-        return (
-          <div key={it.itemId} style={{
-            padding: 14, background: 'var(--card-bg)',
-            borderRadius: 'var(--radius)', border: '1px solid var(--card-border)',
-            borderLeft: `4px solid ${it.rarityColor || '#2a3042'}`,
-          }}>
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-              <div style={{ flexShrink: 0 }}><ItemPreview item={it} size="sm" /></div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>
-                  {it.name} <span style={{ opacity: 0.5, fontWeight: 400 }}>×{it.quantity}</span>
-                </div>
-                <div style={{ fontSize: 11, color: it.rarityColor || '#8b8f99' }}>
-                  {it.rarityName}
-                  {it.category === 'cosmetic_theme' && it.previewConfig?.appliesTo && it.previewConfig.appliesTo !== 'global'
-                    ? ` · для ${it.previewConfig.appliesTo}` : ''}
-                </div>
-                {it.description && <div style={{ fontSize: 11, opacity: 0.55, marginTop: 2 }}>{it.description}</div>}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {/* Что надето сейчас */}
+      <div>
+        <SectionTitle>Мой образ</SectionTitle>
+        <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6, WebkitOverflowScrolling: 'touch' } as CSSProperties}>
+          {[...SLOT_ORDER, ...Object.keys(equipped).filter(s => !SLOT_ORDER.includes(s))].map(slot => {
+            const it = byId.get(equipped[slot]);
+            return (
+              <div key={slot} onClick={() => it && setDetailId(it.itemId)}
+                style={{
+                  flex: '0 0 auto', width: 118, padding: 10, borderRadius: 16, textAlign: 'center',
+                  background: 'var(--card-bg)',
+                  border: it ? '1px solid #4ade8088' : '1px dashed var(--card-border)',
+                  cursor: it ? 'pointer' : 'default', opacity: it ? 1 : 0.7,
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
+                }}>
+                <div style={{ fontSize: 10, letterSpacing: 1.2, textTransform: 'uppercase', opacity: 0.6 }}>{slotLabel(slot)}</div>
+                {it ? (
+                  <>
+                    <ItemPreview item={it} size="sm" />
+                    <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.2, height: 29, overflow: 'hidden' }}>{it.name}</div>
+                  </>
+                ) : (
+                  <div style={{ height: 48, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, opacity: 0.35 }}>{CATS.find(c => c.slot === slot)?.icon || '—'}</div>
+                )}
+                {it ? (
+                  <button disabled={busy} onClick={(e) => { e.stopPropagation(); equip(slot, null); }} style={miniBtn('#4ade80', true)}>Снять ✕</button>
+                ) : (
+                  <button onClick={() => { const c = SLOT_CAT[slot]; if (c) setCat(c); }} style={miniBtn('var(--card-border)', false)}>Выбрать</button>
+                )}
               </div>
-              <button onClick={() => setPreview(it)} style={{
-                padding: '6px 10px', fontSize: 12, background: 'rgba(0,0,0,0.3)', color: 'var(--text)',
-                border: '1px solid var(--card-border)', borderRadius: 8, cursor: 'pointer',
-              }}>👁</button>
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-              {slot && (
-                <button onClick={() => equip(slot, isEq ? null : it.itemId)}
-                  style={smallBtn(isEq ? '#4ade80' : 'var(--accent)')}>
-                  {isEq ? '✓ Надето' : 'Надеть'}
-                </button>
-              )}
-              {canSell && (
-                <button onClick={() => sell(it.itemId, it.sellPrice, it.quantity)}
-                  style={smallBtn('#8b8f99')}>
-                  Продать дубликаты (+{(it.quantity - 1) * it.sellPrice})
-                </button>
-              )}
-            </div>
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      </div>
 
-      {preview && (
-        <div onClick={() => setPreview(null)} style={{
-          position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9999,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
-        }}>
-          <div onClick={e => e.stopPropagation()} style={{
-            padding: 24, background: 'var(--card-bg)',
-            borderRadius: 20, border: `2px solid ${preview.rarityColor || 'var(--accent)'}`,
-            boxShadow: `0 0 40px ${preview.rarityColor || 'var(--accent)'}55`,
-            maxWidth: 340, width: '100%', textAlign: 'center',
-          }}>
-            <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1 }}>ПРЕДПРОСМОТР</div>
-            <div style={{ margin: '18px 0', display: 'flex', justifyContent: 'center' }}>
-              <ItemPreview item={preview} size="lg" />
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 800 }}>{preview.name}</div>
-            <div style={{ fontSize: 13, color: preview.rarityColor, fontWeight: 700, marginTop: 2 }}>{preview.rarityName}</div>
-            <button onClick={() => setPreview(null)} style={{
-              marginTop: 16, width: '100%', padding: 12, background: 'transparent',
-              color: 'var(--text)', border: '1px solid var(--card-border)', borderRadius: 10, cursor: 'pointer',
-            }}>Закрыть</button>
-          </div>
+      {/* Вкладки-категории */}
+      <div>
+        <SectionTitle>Категории</SectionTitle>
+        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 } as CSSProperties}>
+          {CATS.map(c => (
+            <button key={c.key} onClick={() => setCat(c.key)} style={{
+              flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', borderRadius: 999,
+              fontSize: 13, fontWeight: 600, cursor: 'pointer',
+              background: cat === c.key ? 'var(--accent)' : 'var(--card-bg)',
+              color: cat === c.key ? '#070912' : 'var(--text)',
+              border: `1px solid ${cat === c.key ? 'var(--accent)' : 'var(--card-border)'}`,
+            }}>
+              <span>{c.icon}</span>{c.label}
+              <span style={{ opacity: 0.6, fontWeight: 500 }}>{counts[c.key] || 0}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Сетка предметов */}
+      {visible.length === 0 ? (
+        <EmptyState
+          text={cat === 'all' ? 'Пока ничего нет' : `В категории «${CATS.find(c => c.key === cat)?.label}» пока пусто`}
+          onGoShop={onGoShop}
+        />
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 10 }}>
+          {visible.map(it => <ItemCard key={it.itemId} it={it} equipped={isEquipped(it)} onOpen={() => { setDetailId(it.itemId); setConfirmSell(false); setMessage(null); }} />)}
+        </div>
+      )}
+
+      {/* Нижний лист предмета */}
+      {detail && dSlot !== undefined && (
+        <ItemSheet
+          it={detail} slot={dSlot} equipped={!!dSlot && equipped[dSlot] === detail.itemId}
+          busy={busy} confirmSell={confirmSell} message={message}
+          onClose={() => { setDetailId(null); setConfirmSell(false); setMessage(null); }}
+          onEquip={() => dSlot && equip(dSlot, equipped[dSlot] === detail.itemId ? null : detail.itemId)}
+          onSellAsk={() => setConfirmSell(true)}
+          onSellCancel={() => setConfirmSell(false)}
+          onSell={() => sell(detail.itemId, detail.quantity - 1)}
+        />
+      )}
+      {message && !detail && (
+        <div style={{
+          position: 'fixed', left: 16, right: 16, bottom: 84, zIndex: 9999, pointerEvents: 'none',
+          padding: '12px 16px', borderRadius: 12, fontSize: 13, fontWeight: 600, textAlign: 'center',
+          background: message.kind === 'ok' ? '#14532d' : '#7f1d1d', color: '#fff',
+          border: `1px solid ${message.kind === 'ok' ? '#4ade80' : '#f87171'}`,
+        }}>{message.text}</div>
+      )}
+    </div>
+  );
+}
+
+function SectionTitle({ children }: { children: any }) {
+  return <div style={{ fontSize: 11, letterSpacing: 1.4, textTransform: 'uppercase', opacity: 0.55, marginBottom: 8 }}>{children}</div>;
+}
+
+function EmptyState({ text, onGoShop }: { text: string; onGoShop?: () => void }) {
+  return (
+    <div style={{ padding: 28, background: 'var(--card-bg)', borderRadius: 16, border: '1px dashed var(--card-border)', textAlign: 'center' }}>
+      <div style={{ fontSize: 36, marginBottom: 8 }}>🎒</div>
+      <div style={{ fontSize: 16, fontWeight: 600, fontFamily: 'var(--font-display)', marginBottom: 6 }}>Пока пусто</div>
+      <div style={{ fontSize: 13, opacity: 0.7, lineHeight: 1.45 }}>{text}</div>
+      {onGoShop && (
+        <button onClick={onGoShop} style={{
+          marginTop: 14, padding: '10px 18px', borderRadius: 12, fontSize: 14, fontWeight: 600,
+          background: 'var(--accent)', color: '#070912', border: 'none', cursor: 'pointer',
+        }}>В магазин</button>
+      )}
+    </div>
+  );
+}
+
+function ItemCard({ it, equipped, onOpen }: { it: any; equipped: boolean; onOpen: () => void }) {
+  const meta = catMeta(it);
+  const slot = slotForItem(it);
+  return (
+    <div onClick={onOpen} style={{
+      position: 'relative', padding: '14px 10px 12px', borderRadius: 16, textAlign: 'center', cursor: 'pointer',
+      background: 'var(--card-bg)',
+      border: equipped ? '2px solid #4ade80' : `1px solid ${it.rarityColor || 'var(--card-border)'}66`,
+      boxShadow: equipped ? '0 0 18px #4ade8033' : 'none',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+    }}>
+      {equipped && (
+        <div style={{ position: 'absolute', top: 8, right: 8, padding: '2px 7px', borderRadius: 999, fontSize: 10, fontWeight: 700, letterSpacing: 0.5, background: '#4ade80', color: '#052e16' }}>
+          Надето
+        </div>
+      )}
+      {it.quantity > 1 && (
+        <div style={{ position: 'absolute', top: 8, left: 8, padding: '2px 7px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: 'rgba(0,0,0,0.45)', color: 'var(--text)' }}>
+          ×{it.quantity}
+        </div>
+      )}
+      <ItemPreview item={it} size="md" />
+      <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.25, minHeight: 35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' } as CSSProperties}>
+        {it.name}
+      </div>
+      <div style={{ fontSize: 10.5, letterSpacing: 0.8, textTransform: 'uppercase', fontWeight: 700, color: it.rarityColor || '#8b8f99' }}>
+        {it.rarityName || 'Обычный'}
+      </div>
+      <div style={{ fontSize: 11, opacity: 0.6, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span>{meta.icon}</span>{slot ? slotLabel(slot) : meta.label}
+      </div>
+      {slot && !equipped && (
+        <div style={{ marginTop: 2, padding: '5px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: 'var(--accent)', color: '#070912' }}>
+          Надеть
         </div>
       )}
     </div>
   );
 }
+
+function ItemSheet({ it, slot, equipped, busy, confirmSell, message, onClose, onEquip, onSellAsk, onSellCancel, onSell }: {
+  it: any; slot: string | null; equipped: boolean; busy: boolean; confirmSell: boolean;
+  message: { kind: 'ok' | 'err'; text: string } | null;
+  onClose: () => void; onEquip: () => void; onSellAsk: () => void; onSellCancel: () => void; onSell: () => void;
+}) {
+  const meta = catMeta(it);
+  // Продать можно только дубликаты: последний экземпляр и «привязанное» сервер не отдаёт
+  const sellable = it.sellPrice > 0 && !it.soulbound && it.quantity > 1;
+  const dupQty = it.quantity - 1;
+  return (
+    <div onClick={onClose} style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 9999,
+      display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
+    }}>
+      <div onClick={e => e.stopPropagation()} style={{
+        width: '100%', maxWidth: 480, padding: '10px 18px calc(18px + env(safe-area-inset-bottom, 0px))',
+        background: 'var(--card-bg)', color: 'var(--text)',
+        borderTopLeftRadius: 22, borderTopRightRadius: 22,
+        borderTop: `3px solid ${it.rarityColor || 'var(--accent)'}`,
+        animation: 'inv-sheet-up 0.28s cubic-bezier(0.2, 1, 0.3, 1) both',
+      }}>
+        <style>{`@keyframes inv-sheet-up { from { transform: translateY(40px); opacity: 0 } to { transform: translateY(0); opacity: 1 } }`}</style>
+        <div style={{ width: 44, height: 4, borderRadius: 2, background: 'var(--card-border)', margin: '0 auto 12px' }} />
+        <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+          <div style={{ flexShrink: 0 }}><ItemPreview item={it} size="lg" /></div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 20, fontWeight: 700, fontFamily: 'var(--font-display)', lineHeight: 1.2 }}>{it.name}</div>
+            <div style={{ fontSize: 12, color: it.rarityColor || '#8b8f99', fontWeight: 700, marginTop: 3, textTransform: 'uppercase', letterSpacing: 0.8 }}>
+              {it.rarityName || 'Обычный'}{it.quantity > 1 ? ` · ×${it.quantity}` : ''}
+            </div>
+            <div style={{ fontSize: 12, opacity: 0.7, marginTop: 4, display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span>{meta.icon}</span>{slot ? slotLabel(slot) : meta.label}
+              {it.soulbound && <span style={{ opacity: 0.55 }}>· привязано</span>}
+            </div>
+          </div>
+        </div>
+
+        {meta.hint && <div style={{ fontSize: 13, lineHeight: 1.45, marginTop: 12, opacity: 0.85 }}>Что это: {meta.hint.toLowerCase()}</div>}
+        {it.description && <div style={{ fontSize: 13, lineHeight: 1.45, marginTop: 6, opacity: 0.65 }}>{it.description}</div>}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 16 }}>
+          {slot && (
+            <button disabled={busy} onClick={onEquip} style={bigBtn(equipped ? '#4ade80' : 'var(--accent)')}>
+              {equipped ? 'Снять с себя' : 'Надеть'}
+            </button>
+          )}
+          {it.sellPrice > 0 && !it.soulbound && (
+            sellable ? (
+              confirmSell ? (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button disabled={busy} onClick={onSell} style={{ ...bigBtn('#f87171'), flex: 1 }}>
+                    Да, продать {dupQty} шт. · +{dupQty * it.sellPrice}
+                  </button>
+                  <button disabled={busy} onClick={onSellCancel} style={{ ...bigBtn('transparent', true), flex: 1 }}>Отмена</button>
+                </div>
+              ) : (
+                <button disabled={busy} onClick={onSellAsk} style={bigBtn('transparent', true)}>
+                  Продать дубликаты ({dupQty} шт.) · +{dupQty * it.sellPrice} жьгъе
+                </button>
+              )
+            ) : (
+              <div style={{ fontSize: 12, opacity: 0.55, textAlign: 'center' }}>
+                Продажа: {it.sellPrice} жьгъе, но последний экземпляр продать нельзя
+              </div>
+            )
+          )}
+          {message && (
+            <div style={{ fontSize: 13, fontWeight: 600, textAlign: 'center', color: message.kind === 'ok' ? '#4ade80' : '#f87171' }}>{message.text}</div>
+          )}
+          <button onClick={onClose} style={bigBtn('transparent', true)}>Закрыть</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ==================== КЕЙСЫ И КЛЮЧИ ==================== */
 
 function CasesSection() {
   const [cases, setCases] = useState<any[]>([]);
@@ -316,7 +530,15 @@ const segBtn = (active: boolean): CSSProperties => ({
   background: active ? 'linear-gradient(90deg,#22d3ee,#8b5cf6)' : 'transparent',
   color: active ? '#fff' : '#a9b2cc',
 });
-const smallBtn = (bg: string): CSSProperties => ({
-  padding: '7px 12px', fontSize: 12, fontWeight: 700, background: bg, color: '#070912',
-  border: 'none', borderRadius: 7, cursor: 'pointer',
+const miniBtn = (color: string, solid: boolean): CSSProperties => ({
+  padding: '4px 10px', fontSize: 11, fontWeight: 700, borderRadius: 999, cursor: 'pointer',
+  background: solid ? color : 'transparent',
+  color: solid ? '#070912' : 'var(--text)',
+  border: `1px solid ${color}`,
+});
+const bigBtn = (bg: string, outline = false): CSSProperties => ({
+  width: '100%', padding: 13, fontSize: 15, fontWeight: 600, borderRadius: 14, cursor: 'pointer',
+  background: outline ? 'transparent' : bg,
+  color: outline ? 'var(--text)' : '#070912',
+  border: outline ? '1px solid var(--card-border)' : 'none',
 });

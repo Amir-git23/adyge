@@ -67,7 +67,7 @@ export function AchievementsTab() {
   return (
     <div>
       <h2 style={{ margin: '0 0 6px' }}>Достижения</h2>
-      <div style={{ fontSize: 13, opacity: 0.65, marginBottom: 16 }}>
+      <div style={{ fontSize: 14, opacity: 0.65, marginBottom: 16 }}>
         Всего разблокировок у игроков: <b style={{ color: '#22d3ee' }}>{totalUnlocked}</b>.
         Награда в жьгъе задаётся для каждого достижения и выдаётся автоматически при разблокировке.
         Условия скрытых достижений не видны игрокам до получения.
@@ -89,18 +89,18 @@ export function AchievementsTab() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <span style={{ fontSize: 16, fontWeight: 800 }}>{a.name}</span>
                     <span style={{
-                      fontSize: 11, fontWeight: 800, padding: '2px 9px', borderRadius: 8,
+                      fontSize: 12, fontWeight: 800, padding: '2px 9px', borderRadius: 8,
                       background: `${rar.color}1f`, border: `1px solid ${rar.color}66`, color: rar.color,
                     }}>{rar.name}</span>
                     {a.hidden && (
                       <span style={{
-                        fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8,
+                        fontSize: 12.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8,
                         background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.5)', color: '#facc15',
                       }}>условие скрыто</span>
                     )}
                     {!a.active && (
                       <span style={{
-                        fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8,
+                        fontSize: 12.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8,
                         background: 'rgba(248,113,113,0.12)', border: '1px solid rgba(248,113,113,0.5)', color: '#f87171',
                       }}>выключено</span>
                     )}
@@ -110,12 +110,12 @@ export function AchievementsTab() {
                   </div>
                   <div style={{ fontSize: 12, marginTop: 6, opacity: 0.75 }}>
                     Выбито игроками: <b style={{ color: '#4ade80' }}>{a.unlockedCount}</b>
-                    {a.gameModuleId && <span style={{ opacity: 0.6 }}> · игра: {a.gameModuleId}</span>}
+                    {a.gameModuleId && <span> · игра: {a.gameModuleId}</span>}
                   </div>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 210 }}>
-                  <label style={{ fontSize: 11, opacity: 0.6 }}>Награда, жьгъе</label>
+                  <label style={{ fontSize: 12, opacity: 0.6 }}>Награда, жьгъе</label>
                   <div style={{ display: 'flex', gap: 6 }}>
                     <input
                       value={drafts[a.id] ?? String(a.currencyAmount)}
@@ -130,7 +130,7 @@ export function AchievementsTab() {
                     <button
                       onClick={() => save(a)}
                       style={{
-                        padding: '8px 14px', fontSize: 13, fontWeight: 700, borderRadius: 8,
+                        padding: '8px 14px', fontSize: 14, fontWeight: 700, borderRadius: 8,
                         background: savedId === a.id ? '#14532d' : '#1d4ed8',
                         color: '#fff', border: 'none', cursor: 'pointer',
                       }}

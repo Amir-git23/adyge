@@ -14,6 +14,12 @@ importers:
 
   clients/admin:
     dependencies:
+      '@fontsource/golos-text':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@fontsource/philosopher':
+        specifier: 6.0.1
+        version: 6.0.1
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -39,6 +45,12 @@ importers:
 
   clients/play:
     dependencies:
+      '@fontsource/golos-text':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@fontsource/philosopher':
+        specifier: 6.0.1
+        version: 6.0.1
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -67,6 +79,12 @@ importers:
 
   clients/tv:
     dependencies:
+      '@fontsource/golos-text':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@fontsource/philosopher':
+        specifier: 6.0.1
+        version: 6.0.1
       qrcode.react:
         specifier: ^4.0.1
         version: 4.2.0(react@18.3.1)
@@ -537,6 +555,12 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/golos-text@6.0.0':
+    resolution: {integrity: sha512-3O+Rqo1qTKl25jxpUcQJXA/JkFuTSRXmy/q8gOa0W199NPBS/MO7LogFM8v6409VZFl4p5+Ecy3WWX+t5AaooA==}
+
+  '@fontsource/philosopher@6.0.1':
+    resolution: {integrity: sha512-MtCi0fQqpe652u9X3lUTncer4foTNZ+1rcGBZdVSjJejNnvt3mPsabZp6wxHCfAeh1rtveZqnzZDStRuIfvRVA==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1844,6 +1868,10 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
+
+  '@fontsource/golos-text@6.0.0': {}
+
+  '@fontsource/philosopher@6.0.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

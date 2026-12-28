@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { db, now } from '../db/db.ts';
 import { AppError, HttpStatus } from '../utils/errors.ts';
 import type { GameModule } from '../../../shared/src/index.ts';
@@ -91,7 +92,7 @@ export function isOnline(userId: number): boolean {
 
 export function generateRoomCode(): string {
   for (let attempt = 0; attempt < 1000; attempt++) {
-    const code = String(100000 + Math.floor(Math.random() * 900000));
+    const code = String(crypto.randomInt(100000, 1000000)); // криптографический ГСЧ, не Math.random
     const exists = db.prepare("SELECT id FROM rooms WHERE join_code = ? AND status IN ('lobby','playing')").get(code);
     if (!exists) return code;
   }
