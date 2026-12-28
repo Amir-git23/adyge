@@ -91,7 +91,7 @@ function phraseStyle(category?: string, phase?: string): PhraseStyle {
   return { color: '#e2e8f0', border: '#475569', bg: 'rgba(15,23,42,0.6)', anim, icon: 'scroll' };
 }
 
-export function MountainAulGameScreen({ room, game, predictionBanner, matchMvp }: { room: any; game: any; predictionBanner?: any; matchMvp?: any }) {
+export function MountainAulGameScreen({ room, game, predictionBanner, matchMvp, sidebarOpen }: { room: any; game: any; predictionBanner?: any; matchMvp?: any; sidebarOpen?: boolean }) {
   const [now, setNow] = useState(Date.now());
   const [tick, setTick] = useState(0); // ротация имён отставших
   const spokenRef = useRef<string>('');
@@ -290,8 +290,8 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchMvp }
 
   return (
     <div style={{
-      minHeight: '100vh', background: pm.bg, color: '#f1f5f9',
-      padding: '28px 44px 36px', display: 'flex', flexDirection: 'column', gap: 18,
+      height: '100vh', boxSizing: 'border-box', background: pm.bg, color: '#f1f5f9',
+      padding: '22px 36px 26px', display: 'flex', flexDirection: 'column', gap: 14,
       fontFamily: 'system-ui, -apple-system, sans-serif',
       position: 'relative', overflow: 'hidden',
     }}>
@@ -307,7 +307,7 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchMvp }
       <VillageSilhouette tint={pm.color} />
 
       {/* ===== Анонс прогноза роли («Амир: „X — Альмаст!"”) ===== */}
-      {predictionBanner && <PredictionAccusation p={predictionBanner} />}
+      {predictionBanner && <PredictionAccusation p={predictionBanner} sidebarOpen={sidebarOpen !== false} />}
 
       {/* ===== Тёмный субтитр утра: имя погибшего ещё НИКТО не знает ===== */}
       {game.phase === 'morning' && game.morningReveal && now < game.morningReveal.revealAt && (
@@ -425,7 +425,7 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchMvp }
 
       {/* ===== Финал ===== */}
       {game.phase === 'finished' && (
-        <WinnerOverlay game={game} matchMvp={matchMvp} />
+        <WinnerOverlay game={game} matchMvp={matchMvp} sidebarOpen={sidebarOpen !== false} />
       )}
     </div>
   );
@@ -1057,7 +1057,7 @@ function VoteResultPanel({ game }: any) {
 
 /** Финал: ТОЛЬКО победитель, кто есть кто и лучший игрок матча.
  *  Никакого заработка — деньги/ставки/номинации остаются в телефоне. */
-function WinnerOverlay({ game, matchMvp }: { game: any; matchMvp?: any }) {
+function WinnerOverlay({ game, matchMvp, sidebarOpen }: { game: any; matchMvp?: any; sidebarOpen?: boolean }) {
   const townWon = game.winner === 'town';
   const summary: any[] = game.statsSummary || [];
   const mvp = matchMvp || null;
@@ -1076,13 +1076,14 @@ function WinnerOverlay({ game, matchMvp }: { game: any; matchMvp?: any }) {
 
   return (
     <div style={{
-      position: 'fixed', top: 0, bottom: 0, left: 0, right: 320, /* не заезжаем под правую панель ТВ */
+      position: 'fixed', top: 0, bottom: 0, left: 0, right: sidebarOpen ? 320 : 0, /* не заезжаем под правую панель ТВ */
+      transition: 'right 0.35s ease',
       zIndex: 40,
-      background: townWon ? 'rgba(6,40,20,0.96)' : 'rgba(20,4,4,0.96)',
+      background: townWon ? 'rgba(6,40,20,0.96)' : 'rgba(16,3,3,0.97)',
       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14,
       padding: '22px 36px 16px', overflow: 'hidden',
     }}>
-      {townWon ? <Confetti /> : <DarkRain />}
+      {townWon ? <Confetti /> : <FinaleRain />}
 
       {/* ===== Баннер победителя ===== */}
       <div className="aul-winner" style={{ textAlign: 'center', flexShrink: 0 }}>
@@ -1152,6 +1153,17 @@ function WinnerOverlay({ game, matchMvp }: { game: any; matchMvp?: any }) {
                 </div>
               </div>
             ))}
+          </div>
+          {/* Публичный состав матча — заполняет низ панели полезной информацией */}
+          <div style={{
+            flexShrink: 0, borderTop: '1px solid rgba(34,197,94,0.3)', marginTop: 10, paddingTop: 10,
+            display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '8px 30px',
+            fontSize: 16, fontWeight: 700, opacity: 0.9,
+          }}>
+            <span style={{ color: '#a5b4fc' }}>🌙 Ночей: {game.dayNumber}</span>
+            <span style={{ color: '#fca5a5' }}>🧌 Альмастов: {summary.filter((p: any) => p.isMafia).length}</span>
+            <span style={{ color: '#86efac' }}>⛰ Горцев: {summary.filter((p: any) => !p.isMafia).length}</span>
+            <span style={{ color: '#fcd34d' }}>💀 Погибло: {summary.filter((p: any) => !p.survived).length}</span>
           </div>
         </div>
       )}
@@ -1464,10 +1476,10 @@ function MorningMystery({ revealAt, count, now }: { revealAt: number; count: num
 }
 
 /** Анонс прогноза роли: «Амир: „X — Альмаст!“» */
-function PredictionAccusation({ p }: { p: any }) {
+function PredictionAccusation({ p, sidebarOpen }: { p: any; sidebarOpen?: boolean }) {
   return (
     <div key={p.id} style={{
-      position: 'fixed', top: 170, right: 384, zIndex: 60, pointerEvents: 'none',
+      position: 'fixed', top: 170, right: sidebarOpen ? 384 : 64, transition: 'right 0.35s ease', zIndex: 60, pointerEvents: 'none',
       maxWidth: 470, padding: '18px 26px', borderRadius: 20,
       background: 'linear-gradient(140deg, rgba(59,7,100,0.92), rgba(24,8,47,0.95))',
       border: '2px solid #c084fc', boxShadow: '0 0 50px rgba(192,132,252,0.45)',
@@ -1523,24 +1535,60 @@ function Confetti() {
   );
 }
 
-function DarkRain() {
-  const drops = useMemo(() => Array.from({ length: 36 }, (_, i) => ({
-    left: `${(i * 101) % 100}%`,
-    delay: `${(i % 12) * 0.22}s`,
-    dur: `${1.6 + (i % 4) * 0.4}s`,
-  })), []);
+/** Финал альмастов: страшный атмосферный дождь — лицо Альмаста с фото, тролли, снег, следы.
+ *  Старые красные полосы-«дождь» и молнии удалены — они выглядели как царапины на экране. */
+function FinaleRain() {
+  const entries: RainEntry[] = useMemo(() => [
+    { kind: 'img', value: ALMASTS_FACE },
+    { kind: 'emoji', value: '🧌' },
+    { kind: 'emoji', value: '❄️' },
+    { kind: 'emoji', value: '🌑' },
+    { kind: 'emoji', value: '🐾' },
+    { kind: 'emoji', value: '😈' },
+    { kind: 'emoji', value: '🕯️' },
+  ], []);
+  const drops = useMemo(() => {
+    const out: Array<{ left: string; entry: RainEntry; size: number; delay: string; dur: string; sway: number; swayDur: string; opacity: number; front: boolean }> = [];
+    const pick = (i: number) => entries[i % entries.length];
+    // Дальний слой: много мелких, медленных
+    for (let i = 0; i < 22; i++) {
+      out.push({
+        left: `${(i * 47 + (i % 7) * 6) % 100}%`, entry: pick(i),
+        size: 18 + (i % 4) * 7,
+        delay: `${(i % 11) * 0.5}s`, dur: `${5 + (i % 5) * 0.7}s`,
+        sway: 26 + (i % 6) * 14, swayDur: `${2 + (i % 3) * 0.7}s`,
+        opacity: 0.3 + (i % 3) * 0.1, front: false,
+      });
+    }
+    // Передний слой: крупные, пугающие
+    for (let i = 0; i < 9; i++) {
+      out.push({
+        left: `${(i * 131 + 13) % 100}%`, entry: pick((i * 3 + 1) % entries.length),
+        size: 46 + (i % 3) * 18,
+        delay: `${(i % 6) * 0.9}s`, dur: `${3.4 + (i % 4) * 0.6}s`,
+        sway: 40 + (i % 4) * 20, swayDur: `${1.8 + (i % 3) * 0.6}s`,
+        opacity: 0.88, front: true,
+      });
+    }
+    return out;
+  }, [entries]);
   return (
-    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1 }}>
+    <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 1, overflow: 'hidden' }}>
       {drops.map((d, i) => (
-        <div key={i} style={{
-          position: 'absolute', left: d.left, top: -40,
-          width: 2, height: 46,
-          background: 'linear-gradient(to bottom, transparent, rgba(248,113,113,0.7))',
-          animation: `aul-rain ${d.dur} linear ${d.delay} infinite`,
-        }} />
+        <div key={`drop${i}`} style={{
+          position: 'absolute', left: d.left, top: -70,
+          fontSize: d.size, opacity: d.opacity, zIndex: d.front ? 2 : 1,
+          filter: d.front
+            ? 'drop-shadow(0 6px 16px rgba(0,0,0,0.8))'
+            : 'drop-shadow(0 3px 8px rgba(0,0,0,0.55))',
+          animation: `aul-rain-fall ${d.dur} linear ${d.delay} infinite, aul-rain-sway ${d.swayDur} ease-in-out ${d.delay} infinite`,
+          ['--sway' as any]: `${d.sway}px`,
+        }}>{d.entry.kind === 'img'
+          ? <img src={d.entry.value} alt="" style={{ width: d.size * 1.15, height: d.size * 1.15, borderRadius: '50%', objectFit: 'cover', display: 'block' }} />
+          : d.entry.value}</div>
       ))}
-      {/* молнии */}
-      <div style={{ position: 'absolute', inset: 0, background: 'rgba(239,68,68,0.14)', animation: 'aul-lightning 6s ease-in-out infinite' }} />
+      {/* тёмная пульсирующая виньетка — жуть без «царапин» */}
+      <div style={{ position: 'absolute', inset: 0, boxShadow: 'inset 0 0 22vh rgba(153,27,27,0.35)', animation: 'aul-pulse-soft 5s ease-in-out infinite' }} />
     </div>
   );
 }
@@ -1581,7 +1629,6 @@ const GLOBAL_CSS = `
   @keyframes aul-firefly { 0%, 100% { transform: translate(0, 0); opacity: 0.2; } 25% { transform: translate(14px, -18px); opacity: 1; } 50% { transform: translate(-10px, -34px); opacity: 0.4; } 75% { transform: translate(18px, -10px); opacity: 0.9; } }
   @keyframes aul-rays { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   @keyframes aul-rain { 0% { transform: translateY(-60px); opacity: 0; } 15% { opacity: 0.8; } 100% { transform: translateY(110vh); opacity: 0.2; } }
-  @keyframes aul-lightning { 0%, 92%, 100% { opacity: 0; } 94% { opacity: 1; } 95% { opacity: 0; } 97% { opacity: 0.8; } 98% { opacity: 0; } }
   @keyframes aul-ripple { 0% { transform: scale(0.8); opacity: 0.9; } 100% { transform: scale(1.5); opacity: 0; } }
   /* стили баннера фраз */
   @keyframes aul-fog { 0% { opacity: 0; transform: translateY(18px); filter: blur(6px); } 55% { opacity: 1; filter: blur(0); } 100% { opacity: 1; transform: translateY(0); } }

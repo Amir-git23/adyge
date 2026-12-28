@@ -37,6 +37,15 @@ function savePreferredIp(ip: string) {
   try { localStorage.setItem(IP_PREF_KEY, ip); } catch { /* приватный режим */ }
 }
 
+// Правая панель «Живое табло»: показ/скрытие запоминается — ведущий решает сам
+const SIDE_PREF_KEY = 'adyge_tv_side';
+function loadSideOpen(): boolean {
+  try { return localStorage.getItem(SIDE_PREF_KEY) !== 'hidden'; } catch { return true; }
+}
+function saveSideOpen(open: boolean) {
+  try { localStorage.setItem(SIDE_PREF_KEY, open ? 'shown' : 'hidden'); } catch { /* приватный режим */ }
+}
+
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
   const loc = window.location;
   const proto = loc.protocol;
@@ -215,6 +224,9 @@ function App() {
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [themePanelOpen, setThemePanelOpen] = useState(false);
   const [themeChoice, setThemeChoice] = useState<string>(() => getSavedThemeChoice());
+  // Правая панель «ЖИВОЕ ТАБЛО» — можно убрать, состояние сохраняется
+  const [sideOpen, setSideOpen] = useState<boolean>(() => loadSideOpen());
+  const toggleSide = () => setSideOpen(v => { saveSideOpen(!v); return !v; });
   const socketRef = useRef<Socket | null>(null);
   const roomRef = useRef<any>(null);
   const prevPlayersRef = useRef<number>(0);
@@ -473,7 +485,7 @@ function App() {
       <style>{TV_GLOBAL_CSS}</style>
       <ThemeFxBackground theme={theme} />
 
-      <div style={{ flex: 1, overflow: 'auto', position: 'relative', zIndex: 1 }}>
+      <div style={{ flex: 1, overflow: 'hidden', position: 'relative', zIndex: 1 }}>
         {emotes.length > 0 && (
           <div style={{ position: 'fixed', left: 40, bottom: 36, display: 'flex', flexDirection: 'column', gap: 14, zIndex: 9999 }}>
             {emotes.map(e => (
@@ -495,7 +507,7 @@ function App() {
         )}
 
         {banners.length > 0 && (
-          <div style={{ position: 'fixed', top: 24, left: 0, right: 340, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, zIndex: 9999, pointerEvents: 'none' }}>
+          <div style={{ position: 'fixed', top: 24, left: 0, right: sideOpen ? 340 : 20, transition: 'right 0.35s ease', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, zIndex: 9999, pointerEvents: 'none' }}>
             {banners.map(b => (
               <div key={b.id} style={{
                 padding: b.kind === 'finish' ? '22px 48px' : '14px 28px',
@@ -524,27 +536,101 @@ function App() {
           <WaitingScreen playUrl={playLink?.url} />
         ) : (room.status === 'playing' || gamePublic?.winner) && gamePublic ? (
           room.gameModuleId === 'mountain_aul'
-            ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchMvp={matchMvp} />
+            ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchMvp={matchMvp} sidebarOpen={sideOpen} />
             : <GameScreen room={room} game={gamePublic} />
         ) : (
           <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} ipIdx={ipIdx} onChooseIp={chooseIp} />
         )}
       </div>
 
+      {/* ===== Правая панель «ЖИВОЕ ТАБЛО» — можно убрать, состояние сохраняется ===== */}
       <aside style={{
-        width: 320, borderLeft: '1px solid var(--tv-border)', padding: 16,
+        width: sideOpen ? 320 : 0,
+        borderLeft: sideOpen ? '1px solid var(--tv-border)' : '1px solid transparent',
+        padding: sideOpen ? 16 : 0,
+        transition: 'width 0.35s ease, padding 0.35s ease',
         background: 'color-mix(in srgb, var(--tv-bg) 82%, black)',
         backdropFilter: 'blur(6px)',
-        display: 'flex', flexDirection: 'column', gap: 14, overflow: 'auto',
-        zIndex: 2,
+        display: 'flex', flexDirection: 'column', gap: 14, overflow: 'hidden',
+        zIndex: 2, flexShrink: 0,
       }}>
-        <div style={{ textAlign: 'center' }}>
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12, height: '100%', minHeight: 0, overflowY: 'auto' }}>
+        <div style={{ textAlign: 'center', flexShrink: 0 }}>
           <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2 }}>ЖИВОЕ ТАБЛО</div>
           <div style={{
             fontSize: 17, fontWeight: 900, letterSpacing: 4, color: 'var(--tv-accent)',
             textShadow: '0 0 16px var(--tv-glow)',
           }}>АДЫГЭ</div>
         </div>
+
+        {liveBoard?.overallTop?.length > 0 && (
+          <SideCard title="ОБЩИЙ РЕЙТИНГ · ТОП ПО ВСЕМ" accent="#facc15">
+            {liveBoard.overallTop.slice(0, 3).map((p: any, i: number) => (
+              <div key={p.userId} style={{
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                fontSize: 14, fontWeight: 800, padding: '4px 6px', borderRadius: 8,
+                background: i === 0 ? 'rgba(250,204,21,0.14)' : i === 1 ? 'rgba(203,213,225,0.10)' : 'rgba(196,132,90,0.10)',
+                border: `1px solid ${i === 0 ? '#facc1555' : i === 1 ? '#cbd5e144' : '#c4845a44'}`,
+                marginBottom: 4,
+              }}>
+                <span>{['🥇', '🥈', '🥉'][i]} {p.nickname}</span>
+                <span style={{ color: '#facc15', fontWeight: 900 }}>{p.rating}</span>
+              </div>
+            ))}
+            {liveBoard.overallTop.slice(3, 6).map((p: any, i: number) => (
+              <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 6px', opacity: 0.8 }}>
+                <span><span style={{ opacity: 0.5 }}>#{i + 4}</span> {p.nickname}</span>
+                <span style={{ fontWeight: 700 }}>{p.rating}</span>
+              </div>
+            ))}
+          </SideCard>
+        )}
+
+        {liveBoard?.records && (liveBoard.records.bestMatch || liveBoard.records.matchesTotal > 0) && (
+          <SideCard title="РЕКОРДЫ АУЛА" accent="#f97316">
+            {liveBoard.records.bestMatch && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+                <span style={{ flexShrink: 0 }}>🏆 Рекорд партии</span>
+                <span style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveBoard.records.bestMatch.nickname} · {liveBoard.records.bestMatch.score}</span>
+              </div>
+            )}
+            {liveBoard.records.mvpKing && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+                <span style={{ flexShrink: 0 }}>🎖 MVP-король</span>
+                <span style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveBoard.records.mvpKing.nickname} ×{liveBoard.records.mvpKing.count}</span>
+              </div>
+            )}
+            {liveBoard.records.mostWins && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+                <span style={{ flexShrink: 0 }}>🗡 Король побед</span>
+                <span style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveBoard.records.mostWins.nickname} · {liveBoard.records.mostWins.wins}</span>
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+              <span style={{ flexShrink: 0 }}>⚔️ Матчей сыграно</span>
+              <span style={{ fontWeight: 800 }}>{liveBoard.records.matchesTotal}</span>
+            </div>
+            {liveBoard.records.mafiaWinsPct != null && (
+              <div style={{ marginTop: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, opacity: 0.85 }}>
+                  <span>Альмасты побеждают в</span>
+                  <b style={{ color: '#f87171' }}>{liveBoard.records.mafiaWinsPct}%</b>
+                </div>
+                <div style={{ marginTop: 4, height: 7, background: 'rgba(0,0,0,0.4)', borderRadius: 4, overflow: 'hidden' }}>
+                  <div style={{
+                    width: `${liveBoard.records.mafiaWinsPct}%`, height: '100%',
+                    background: 'linear-gradient(90deg,#ef4444,#f87171)', boxShadow: '0 0 8px #ef4444',
+                  }} />
+                </div>
+              </div>
+            )}
+            {liveBoard.today?.matches > 0 && (
+              <div style={{ marginTop: 6, fontSize: 11, opacity: 0.65 }}>
+                Сегодня: {liveBoard.today.matches} партий · +{liveBoard.today.earned} жьгъе всем аулом
+              </div>
+            )}
+          </SideCard>
+        )}
 
         {liveBoard?.tournament && (
           <SideCard title="Турнир" accent="var(--tv-accent)">
@@ -584,31 +670,29 @@ function App() {
           </SideCard>
         )}
 
-        <SideCard title="Топ жьгъе" accent="#22d3ee">
-          {liveBoard?.topEarners?.length === 0 && (
-            <div style={{ fontSize: 11, opacity: 0.5 }}>Сегодня ещё никого</div>
-          )}
-          {liveBoard?.topEarners?.map((e: any, i: number) => (
-            <div key={e.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 0' }}>
-              <span><span style={{ opacity: 0.5 }}>#{i + 1}</span> {e.nickname}</span>
-              <span style={{ color: '#22d3ee', fontWeight: 700 }}>+{e.earned}</span>
-            </div>
-          ))}
-        </SideCard>
+        {liveBoard?.topEarners?.length > 0 && (
+          <SideCard title="ТОП ЖЬГЪЕ СЕГОДНЯ" accent="#22d3ee">
+            {liveBoard.topEarners.map((e: any, i: number) => (
+              <div key={e.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '3px 0' }}>
+                <span><span style={{ opacity: 0.5 }}>#{i + 1}</span> {e.nickname}</span>
+                <span style={{ color: '#22d3ee', fontWeight: 700 }}>+{e.earned}</span>
+              </div>
+            ))}
+          </SideCard>
+        )}
 
-        <SideCard title="Достижения" accent="#8b5cf6">
-          {liveBoard?.latestAchievements?.length === 0 && (
-            <div style={{ fontSize: 11, opacity: 0.5 }}>Пока пусто</div>
-          )}
-          {liveBoard?.latestAchievements?.map((a: any, i: number) => (
-            <div key={i} style={{ fontSize: 11, padding: '3px 0' }}>
-              <b>{a.nickname}</b> <span style={{ opacity: 0.7 }}>→ {a.name}</span>
-            </div>
-          ))}
-        </SideCard>
+        {liveBoard?.latestAchievements?.length > 0 && (
+          <SideCard title="ДОСТИЖЕНИЯ" accent="#8b5cf6">
+            {liveBoard.latestAchievements.slice(0, 4).map((a: any, i: number) => (
+              <div key={i} style={{ fontSize: 11, padding: '3px 0' }}>
+                <b>{a.nickname}</b> <span style={{ opacity: 0.7 }}>→ {a.name}</span>
+              </div>
+            ))}
+          </SideCard>
+        )}
 
         {playLink && (
-          <div style={{ marginTop: 'auto', padding: 10, background: 'var(--tv-card)', borderRadius: 12, textAlign: 'center', border: '1px solid var(--tv-border)' }}>
+          <div style={{ marginTop: 'auto', flexShrink: 0, padding: 10, background: 'var(--tv-card)', borderRadius: 12, textAlign: 'center', border: '1px solid var(--tv-border)' }}>
             <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2, marginBottom: 6 }}>ВОЙТИ С ТЕЛЕФОНА</div>
             <div style={{ background: '#fff', padding: 8, borderRadius: 10, display: 'inline-block' }}>
               <QRCodeCanvas value={playLink.url} size={150} />
@@ -621,9 +705,10 @@ function App() {
             )}
           </div>
         )}
+        </div>
       </aside>
 
-      <div style={{ position: 'absolute', top: 16, right: 336, zIndex: 10000, display: 'flex', gap: 8 }}>
+      <div style={{ position: 'absolute', top: 16, right: sideOpen ? 336 : 16, transition: 'right 0.35s ease', zIndex: 10000, display: 'flex', gap: 8 }}>
         <button
           onClick={() => { stopSpeaking(); setThemePanelOpen(true); }}
           title="Тема ТВ-экрана"
@@ -646,6 +731,18 @@ function App() {
           }}
         >
           Голос
+        </button>
+        <button
+          onClick={() => { stopSpeaking(); toggleSide(); }}
+          title={sideOpen ? 'Скрыть правую панель' : 'Показать правую панель'}
+          style={{
+            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            background: sideOpen ? 'rgba(10,13,26,0.92)' : 'var(--tv-accent)',
+            color: sideOpen ? 'var(--tv-text)' : '#0b0b12',
+            border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
+          }}
+        >
+          {sideOpen ? 'Скрыть табло ›' : '‹ Табло'}
         </button>
       </div>
 
@@ -725,7 +822,7 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
   return (
     <div style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      minHeight: '100vh', padding: 40, gap: 20, position: 'relative',
+      height: '100vh', boxSizing: 'border-box', padding: 40, gap: 20, position: 'relative', overflow: 'hidden',
     }}>
       <div style={{ animation: 'tv-float 5s ease-in-out infinite, tv-glow 3s ease-in-out infinite' }}>
         <Icon name="mountain" size={110} color="var(--tv-accent)" strokeWidth={1.4} />
@@ -924,7 +1021,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
   const guidesUrl = playUrl ? `${playUrl}${playUrl.includes('?') ? '&' : '?'}open=guides` : '';
 
   return (
-    <div style={{ padding: 36, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div style={{ padding: 36, height: '100vh', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 24, overflow: 'hidden' }}>
       {/* Шапка игрового поля */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 20 }}>
         <div>
@@ -954,11 +1051,11 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
         </div>
       </div>
 
-      <div style={{ flex: 1, display: 'flex', gap: 28 }}>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 28 }}>
         {/* Левая часть — карточки игроков */}
-        <div style={{ flex: 1.35, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <h2 style={{ fontSize: 28, margin: 0, opacity: 0.92 }}>Горцы в ауле ({room.players.length})</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14, alignContent: 'flex-start' }}>
+        <div style={{ flex: 1.35, display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0 }}>
+          <h2 style={{ fontSize: 28, margin: 0, opacity: 0.92, flexShrink: 0 }}>Горцы в ауле ({room.players.length})</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14, alignContent: 'flex-start', flex: 1, minHeight: 0, overflowY: 'auto' }}>
             {room.players.map((p: any) => <PlayerCard key={p.userId} p={p} />)}
             {room.players.length === 0 && (
               <div style={{ opacity: 0.55, fontSize: 20, padding: 22, border: '1px dashed var(--tv-border)', borderRadius: 16, gridColumn: '1 / -1' }}>
@@ -968,7 +1065,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
           </div>
 
           {collectiveCase && collectiveCase.status === 'collecting' && (
-            <div style={{ padding: 16, background: 'var(--tv-card)', borderRadius: 16, border: '1px solid #ec489955', marginTop: 8 }}>
+            <div style={{ padding: 16, background: 'var(--tv-card)', borderRadius: 16, border: '1px solid #ec489955', marginTop: 8, flexShrink: 0 }}>
               <div style={{ fontSize: 13, color: '#ec4899', fontWeight: 700, marginBottom: 6 }}>
                 Коллективный кейс: {collectiveCase.caseName}
               </div>
@@ -980,17 +1077,17 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
         </div>
 
         {/* Правая часть — QR + настройки + роли */}
-        <div style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0 }}>
+        <div style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0, overflowY: 'auto', minHeight: 0 }}>
           <div style={{
-            padding: 18, background: 'var(--tv-card)', borderRadius: 'var(--tv-radius)',
+            padding: 14, background: 'var(--tv-card)', borderRadius: 'var(--tv-radius)',
             border: '2px solid var(--tv-border)', boxShadow: '0 0 26px var(--tv-glow)',
-            textAlign: 'center',
+            textAlign: 'center', flexShrink: 0,
           }}>
             <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 2, marginBottom: 8 }}>
               ВОЙТИ С ТЕЛЕФОНА
             </div>
-            <div style={{ background: '#fff', padding: 12, borderRadius: 14, display: 'inline-block' }}>
-              <QRCodeCanvas value={links[ipIdx]?.url || links[0]?.url || ''} size={links.length > 1 ? 180 : 240} />
+            <div style={{ background: '#fff', padding: 10, borderRadius: 14, display: 'inline-block' }}>
+              <QRCodeCanvas value={links[ipIdx]?.url || links[0]?.url || ''} size={180} />
             </div>
             <div style={{ fontSize: 14, marginTop: 10, fontWeight: 700, color: 'var(--tv-accent)' }}>
               {links[ipIdx]?.label || links[0]?.label}
@@ -1016,21 +1113,21 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
           {/* Правила игры: слайд «как играть» + QR на телефон (не спойлерит) */}
           {rulesGuide && (
             <div style={{
-              padding: 16,
+              padding: 14,
               background: 'linear-gradient(145deg, var(--tv-card), color-mix(in srgb, var(--tv-card) 85%, var(--tv-gradient)))',
               borderRadius: 'var(--tv-radius)', border: `1px solid ${rulesGuide.color || 'var(--tv-accent)'}55`,
               boxShadow: '0 0 24px var(--tv-glow)',
-              display: 'flex', gap: 14, alignItems: 'center',
+              display: 'flex', gap: 14, alignItems: 'center', flexShrink: 0,
             }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12, fontWeight: 800, color: rulesGuide.color || 'var(--tv-accent)', letterSpacing: 1, marginBottom: 6 }}>
                   КАК ИГРАТЬ
                 </div>
-                <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.55 }}>
+                <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.5 }}>
                   {rulesGuide.goal}
                 </div>
                 {(rulesGuide.tips || []).length > 0 && (
-                  <div style={{ fontSize: 11, opacity: 0.6, marginTop: 8, lineHeight: 1.5 }}>
+                  <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6, lineHeight: 1.45 }}>
                     Совет: {rulesGuide.tips[0]}
                   </div>
                 )}
@@ -1038,7 +1135,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
               {guidesUrl && (
                 <div style={{ textAlign: 'center', flexShrink: 0 }}>
                   <div style={{ background: '#fff', padding: 6, borderRadius: 8, display: 'inline-block' }}>
-                    <QRCodeCanvas value={guidesUrl} size={84} />
+                    <QRCodeCanvas value={guidesUrl} size={72} />
                   </div>
                   <div style={{ fontSize: 10, opacity: 0.65, marginTop: 4 }}>Правила<br />на телефоне</div>
                 </div>
@@ -1048,12 +1145,12 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
 
           {isAul && (
             <div style={{
-              padding: 16,
+              padding: 14,
               background: 'linear-gradient(145deg, var(--tv-card), color-mix(in srgb, var(--tv-card) 85%, var(--tv-gradient)))',
               borderRadius: 'var(--tv-radius)', border: '1px solid var(--tv-border)',
-              boxShadow: '0 0 24px var(--tv-glow)',
+              boxShadow: '0 0 24px var(--tv-glow)', flexShrink: 0,
             }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--tv-accent)', marginBottom: 10, letterSpacing: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--tv-accent)', marginBottom: 8, letterSpacing: 1 }}>
                 РАСПРЕДЕЛЕНИЕ РОЛЕЙ (предпросмотр)
               </div>
               {rolesPreview && (
@@ -1081,7 +1178,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
                 </div>
               )}
 
-              <div style={{ marginTop: 12, fontSize: 12, opacity: 0.75, lineHeight: 1.6 }}>
+              <div style={{ marginTop: 10, fontSize: 12, opacity: 0.75, lineHeight: 1.55 }}>
                 <div>Ход роли ночью: {s.stageSeconds ?? 20}с · Утро: {s.morningSeconds ?? 15}с</div>
                 <div>
                   Выступления: {s.speechesEnabled === false ? 'выкл' : `${s.speechSeconds ?? 25}с / игрок`}
@@ -1099,13 +1196,6 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
               </div>
             </div>
           )}
-
-          <div style={{
-            padding: 14, background: 'var(--tv-card)', borderRadius: 14, border: '1px solid var(--tv-border)',
-            fontSize: 13, opacity: 0.75, textAlign: 'center',
-          }}>
-            Старт игры — из админки. Настройки можно менять до старта.
-          </div>
         </div>
       </div>
     </div>
@@ -1130,7 +1220,7 @@ function Chip({ label, value, accent }: { label: string; value: string; accent: 
 function GameScreen({ room, game }: any) {
   const turnPlayer = game.players?.find((p: any) => p.userId === game.turnUserId);
   return (
-    <div style={{ padding: 40, minHeight: '100vh' }}>
+    <div style={{ padding: 40, height: '100vh', boxSizing: 'border-box', overflow: 'hidden' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
         <h1 style={{
           fontSize: 42, margin: 0, fontWeight: 900,
