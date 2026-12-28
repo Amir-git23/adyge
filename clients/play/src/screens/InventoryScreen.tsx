@@ -27,7 +27,6 @@ function slotForItem(it: any): string | null {
   if (it.category === 'cosmetic_animation') return 'animation_set';
   if (it.category === 'avatar') return 'avatar';
   if (it.category === 'title') return 'title';
-  if (it.category === 'cosmetic_icon') return 'icon';
   return null;
 }
 

@@ -37,7 +37,7 @@ export const ROLES: Record<RoleId, RoleDef> = {
     name: 'Альмаст',
     shortName: 'Альмаст',
     icon: 'snowman',
-    emoji: '☃️',
+    emoji: '🧌',
     team: 'mafia',
     description: 'Ты — альмаст. Каждую ночь ты выбираешь жертву. Цель — уничтожить всех мирных. Днём притворяйся своим.',
     nightAction: true,

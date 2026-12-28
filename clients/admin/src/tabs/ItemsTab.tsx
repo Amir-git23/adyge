@@ -92,7 +92,6 @@ function assetUrl(u?: string | null): string | null {
 
 const CATEGORIES: Array<{ id: string; label: string; previewHint: string }> = [
   { id: 'cosmetic_theme', label: '🎨 Тема', previewHint: 'Настраивается фон, акценты, карточки, радиус, привязка к игре' },
-  { id: 'cosmetic_icon', label: '💠 Иконка (дождь)', previewHint: 'Эмодзи + цвет: иконка игрока в лобби и в «дожде» на ТВ' },
   { id: 'cosmetic_emote', label: '😀 Эмоция', previewHint: 'Один или несколько эмодзи' },
   { id: 'cosmetic_animation', label: '✨ Анимация', previewHint: 'CSS-эффект: pulse / bounce / spin / glow' },
   { id: 'avatar', label: '👤 Аватар', previewHint: 'Эмодзи или картинка' },
@@ -292,25 +291,6 @@ function ItemForm({ initial, rarities, modules, onCancel, onSaved }: any) {
           <div style={{ padding: 12, background: '#0a0e1f', borderRadius: 10, marginBottom: 10 }}>
             <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 10, color: '#22d3ee' }}>Визуал предмета</div>
 
-            {form.category === 'cosmetic_icon' && (
-              <>
-                <label style={lbl}>Эмодзи иконки</label>
-                <input
-                  value={cfg.emoji || ''}
-                  onChange={e => setForm({ ...form, previewConfig: { ...cfg, emoji: e.target.value } })}
-                  style={{ ...inp(), fontSize: 22, textAlign: 'center' }}
-                  placeholder="☃️"
-                />
-                <label style={lbl}>Цвет свечения (дождь и бейдж)</label>
-                <input
-                  type="color"
-                  value={cfg.color || '#a5f3fc'}
-                  onChange={e => setForm({ ...form, previewConfig: { ...cfg, color: e.target.value } })}
-                  style={{ width: 60, height: 34, cursor: 'pointer' }}
-                />
-              </>
-            )}
-
             {form.category === 'cosmetic_emote' && (
               <>
                 <label style={lbl}>Эмодзи (через запятую, если набор)</label>
@@ -478,7 +458,6 @@ function defaultCfg(cat: string): any {
     font: '', appliesTo: 'global',
     effects: { neonGlow: true, glassmorphism: false },
   };
-  if (cat === 'cosmetic_icon') return { emoji: '☃️', color: '#a5f3fc' };
   if (cat === 'cosmetic_emote') return { emoji: '😀' };
   if (cat === 'cosmetic_animation') return { animationName: 'pulse', duration: 1200, color: '#22d3ee' };
   if (cat === 'avatar') return { emoji: '😎' };

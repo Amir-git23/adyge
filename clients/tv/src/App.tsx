@@ -25,10 +25,8 @@ interface AchPopup {
   id: number; nickname: string; name: string;
   rarityName: string; rarityColor: string; icon: string | null; currency: number;
 }
-interface AwardsInfo {
-  awards: Array<{ type: string; title: string; userId: number; nickname: string; description: string; prize: number }>;
-  mvp: any | null;
-}
+// На ТВ из наград остаётся ТОЛЬКО лучший игрок матча — в финальном экране.
+// Номинации/заработок/MVP-оверлеи убраны: финал — победитель, роли, MVP.
 
 // Выбранный IP сохраняется на ТВ — чтобы после перезагрузки не сбрасывался
 const IP_PREF_KEY = 'adyge_tv_ip';
@@ -206,12 +204,10 @@ function App() {
   const [emotes, setEmotes] = useState<EmotePopup[]>([]);
   const [banners, setBanners] = useState<EventBanner[]>([]);
   const [achPopups, setAchPopups] = useState<AchPopup[]>([]);
-  const [awardsInfo, setAwardsInfo] = useState<AwardsInfo | null>(null);
-  const [mvpResult, setMvpResult] = useState<any>(null);
+  // Лучший игрок матча (приходит событиями match:awards / match:mvp-result)
+  const [matchMvp, setMatchMvp] = useState<any>(null);
   // Анонс прогноза роли («Амир: „X — Альмаст!"») — драма дня на ТВ
   const [predictionBanner, setPredictionBanner] = useState<any>(null);
-  // Полная разбивка заработка за матч (за что выданы жьгъэ)
-  const [matchRewards, setMatchRewards] = useState<any>(null);
   const [lanIps, setLanIps] = useState<string[]>([]);
   const [ipIdx, setIpIdx] = useState(0);
   const [liveBoard, setLiveBoard] = useState<any>(null);
@@ -338,22 +334,12 @@ function App() {
 
     s.on('tournament:update', () => loadLiveBoard());
 
-    // ==================== Награды партии (MVP по алгоритмам + номинации) ====================
+    // ==================== Награды партии: на ТВ остаётся только MVP ====================
     s.on('match:awards', (d: any) => {
-      const info: AwardsInfo = { awards: d.awards || [], mvp: d.mvp || null };
-      setAwardsInfo(info);
-      setTimeout(() => setAwardsInfo(prev => (prev === info ? null : prev)), 12000);
-      const txt = info.awards.map(a => `${a.title} — ${a.nickname}`).join('. ');
-      const mvpTxt = info.mvp ? ` MVP по алгоритмам — ${info.mvp.nickname}, ${info.mvp.total} баллов.` : '';
-      if (txt || mvpTxt) speak(`Награды партии! ${txt}.${mvpTxt}`, { interrupt: false });
+      if (d.mvp) setMatchMvp(d.mvp);
     });
     s.on('match:mvp-result', (d: any) => {
-      setAwardsInfo(null);
-      setMvpResult(d);
-      setTimeout(() => setMvpResult(prev => (prev === d ? null : prev)), 12000);
-      if (d.mvp) {
-        speak(`MVP партии по алгоритмам — ${d.mvp.nickname}! ${d.mvp.total} баллов. Награда ${d.mvp.prize} жыгъе.`, { interrupt: false });
-      }
+      if (d.mvp) setMatchMvp(d.mvp);
     });
 
     // ==================== Ставки наблюдателей ====================
@@ -381,16 +367,7 @@ function App() {
       speak(`${p.nickname} заявляет: ${p.targetNickname} — ${p.roleName}!`, { interrupt: false });
     });
 
-    // ==================== Разбивка заработка за матч ====================
-    s.on('match:rewards', (d: any) => {
-      setMatchRewards(d);
-      const top = (d.breakdown || [])[0];
-      if (top && top.total > 0) {
-        const items = (top.items || []).filter((i: any) => i.amount > 0).slice(0, 3)
-          .map((i: any) => `${i.label} плюс ${i.amount}`).join('. ');
-        speak(`Заработано за партию: ${top.nickname} — ${top.total} жыгъе. ${items}.`, { interrupt: false });
-      }
-    });
+    // Разбивка заработка идёт только в телефоны — на ТВ её больше не показываем
 
     // Дев-проверка анимации: откройте ТВ с #ach-test в адресе
     if (window.location.hash === '#ach-test') {
@@ -543,14 +520,11 @@ function App() {
           </div>
         )}
 
-        {awardsInfo && <AwardsOverlay info={awardsInfo} matchRewards={matchRewards} />}
-        {mvpResult && <MvpOverlay data={mvpResult} />}
-
         {!room ? (
           <WaitingScreen playUrl={playLink?.url} />
         ) : (room.status === 'playing' || gamePublic?.winner) && gamePublic ? (
           room.gameModuleId === 'mountain_aul'
-            ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchRewards={matchRewards} />
+            ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchMvp={matchMvp} />
             : <GameScreen room={room} game={gamePublic} />
         ) : (
           <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} ipIdx={ipIdx} onChooseIp={chooseIp} />
@@ -1585,195 +1559,6 @@ function AchievementPopup({ a }: { a: AchPopup }) {
           +{a.currency} жьгъе
         </div>
       )}
-    </div>
-  );
-}
-
-// ─── Оверлей наград партии («Лучший детектив», «Лучший лжец», …) ─────────────
-
-const AWARD_META: Record<string, { icon: string; color: string }> = {
-  best_detective: { icon: 'eagle', color: '#60a5fa' },
-  best_liar: { icon: 'dagger', color: '#ef4444' },
-  most_suspicious: { icon: 'scales', color: '#facc15' },
-  mvp: { icon: 'medal', color: '#4ade80' },
-};
-
-function AwardsOverlay({ info, matchRewards }: { info: AwardsInfo; matchRewards?: any }) {
-  const topEarners: any[] = (matchRewards?.breakdown || []).slice(0, 3);
-
-  return (
-    <div style={{
-      position: 'fixed', top: 90, left: 0, right: 340, zIndex: 28000,
-      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, pointerEvents: 'none',
-    }}>
-      <div style={{
-        padding: '10px 40px', borderRadius: 16,
-        background: 'linear-gradient(135deg, #7c3aed, #312e81)',
-        border: '2px solid #facc1588', fontSize: 26, fontWeight: 900, letterSpacing: 2,
-        boxShadow: '0 14px 44px rgba(0,0,0,0.6)', color: '#facc15',
-        animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
-      }}>
-        Награды партии
-      </div>
-
-      {/* Заработано за партию: за что именно выданы жьгъэ (топ-3) */}
-      {topEarners.length > 0 && (
-        <div style={{
-          minWidth: 560, padding: '14px 30px', borderRadius: 18,
-          background: 'linear-gradient(135deg, rgba(8,47,73,0.95), rgba(3,7,18,0.95))',
-          border: '2px solid rgba(34,211,238,0.55)',
-          boxShadow: '0 12px 36px rgba(0,0,0,0.55), 0 0 24px rgba(34,211,238,0.3)',
-          animation: 'tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) both',
-        }}>
-          <div style={{ fontSize: 14, fontWeight: 900, letterSpacing: 2, color: '#22d3ee', marginBottom: 8 }}>
-            ЗАРАБОТАНО ЗА ПАРТИЮ — за что выданы жьгъэ
-          </div>
-          {topEarners.map((r, i) => (
-            <div key={r.userId} style={{ padding: '5px 0', borderTop: i ? '1px solid rgba(34,211,238,0.2)' : 'none' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                <span style={{ fontSize: 22, fontWeight: 900 }}>{r.nickname}</span>
-                <span style={{ fontSize: 22, fontWeight: 900, color: r.total >= 0 ? '#4ade80' : '#f87171' }}>
-                  {r.total >= 0 ? '+' : ''}{r.total} жьгъэ
-                </span>
-              </div>
-              <div style={{ fontSize: 13, opacity: 0.7, lineHeight: 1.45 }}>
-                {r.items.map((it: any, j: number) => (
-                  <span key={j} style={{ marginRight: 14, whiteSpace: 'nowrap' }}>
-                    {it.label} <b style={{ color: it.amount >= 0 ? '#4ade80' : '#f87171' }}>{it.amount >= 0 ? '+' : ''}{it.amount}</b>
-                  </span>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {info.awards.map((a, i) => {
-        const meta = AWARD_META[a.type] || { icon: 'medal', color: '#4ade80' };
-        return (
-          <div key={a.type + i} style={{
-            minWidth: 460, padding: '16px 28px', borderRadius: 18,
-            background: 'var(--tv-card)', border: `2px solid ${meta.color}77`,
-            display: 'flex', alignItems: 'center', gap: 18,
-            boxShadow: `0 12px 36px rgba(0,0,0,0.55), 0 0 24px ${meta.color}44`,
-            animation: `tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) ${i * 0.25}s both`,
-          }}>
-            <div style={{ filter: `drop-shadow(0 0 12px ${meta.color})` }}>
-              <Icon name={meta.icon as any} size={44} color={meta.color} />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 15, letterSpacing: 1, color: meta.color, fontWeight: 800 }}>{a.title.toUpperCase()}</div>
-              <div style={{ fontSize: 30, fontWeight: 900 }}>{a.nickname}</div>
-              <div style={{ fontSize: 13, opacity: 0.65, marginTop: 2 }}>{a.description}</div>
-            </div>
-            {a.prize > 0 && (
-              <div style={{
-                padding: '8px 16px', borderRadius: 12, fontSize: 18, fontWeight: 800,
-                background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
-              }}>+{a.prize}</div>
-            )}
-          </div>
-        );
-      })}
-
-      {/* MVP по алгоритмам (без голосования — сервер сам вычислил) */}
-      {info.mvp && (
-        <div style={{
-          minWidth: 460, padding: '16px 28px', borderRadius: 18,
-          background: 'linear-gradient(135deg, rgba(20,83,45,0.9), rgba(15,10,31,0.95))',
-          border: '2px solid #4ade8077',
-          boxShadow: '0 12px 36px rgba(0,0,0,0.55), 0 0 24px rgba(74,222,128,0.3)',
-          animation: 'tv-banner-in 0.6s cubic-bezier(0.2, 1.3, 0.4, 1) 0.4s both',
-          display: 'flex', alignItems: 'center', gap: 18,
-        }}>
-          <div style={{ filter: 'drop-shadow(0 0 12px #4ade80)' }}>
-            <Icon name="medal" size={44} color="#4ade80" />
-          </div>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 15, letterSpacing: 1, color: '#4ade80', fontWeight: 800 }}>MVP ПАРТИИ · ПО АЛГОРИТМАМ</div>
-            <div style={{ fontSize: 30, fontWeight: 900 }}>{info.mvp.nickname}</div>
-            <div style={{ fontSize: 13, opacity: 0.7, marginTop: 2 }}>
-              {info.mvp.parts?.filter((p: any) => p.value > 0).slice(0, 4).map((p: any) => `${p.label} +${p.value}`).join(' · ')}
-            </div>
-          </div>
-          <div style={{
-            padding: '8px 16px', borderRadius: 12, fontSize: 18, fontWeight: 800,
-            background: 'rgba(74,222,128,0.14)', border: '1px solid rgba(74,222,128,0.5)', color: '#4ade80',
-          }}>{info.mvp.total} б.</div>
-          {info.mvp.prize > 0 && (
-            <div style={{
-              padding: '8px 16px', borderRadius: 12, fontSize: 18, fontWeight: 800,
-              background: 'rgba(34,211,238,0.12)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
-            }}>+{info.mvp.prize}</div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Оверлей «MVP партии» (вычислен алгоритмами сервера) ──────────────────────
-
-function MvpOverlay({ data }: { data: any }) {
-  const mvp = data.mvp;
-  if (!mvp) {
-    return (
-      <div style={{
-        position: 'fixed', top: 90, left: 0, right: 340, zIndex: 28000,
-        display: 'flex', justifyContent: 'center', pointerEvents: 'none',
-      }}>
-        <div style={{
-          padding: '18px 44px', borderRadius: 18, background: 'var(--tv-card)',
-          border: '2px solid var(--tv-border)', fontSize: 22, fontWeight: 800, opacity: 0.9,
-          animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
-        }}>
-          {data.message || 'MVP не присуждён'}
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 28000,
-      display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
-    }}>
-      <div style={{
-        textAlign: 'center', padding: '40px 70px', borderRadius: 26,
-        background: 'linear-gradient(150deg, rgba(20,83,45,0.95), rgba(15,10,31,0.97))',
-        border: '3px solid #4ade80', boxShadow: '0 0 80px rgba(74,222,128,0.4)',
-        animation: 'tv-banner-in 0.7s cubic-bezier(0.2, 1.3, 0.4, 1) both',
-      }}>
-        <div style={{ display: 'flex', justifyContent: 'center', animation: 'tv-float 4s ease-in-out infinite' }}>
-          <Icon name="medal" size={92} color="#4ade80" />
-        </div>
-        <div style={{ fontSize: 15, letterSpacing: 4, color: '#4ade80', marginTop: 12, fontWeight: 800 }}>
-          MVP ПАРТИИ · ПО АЛГОРИТМАМ
-        </div>
-        <div style={{ fontSize: 56, fontWeight: 900, margin: '8px 0', color: '#f2f4fb' }}>{mvp.nickname}</div>
-        <div style={{ fontSize: 18, opacity: 0.8 }}>
-          {mvp.total} баллов от алгоритмов сервера
-        </div>
-        {mvp.parts && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 12, maxWidth: 480 }}>
-            {mvp.parts.filter((p: any) => p.value > 0).map((p: any) => (
-              <span key={p.key} style={{
-                padding: '5px 12px', borderRadius: 10, fontSize: 14, fontWeight: 700,
-                background: 'rgba(74,222,128,0.12)', border: '1px solid rgba(74,222,128,0.35)',
-              }}>{p.label} <b style={{ color: '#4ade80' }}>+{p.value}</b></span>
-            ))}
-          </div>
-        )}
-        {mvp.prize > 0 && (
-          <div style={{
-            marginTop: 14, display: 'inline-flex', alignItems: 'center', gap: 8,
-            padding: '9px 22px', borderRadius: 14, fontSize: 22, fontWeight: 900,
-            background: 'rgba(34,211,238,0.14)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
-          }}>
-            <Icon name="flame" size={18} color="#22d3ee" />
-            +{mvp.prize} жьгъе
-          </div>
-        )}
-      </div>
     </div>
   );
 }

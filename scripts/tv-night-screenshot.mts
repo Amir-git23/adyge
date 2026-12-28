@@ -53,18 +53,32 @@ async function main() {
   }
   console.log('players:', players.map(p => `${p.nick}#${p.id}`).join(', '));
 
-  // Иконки из магазина: БТ1 — снежный человек, БТ2 — орёл
+  // Магазин: БТ1 — набор эмоций + титул «Хан гор», БТ2 — эмодзи-аватар + титул
   const db2 = new Database(process.env.DB_PATH || '/home/z/my-project/adyge/data/adyge.db');
-  const giveIcon = (nick: string, code: string) => {
+  const emoteItem = db2.prepare("SELECT id FROM items WHERE code = 'emote_classic'").get() as any;
+  if (!emoteItem) {
+    db2.prepare(`INSERT INTO items (code, name, description, category, rarity_id, asset_path, preview_config,
+                 price, sell_price, soulbound, in_shop, active, created_at)
+                 VALUES ('emote_classic', 'Горные эмоции', 'Классический набор эмоций аула', 'cosmetic_emote',
+                 NULL, NULL, ?, 100, 40, 0, 1, 1, ?)`)
+      .run(JSON.stringify({ emojis: ['😀', '😂', '🔥', '👏', '😮', '🤝'] }), 1798457700000);
+  }
+  const give = (nick: string, kind: 'emote' | 'title' | 'avatar', code: string, slot: string) => {
     const u = db2.prepare('SELECT id FROM users WHERE nickname = ?').get(nick) as any;
     const item = db2.prepare('SELECT id FROM items WHERE code = ?').get(code) as any;
     if (!u || !item) return;
-    db2.prepare("INSERT OR IGNORE INTO user_inventory (user_id, item_id, quantity, source, granted_at) VALUES (?, ?, 1, 'seed', 1798457700000)").run(u.id, item.id);
-    db2.prepare("INSERT INTO user_equipped (user_id, slot, item_id, equipped_at) VALUES (?, 'icon', ?, 1798457700000) ON CONFLICT(user_id,slot) DO UPDATE SET item_id=excluded.item_id").run(u.id, item.id);
-    console.log(`icon ${code} → ${nick}`);
+    db2.prepare('INSERT OR IGNORE INTO user_inventory (user_id, item_id, quantity, source, granted_at) VALUES (?, ?, 1, ?, 1798457700000)').run(u.id, item.id, 'seed');
+    db2.prepare('INSERT INTO user_equipped (user_id, slot, item_id, equipped_at) VALUES (?, ?, ?, 1798457700000) ON CONFLICT(user_id,slot) DO UPDATE SET item_id=excluded.item_id').run(u.id, slot, item.id);
+    console.log(`${kind} ${code} → ${nick}`);
   };
-  giveIcon('БТ1', 'icon_snowman');
-  giveIcon('БТ2', 'icon_eagle');
+  give('БТ1', 'emote', 'emote_classic', 'emote_set');
+  give('БТ1', 'title', 'han_title', 'title');
+  give('БТ2', 'avatar', 'papaha', 'avatar');
+  give('БТ2', 'title', 'ukh_title', 'title');
+  // Аватар-предмет «Папаха» без картинки → добавим эмодзи-конфиг
+  db2.prepare("UPDATE items SET preview_config = ? WHERE code = 'papaha' AND (preview_config IS NULL OR preview_config = '')").run(JSON.stringify({ emoji: '🎩' }));
+  db2.prepare("UPDATE items SET preview_config = ? WHERE code = 'han_title' AND (preview_config IS NULL OR preview_config = '')").run(JSON.stringify({ text: 'Хан гор', color: '#facc15' }));
+  db2.prepare("UPDATE items SET preview_config = ? WHERE code = 'ukh_title' AND (preview_config IS NULL OR preview_config = '')").run(JSON.stringify({ text: 'Уница', color: '#22d3ee' }));
   db2.close();
 
   setCookie(adminCk);
