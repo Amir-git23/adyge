@@ -135,7 +135,10 @@ function Shockwaves({ color }: { color: string }) {
   );
 }
 
-/* ==================== Главная модалка ==================== */
+/* ==================== Главный компонент ==================== */
+
+const SHAKE_MS = 850;   // тряска перед запуском
+const BOX_SPIN_MS = 4200; // прокрутка ленты кейса
 
 export function CaseRevealModal({ caseData, result, onClose }: Props) {
   const isLottery = result.kind === 'lottery';
@@ -149,36 +152,134 @@ export function CaseRevealModal({ caseData, result, onClose }: Props) {
     timers.current.push(t);
   };
 
+  function skip() {
+    // Пропустить церемонию → сразу приз
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    setPhase('reveal');
+    sndFanfare(intensity);
+  }
+
   useEffect(() => {
     sndOpen();
-    const spinMs = isLottery ? 2400 : 4400;
-    later(() => { setPhase('spin'); sndThud(); }, 1300);
-    later(() => { setPhase('reveal'); sndFanfare(intensity); }, 1300 + spinMs);
+    const spinMs = isLottery ? 2400 : BOX_SPIN_MS;
+    later(() => { setPhase('spin'); sndThud(); }, SHAKE_MS);
+    later(() => { setPhase('reveal'); sndFanfare(intensity); }, SHAKE_MS + spinMs);
     return () => { timers.current.forEach(clearTimeout); timers.current = []; };
   }, []);
 
-  if (isLottery) {
-    return <LotteryReveal caseData={caseData} result={result} phase={phase} onClose={onClose} rc={rc} intensity={intensity} />;
-  }
-
-  return <BoxReveal caseData={caseData} result={result} phase={phase} onClose={onClose} rc={rc} intensity={intensity} />;
+  const common = { caseData, result, phase, onClose, rc, intensity, skip };
+  return isLottery ? <LotteryReveal {...common} /> : <BoxReveal {...common} />;
 }
 
-/* ==================== Кейс: приоткрытие → лента → приз ==================== */
+type RevealProps = Props & {
+  phase: 'open' | 'spin' | 'reveal';
+  onClose: () => void;
+  rc: string;
+  intensity: number;
+  skip: () => void;
+};
 
-function BoxReveal({ caseData, result, phase, onClose, rc, intensity }: Props & { phase: string; onClose: () => void; rc: string; intensity: number }) {
+/** Карточка приза — общая для кейса и лотереи. */
+function PrizeCard({ result, rc, intensity, caseData, onClose }: any) {
+  const dropped = (caseData.items || []).find((x: any) => x.itemId === result.itemId);
+  const chance = dropped?.probability;
+  return (
+    <div style={{
+      position: 'relative', zIndex: 2, padding: '26px 34px 22px', borderRadius: 22, textAlign: 'center',
+      background: 'linear-gradient(145deg,#12172e,#1a1230)',
+      border: `2.5px solid ${rc}`,
+      boxShadow: `0 0 46px ${rc}88, inset 0 0 30px ${rc}33`,
+      maxWidth: 350,
+      animation: 'aul-prize-in 0.65s cubic-bezier(0.2, 1.4, 0.4, 1) both',
+    }}>
+      <style>{`
+        @keyframes aul-prize-in { 0% { transform: scale(0.4); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        @keyframes aul-prize-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+      `}</style>
+      <div style={{
+        fontSize: 12, fontWeight: 900, letterSpacing: 3, color: rc,
+        textShadow: `0 0 12px ${rc}`, marginBottom: 4,
+      }}>
+        ✦ {String(result.rarityName || '').toUpperCase()} ✦
+      </div>
+      <div style={{ fontSize: 11, opacity: 0.65, letterSpacing: 2 }}>ВЫПАЛО</div>
+      <div style={{ margin: '14px 0', animation: 'aul-prize-float 2.4s ease-in-out 0.7s infinite' }}>
+        <ItemPreview item={{
+          category: result.itemCategory,
+          name: result.itemName,
+          previewConfig: result.previewConfig,
+          rarityColor: result.rarityColor,
+        }} size="lg" />
+      </div>
+      <div style={{ fontSize: 21, fontWeight: 900, marginTop: 8, textShadow: `0 0 14px ${rc}55` }}>
+        {result.itemName}
+      </div>
+      <div style={{ fontSize: 13, color: rc, fontWeight: 800, marginTop: 5, letterSpacing: 1 }}>
+        {result.rarityName}
+      </div>
+      {typeof chance === 'number' && chance > 0 && (
+        <div style={{ fontSize: 12, opacity: 0.65, marginTop: 5 }}>
+          Шанс этого предмета: <b style={{ color: rc }}>{(chance * 100).toFixed(2)}%</b>
+        </div>
+      )}
+      {result.pityTriggered && (
+        <div style={{ fontSize: 12, color: '#facc15', marginTop: 6, fontWeight: 700 }}>
+          ★ Гарантия сработала — редкость не выпадала задолго
+        </div>
+      )}
+      <button onClick={onClose} style={{
+        marginTop: 16, padding: '12px 34px', fontSize: 15, fontWeight: 800,
+        background: `linear-gradient(90deg, ${rc}, #8b5cf6)`, color: '#fff',
+        border: 'none', borderRadius: 12, cursor: 'pointer',
+        boxShadow: `0 6px 22px ${rc}55`,
+      }}>Забрать</button>
+    </div>
+  );
+}
+
+/** Кнопка «Пропустить» — общий низ модалки. */
+function SkipButton({ visible, onSkip, rc }: { visible: boolean; onSkip: () => void; rc: string }) {
+  if (!visible) return null;
+  return (
+    <button onClick={onSkip} style={{
+      marginTop: 26, padding: '9px 22px', fontSize: 13, fontWeight: 700,
+      background: 'rgba(255,255,255,0.06)', color: '#a9b2cc',
+      border: '1px solid rgba(255,255,255,0.18)', borderRadius: 999, cursor: 'pointer',
+    }}>Пропустить →</button>
+  );
+}
+
+/* ==================== Кейс: тряска → лента (вес = шансам) → приз ==================== */
+
+const CELL_W = 116;
+const CELL_GAP = 8;
+const STEP = CELL_W + CELL_GAP;
+const WIN_INDEX = 50;      // позиция результата в ленте
+const START_INDEX = 10;    // с какой позиции стартует лента
+
+function BoxReveal({ caseData, result, phase, onClose, rc, intensity, skip }: RevealProps) {
   const items = caseData.items || [];
 
-  // Лента из 60 ячеек: результат в позиции 50
+  // Лента из 60 ячеек, наполнение — ПО РЕАЛЬНЫМ ШАНСАМ предмета,
+  // чтобы прокрутка честно показывала, что выпадает редко.
   const reel = useMemo(() => {
     if (!items.length) return [];
+    const weighted: any[] = [];
+    for (const it of items) {
+      const p = it.probability || 0.01;
+      const copies = Math.max(1, Math.round(p * 100));
+      for (let k = 0; k < copies; k++) weighted.push(it);
+    }
     const arr: any[] = [];
-    for (let i = 0; i < 60; i++) arr.push(items[Math.floor(Math.random() * items.length)]);
-    arr[50] = items.find((x: any) => x.itemId === result.itemId) || items[0];
+    for (let i = 0; i < 60; i++) arr.push(weighted[Math.floor(Math.random() * weighted.length)] || items[0]);
+    arr[WIN_INDEX] = items.find((x: any) => x.itemId === result.itemId) || items[0];
     return arr;
   }, [caseData]);
 
-  // Реальная прокрутка: старт из позиции 12 → плавное торможение на позиции 50 (результат)
+  // Реальная прокрутка: плавное торможение точно на ячейке результата.
+  // Лента позиционируется left:50%, так что translateX(-X) ставит центр ячейки X
+  // ровно под маркер (учтён зазор между ячейками — прежняя версия промахивалась).
   const [spinning, setSpinning] = useState(false);
   useEffect(() => {
     if (phase !== 'spin') { setSpinning(false); return; }
@@ -186,7 +287,7 @@ function BoxReveal({ caseData, result, phase, onClose, rc, intensity }: Props & 
     return () => cancelAnimationFrame(raf);
   }, [phase]);
 
-  // Тики во время прокрутки: быстро в начале, медленнее к концу
+  // Тики синхронно с торможением: быстро → медленно
   useEffect(() => {
     if (phase !== 'spin') return;
     const plan: number[] = [];
@@ -199,10 +300,7 @@ function BoxReveal({ caseData, result, phase, onClose, rc, intensity }: Props & 
     return () => ids.forEach(clearTimeout);
   }, [phase]);
 
-  const CELL_W = 110;
-  const START_CENTER = 12 * CELL_W; // стартовая позиция ленты
-  const CENTER = 50 * CELL_W;       // финальная — результат
-  const isLegendary = intensity >= 40;
+  const centerX = (idx: number) => idx * STEP + CELL_W / 2;
 
   return (
     <div style={{
@@ -210,7 +308,7 @@ function BoxReveal({ caseData, result, phase, onClose, rc, intensity }: Props & 
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 16,
     }}>
       <div style={{
-        color: rc, fontWeight: 900, marginBottom: 14, fontSize: 17, letterSpacing: 2,
+        color: rc, fontWeight: 900, marginBottom: 10, fontSize: 17, letterSpacing: 2,
         textShadow: `0 0 18px ${rc}88`, textTransform: 'uppercase',
       }}>
         {phase === 'reveal' ? '★ Выпадение ★' : 'Открытие кейса'}
@@ -218,7 +316,7 @@ function BoxReveal({ caseData, result, phase, onClose, rc, intensity }: Props & 
       <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 18 }}>{caseData.name}</div>
 
       {/* Сцена */}
-      <div style={{ position: 'relative', width: '100%', maxWidth: 520, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ position: 'relative', width: '100%', maxWidth: 640, display: 'flex', justifyContent: 'center' }}>
         {phase === 'open' && (
           <div style={{
             fontSize: 110, lineHeight: 1, animation: 'aul-case-shake 0.45s ease-in-out infinite',
@@ -231,42 +329,51 @@ function BoxReveal({ caseData, result, phase, onClose, rc, intensity }: Props & 
                 50% { transform: rotate(-2deg) scale(1.1); }
                 75% { transform: rotate(4deg) scale(1.05); }
               }
-              @keyframes aul-case-glow { 0%,100% { opacity: 0.35; } 50% { opacity: 0.95; } }
             `}</style>
             🎁
           </div>
         )}
 
         {phase === 'spin' && (
-          <div style={{ position: 'relative', width: '100%', height: 130, overflow: 'hidden',
+          <div style={{ position: 'relative', width: '100%', height: 138, overflow: 'hidden',
             borderRadius: 16, background: '#0a0e1f', border: `1px solid ${rc}66`,
             boxShadow: `0 0 28px ${rc}44, inset 0 0 40px rgba(0,0,0,0.6)` }}>
-            {/* центральная подсветка-стрелка */}
+            {/* затемнение по краям — взгляд держится на центре */}
+            <div style={{ position: 'absolute', inset: 0, zIndex: 2, pointerEvents: 'none',
+              background: 'linear-gradient(90deg, rgba(10,14,31,0.95) 0%, transparent 18%, transparent 82%, rgba(10,14,31,0.95) 100%)' }} />
+            {/* подсветка центральной зоны */}
+            <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: CELL_W, transform: 'translateX(-50%)',
+              zIndex: 1, background: `linear-gradient(180deg, ${rc}22, transparent 30%, transparent 70%, ${rc}22)`,
+              border: `1px solid ${rc}44`, borderRadius: 12 }} />
+            {/* маркер: линия + треугольники */}
             <div style={{
               position: 'absolute', left: '50%', top: -4, bottom: -4, width: 3, background: rc,
-              boxShadow: `0 0 16px ${rc}, 0 0 34px ${rc}88`, zIndex: 3, transform: 'translateX(-50%)',
+              boxShadow: `0 0 16px ${rc}, 0 0 34px ${rc}88`, zIndex: 4, transform: 'translateX(-50%)',
             }} />
             <div style={{
-              position: 'absolute', left: '50%', top: -7, width: 14, height: 14, zIndex: 4,
+              position: 'absolute', left: '50%', top: -7, width: 14, height: 14, zIndex: 5,
               transform: 'translateX(-50%) rotate(45deg)', background: rc,
               boxShadow: `0 0 10px ${rc}`,
             }} />
             <div style={{
-              display: 'flex', gap: 8, padding: '16px 0',
-              transform: spinning
-                ? `translateX(calc(50% - ${CENTER}px))`
-                : `translateX(calc(50% - ${START_CENTER}px))`,
-              transition: spinning ? 'transform 4.4s cubic-bezier(0.12, 0.8, 0.18, 1)' : 'none',
-              width: 'max-content',
+              position: 'absolute', left: '50%', bottom: -7, width: 14, height: 14, zIndex: 5,
+              transform: 'translateX(-50%) rotate(45deg)', background: rc,
+              boxShadow: `0 0 10px ${rc}`,
+            }} />
+            <div style={{
+              position: 'absolute', left: '50%', top: 0, width: 'max-content',
+              display: 'flex', gap: CELL_GAP, padding: '16px 0',
+              transform: `translateX(-${spinning ? centerX(WIN_INDEX) : centerX(START_INDEX)}px)`,
+              transition: spinning ? `transform ${BOX_SPIN_MS}ms cubic-bezier(0.12, 0.8, 0.18, 1)` : 'none',
             }}>
               {reel.map((it, i) => (
                 <div key={i} style={{
-                  width: CELL_W - 8, height: 96, flexShrink: 0,
+                  width: CELL_W, height: 102, flexShrink: 0,
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   background: 'linear-gradient(145deg,#12172e,#0d1124)',
                   borderRadius: 12,
                   border: `1.5px solid ${it.rarityColor || '#2a3042'}88`,
-                  boxShadow: i === 50 ? `0 0 26px ${it.rarityColor || rc}` : `inset 0 0 10px ${it.rarityColor || '#2a3042'}22`,
+                  boxShadow: i === WIN_INDEX ? `0 0 26px ${it.rarityColor || rc}` : `inset 0 0 10px ${it.rarityColor || '#2a3042'}22`,
                 }}>
                   <ItemPreview item={it} size="md" />
                 </div>
@@ -280,105 +387,62 @@ function BoxReveal({ caseData, result, phase, onClose, rc, intensity }: Props & 
             <Rays color={rc} />
             <Shockwaves color={rc} />
             <Confetti color={rc} intensity={intensity} />
-            <div style={{
-              position: 'relative', zIndex: 2, padding: '26px 34px 22px', borderRadius: 22, textAlign: 'center',
-              background: 'linear-gradient(145deg,#12172e,#1a1230)',
-              border: `2.5px solid ${rc}`,
-              boxShadow: `0 0 46px ${rc}88, inset 0 0 30px ${rc}33`,
-              maxWidth: 340,
-              animation: 'aul-prize-in 0.65s cubic-bezier(0.2, 1.4, 0.4, 1) both',
-            }}>
-              <style>{`
-                @keyframes aul-prize-in {
-                  0% { transform: scale(0.4); opacity: 0; }
-                  100% { transform: scale(1); opacity: 1; }
-                }
-                @keyframes aul-prize-float {
-                  0%, 100% { transform: translateY(0); }
-                  50% { transform: translateY(-7px); }
-                }
-              `}</style>
-              {isLegendary && (
-                <div style={{
-                  fontSize: 12, fontWeight: 900, letterSpacing: 3, color: rc,
-                  textShadow: `0 0 12px ${rc}`, marginBottom: 4,
-                }}>
-                  ✦ {String(result.rarityName || '').toUpperCase()} ✦
-                </div>
-              )}
-              <div style={{ fontSize: 11, opacity: 0.65, letterSpacing: 2 }}>ВЫПАЛО</div>
-              <div style={{ margin: '14px 0', animation: 'aul-prize-float 2.4s ease-in-out 0.7s infinite' }}>
-                <ItemPreview item={{
-                  category: result.itemCategory,
-                  name: result.itemName,
-                  previewConfig: result.previewConfig,
-                  rarityColor: result.rarityColor,
-                }} size="lg" />
-              </div>
-              <div style={{ fontSize: 21, fontWeight: 900, marginTop: 8, textShadow: `0 0 14px ${rc}55` }}>
-                {result.itemName}
-              </div>
-              <div style={{ fontSize: 13, color: rc, fontWeight: 800, marginTop: 5, letterSpacing: 1 }}>
-                {result.rarityName}
-              </div>
-              {result.pityTriggered && (
-                <div style={{ fontSize: 11, color: '#facc15', marginTop: 6, fontWeight: 700 }}>
-                  ★ Гарантия сработала
-                </div>
-              )}
-              <button onClick={onClose} style={{
-                marginTop: 16, padding: '12px 34px', fontSize: 15, fontWeight: 800,
-                background: `linear-gradient(90deg, ${rc}, #8b5cf6)`, color: '#fff',
-                border: 'none', borderRadius: 12, cursor: 'pointer',
-                boxShadow: `0 6px 22px ${rc}55`,
-              }}>Забрать</button>
-            </div>
+            <PrizeCard result={result} rc={rc} intensity={intensity} caseData={caseData} onClose={onClose} />
           </div>
         )}
       </div>
+
+      <SkipButton visible={phase !== 'reveal'} onSkip={skip} rc={rc} />
     </div>
   );
 }
 
-/* ==================== Лотерея: рулетка по билетам → приз ==================== */
+/* ==================== Лотерея: рулетка по кругу → приз ==================== */
 
-function LotteryReveal({ caseData, result, phase, onClose, rc, intensity }: Props & { phase: string; onClose: () => void; rc: string; intensity: number }) {
+const LOT_COLS = 5;
+
+function LotteryReveal({ caseData, result, phase, onClose, rc, intensity, skip }: RevealProps) {
   const items = caseData.items || [];
   const [hi, setHi] = useState(0);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
-  const [shuffled] = useState(() => {
+  const cells = useMemo(() => {
     const arr = [...items];
     for (let i = arr.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [arr[i], arr[j]] = [arr[j], arr[i]];
     }
     return arr;
-  });
-  const winIdx = shuffled.findIndex((x: any) => x.itemId === result.itemId);
+  }, [caseData]);
 
-  // Рулетка: бегущий огонёк замедляется и останавливается на победителе
+  // Рулетка: бегущий огонёк идёт ПО КРУГУ (по клеткам сетки), замедляется
+  // и останавливается ровно на победителе. Раньше прыгал хаотично.
   useEffect(() => {
     if (phase !== 'spin') return;
-    const seq: Array<{ idx: number; delay: number }> = [];
-    const n = shuffled.length;
-    let pos = 0;
-    const total = 26;
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+    const n = Math.max(1, cells.length);
+    let winIdx = cells.findIndex((x: any) => x.itemId === result.itemId);
+    if (winIdx < 0) winIdx = 0;
+
+    const base = 30;
+    const total = base + ((winIdx - (base % n)) + n) % n; // последний шаг — точно на победителя
+    const delays: number[] = [];
+    let t = 0;
     for (let i = 0; i < total; i++) {
-      const nearEnd = total - i <= 5;
-      const target = nearEnd ? winIdx : Math.floor(Math.random() * n);
-      pos = target;
-      seq.push({ idx: pos, delay: i < 12 ? 75 : i < 20 ? 130 : i < 24 ? 230 : 380 });
+      const nearEnd = total - i;
+      t += i < 10 ? 85 : i < total - 6 ? 140 : nearEnd <= 6 ? 260 : 180;
+      delays.push(t);
     }
-    if (seq[seq.length - 1].idx !== winIdx) seq[seq.length - 1] = { idx: winIdx, delay: 380 };
-    let elapsed = 0;
-    const ids = seq.map(({ idx, delay }, i) => {
-      elapsed += delay;
-      return setTimeout(() => { setHi(idx); sndTick(); }, elapsed);
-    });
-    return () => ids.forEach(clearTimeout);
+    const ids = delays.map((ms, i) => setTimeout(() => { setHi(i % n); sndTick(); }, ms));
+    timersRef.current = ids;
+    return () => { ids.forEach(clearTimeout); };
   }, [phase]);
 
+  useEffect(() => () => { timersRef.current.forEach(clearTimeout); }, []);
+
   const revealed = phase === 'reveal';
+  const winIdx = Math.max(0, cells.findIndex((x: any) => x.itemId === result.itemId));
 
   return (
     <div style={{
@@ -408,7 +472,7 @@ function LotteryReveal({ caseData, result, phase, onClose, rc, intensity }: Prop
       )}
 
       {phase !== 'open' && (
-        <div style={{ position: 'relative', width: '100%', maxWidth: 460 }}>
+        <div style={{ position: 'relative', width: '100%', maxWidth: 480 }}>
           {revealed && (
             <>
               <Rays color={rc} />
@@ -418,11 +482,11 @@ function LotteryReveal({ caseData, result, phase, onClose, rc, intensity }: Prop
           )}
           <div style={{
             position: 'relative', zIndex: 2,
-            display: 'grid', gridTemplateColumns: `repeat(${Math.min(6, Math.max(3, Math.ceil(Math.sqrt(shuffled.length || 9))))}, 1fr)`,
+            display: 'grid', gridTemplateColumns: `repeat(${Math.min(LOT_COLS, Math.max(3, cells.length || 9))}, 1fr)`,
             gap: 10,
           }}>
-            {shuffled.map((it: any, i: number) => {
-              const isWin = revealed && it.itemId === result.itemId;
+            {cells.map((it: any, i: number) => {
+              const isWin = revealed && i === winIdx;
               const isHi = !revealed && i === hi;
               return (
                 <div key={i} style={{
@@ -436,11 +500,11 @@ function LotteryReveal({ caseData, result, phase, onClose, rc, intensity }: Prop
                       : 'linear-gradient(145deg, #12172e, #0d1124)',
                   border: isWin ? `2.5px solid ${it.rarityColor}` : isHi ? `2px solid ${rc}` : '1px solid #1f2544',
                   boxShadow: isWin ? `0 0 34px ${it.rarityColor}` : isHi ? `0 0 16px ${rc}88` : 'none',
-                  transform: isWin ? 'scale(1.1)' : isHi ? 'scale(1.05)' : 'scale(1)',
+                  transform: isWin ? 'scale(1.12)' : isHi ? 'scale(1.06)' : 'scale(1)',
                   transition: 'all 0.22s ease',
-                  opacity: revealed && !isWin ? 0.3 : 1,
+                  opacity: revealed && !isWin ? 0.3 : isHi || isWin ? 1 : 0.72,
                 }}>
-                  {revealed || isHi ? <ItemPreview item={it} size="sm" /> : <div style={{ fontSize: 24, opacity: 0.35 }}>🎫</div>}
+                  <ItemPreview item={it} size="sm" />
                 </div>
               );
             })}
@@ -449,38 +513,12 @@ function LotteryReveal({ caseData, result, phase, onClose, rc, intensity }: Prop
       )}
 
       {revealed && (
-        <div style={{
-          position: 'relative', zIndex: 2, marginTop: 24, padding: '20px 32px 18px', borderRadius: 20, textAlign: 'center',
-          background: 'linear-gradient(145deg,#1a1230,#12172e)',
-          border: `2.5px solid ${rc}`,
-          boxShadow: `0 0 44px ${rc}88, inset 0 0 26px ${rc}33`,
-          maxWidth: 340,
-          animation: 'aul-prize-in 0.65s cubic-bezier(0.2, 1.4, 0.4, 1) both',
-        }}>
-          <style>{`
-            @keyframes aul-prize-in {
-              0% { transform: scale(0.4); opacity: 0; }
-              100% { transform: scale(1); opacity: 1; }
-            }
-          `}</style>
-          {intensity >= 40 && (
-            <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 3, color: rc, textShadow: `0 0 12px ${rc}`, marginBottom: 4 }}>
-              ✦ {String(result.rarityName || '').toUpperCase()} ✦
-            </div>
-          )}
-          <div style={{ fontSize: 11, opacity: 0.65, letterSpacing: 2 }}>ВАШ ПРИЗ</div>
-          <div style={{ fontSize: 20, fontWeight: 900, marginTop: 8, textShadow: `0 0 14px ${rc}55` }}>{result.itemName}</div>
-          <div style={{ fontSize: 13, color: rc, fontWeight: 800, marginTop: 4, letterSpacing: 1 }}>
-            {result.rarityName}
-          </div>
-          <button onClick={onClose} style={{
-            marginTop: 14, padding: '12px 34px', fontSize: 15, fontWeight: 800,
-            background: `linear-gradient(90deg, ${rc}, #8b5cf6)`, color: '#fff',
-            border: 'none', borderRadius: 12, cursor: 'pointer',
-            boxShadow: `0 6px 22px ${rc}55`,
-          }}>Забрать</button>
+        <div style={{ marginTop: 24 }}>
+          <PrizeCard result={result} rc={rc} intensity={intensity} caseData={caseData} onClose={onClose} />
         </div>
       )}
+
+      <SkipButton visible={phase !== 'reveal'} onSkip={skip} rc={rc} />
     </div>
   );
 }

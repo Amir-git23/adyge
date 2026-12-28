@@ -18,7 +18,7 @@ import {
 } from './tvAnims';
 import { Icon, RoleIcon } from './icons';
 
-interface EmotePopup { id: number; nickname: string; emoteId: string; }
+interface EmotePopup { id: number; nickname: string; emoteId: string; left: number; drift: number; dur: number; size: number; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
 interface PlayLink { ip: string; url: string; label: string; }
 interface AchPopup {
@@ -307,8 +307,15 @@ function App() {
 
     s.on('emote:show', (e: any) => {
       const id = Date.now() + Math.random();
-      setEmotes(prev => [...prev, { id, nickname: e.nickname, emoteId: e.emoteId }]);
-      setTimeout(() => setEmotes(prev => prev.filter(x => x.id !== id)), 3200);
+      // Живые реакции: максимум 12 пузырей, дальше вытесняют старые
+      setEmotes(prev => [...prev.slice(-11), {
+        id, nickname: e.nickname, emoteId: e.emoteId,
+        left: 3 + Math.random() * 62,
+        drift: (Math.random() - 0.5) * 130,
+        dur: 3.8 + Math.random() * 1.8,
+        size: 30 + Math.random() * 14,
+      }]);
+      setTimeout(() => setEmotes(prev => prev.filter(x => x.id !== id)), 6200);
     });
 
     s.on('game:event', (ev: any) => {
@@ -484,25 +491,24 @@ function App() {
       <ThemeFxBackground theme={theme} />
 
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', zIndex: 1 }}>
-        {emotes.length > 0 && (
-          <div style={{ position: 'fixed', left: 40, bottom: 36, display: 'flex', flexDirection: 'column', gap: 14, zIndex: 9999 }}>
-            {emotes.map(e => (
-              <div key={e.id} style={{
-                padding: '14px 26px',
-                background: 'var(--tv-card)',
-                borderRadius: 20,
-                border: '2px solid var(--tv-accent)',
-                display: 'flex', alignItems: 'center', gap: 14,
-                fontSize: 30,
-                boxShadow: `0 10px 34px rgba(0,0,0,0.55), 0 0 26px var(--tv-glow)`,
-                animation: 'tv-emote-pop 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) both, tv-emote-float 2.4s ease-in-out 0.7s infinite',
-              }}>
-                <span style={{ fontSize: 44, filter: 'drop-shadow(0 0 12px rgba(255,255,255,0.35))' }}>{e.emoteId}</span>
-                <span style={{ fontSize: 18, opacity: 0.85, fontWeight: 700 }}>{e.nickname}</span>
-              </div>
-            ))}
+        {emotes.length > 0 && emotes.map(e => (
+          <div key={e.id} style={{
+            position: 'fixed', left: `${e.left}%`, bottom: 40, zIndex: 60, pointerEvents: 'none',
+            ['--react-drift' as any]: `${e.drift}px`,
+            animation: `tv-react-rise ${e.dur}s ease-out forwards`,
+          }}>
+            <div style={{
+              display: 'flex', alignItems: 'center', gap: 7,
+              padding: '5px 12px 5px 8px', borderRadius: 999,
+              background: 'rgba(3,7,18,0.62)', border: '1px solid rgba(148,163,184,0.28)',
+              boxShadow: '0 6px 22px rgba(0,0,0,0.4)',
+              animation: 'tv-react-sway 2.2s ease-in-out infinite',
+            }}>
+              <span style={{ fontSize: e.size, lineHeight: 1, filter: 'drop-shadow(0 0 10px rgba(255,255,255,0.3))' }}>{e.emoteId}</span>
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', whiteSpace: 'nowrap' }}>{e.nickname}</span>
+            </div>
           </div>
-        )}
+        ))}
 
         {banners.length > 0 && (
           <div style={{ position: 'fixed', top: 24, left: 0, right: sideOpen ? 340 : 20, transition: 'right 0.35s ease', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, zIndex: 9999, pointerEvents: 'none' }}>

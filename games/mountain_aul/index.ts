@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { GameModule, PlayerInfo, MatchResult, GameEvent } from '../../shared/src/index.ts';
 import { pickPhrase } from './phrases.ts';
 import { ROLES, type RoleId } from './roles.ts';
@@ -334,12 +335,24 @@ function assignRoles(players: PlayerSlot[], settings: AulSettings): Record<numbe
   for (let i = 0; i < counts.mistress; i++) pool.push('mistress');
   for (let i = 0; i < counts.tamada; i++) pool.push('tamada');
   for (let i = 0; i < counts.civilians; i++) pool.push('civilian');
+  // Полностью случайная раздача: CSPRNG (crypto.randomInt) + двойное перемешивание
+  // (Фишер—Йетс по пулу ролей + сортировка игроков по случайным ключам).
+  // Никаких закономерностей: даже смещения Math.random() здесь исключены.
   for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = crypto.randomInt(0, i + 1);
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
+  // Ключи сортировки — свежие криптослучайные 64-битные числа на каждого игрока
+  const orderKey = new Map<number, bigint>();
+  for (const p of players) {
+    orderKey.set(p.userId, crypto.randomBytes(8).readBigUInt64BE());
+  }
+  const shuffled = [...players].sort((a, b) => {
+    const ka = orderKey.get(a.userId)!, kb = orderKey.get(b.userId)!;
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  });
   const out: Record<number, RoleId> = {};
-  players.forEach((p, i) => { out[p.userId] = pool[i] || 'civilian'; });
+  shuffled.forEach((p, i) => { out[p.userId] = pool[i] || 'civilian'; });
   return out;
 }
 
@@ -1066,6 +1079,19 @@ const game: GameModule = {
     const aliveCount = alive.length;
     const votedCount = state.phase === 'voting' ? Object.keys(state.votes).length : 0;
 
+    // Индивидуальные голоса «кто за кого» — для стрелок на ТВ.
+    // Голосование в мафии публично: и во время, и в итогах видно, кто как голосовал.
+    const votesCast = (state.phase === 'voting' || state.phase === 'vote_result')
+      ? state.players
+          .filter(p => p.userId in state.votes)
+          .map(p => ({
+            voterId: p.userId,
+            nickname: p.nickname,
+            targetId: state.votes[p.userId],
+            weight: state.assignments[p.userId] === 'tamada' ? TAMADA_VOTE_WEIGHT : 1,
+          }))
+      : null;
+
     // Раздача ролей: кто ознакомился / кто ещё нет
     const ack = state.phase === 'reveal' ? {
       ready: state.players
@@ -1157,6 +1183,7 @@ const game: GameModule = {
       alive,
       aliveCount,
       votedCount,
+      votesCast,
       ack,
       nightStage,
       pendingVoters,
@@ -1184,6 +1211,7 @@ const game: GameModule = {
       lastVote: state.phase === 'vote_result' ? state.lastVote : null,
       log: state.log.slice(-12).reverse(),
       statsSummary: state.phase === 'finished' ? buildStatsSummary(state) : null,
+      recap: state.phase === 'finished' ? buildMatchRecap(state) : null,
       settings: {
         voiceEnabled: state.settings.voiceEnabled,
         rolesPreview: computeRolesPreview(state.players.length, state.settings),
@@ -1477,6 +1505,79 @@ function buildStatsSummary(state: AulState) {
       ...st,
     };
   });
+}
+
+/** Разбор матча после финала: ночные шёпоты (кто кому что сделал),
+ *  дневные голосования «кто за кого», состав и итоги.
+ *  Показывается на ТВ после победителя — новички учатся, компания обсуждает. */
+function buildMatchRecap(state: AulState) {
+  const nameOf = (uid: number | null) => uid === null ? null : (playerById(state, uid)?.nickname ?? null);
+
+  const nights = state.nightHistory.map(n => {
+    const whispers: Array<{
+      actorId: number; actorName: string; actorRole: RoleId; actorRoleName: string; actorEmoji: string;
+      targetId: number; targetName: string;
+      verb: string; blocked: boolean; checkIsMafia?: boolean; savedLife?: boolean;
+    }> = [];
+    const addWhispers = (recs: Array<{ id: number; target: number; blocked?: boolean }>, role: RoleId, verb: string) => {
+      for (const r of recs) {
+        const rd = ROLES[role];
+        const w: any = {
+          actorId: r.id, actorName: nameOf(r.id),
+          actorRole: role, actorRoleName: rd.name, actorEmoji: rd.emoji,
+          targetId: r.target, targetName: nameOf(r.target),
+          verb, blocked: r.blocked === true,
+        };
+        if (role === 'commissar') {
+          const res = (state.checkResults[r.id] || []).find(
+            c => c.targetId === r.target && c.dayNumber === n.dayNumber);
+          if (res) w.checkIsMafia = res.isMafia;
+        }
+        if (role === 'doctor' && n.saved && n.killTarget === r.target) w.savedLife = true;
+        whispers.push(w);
+      }
+    };
+    addWhispers(n.mafiaActions, 'mafia', 'шепнул: убрать');
+    addWhispers(n.doctorActions, 'doctor', 'шепнул: лечить');
+    addWhispers(n.commissarActions, 'commissar', 'шепнул: проверить');
+    addWhispers(n.mistressActions, 'mistress', 'шепнула: запутать');
+    return {
+      dayNumber: n.dayNumber,
+      whispers,
+      killTarget: n.killTarget, killTargetName: nameOf(n.killTarget),
+      killed: n.killed, killedName: nameOf(n.killed),
+      saved: n.saved,
+    };
+  });
+
+  const votes = state.voteHistory.map(v => ({
+    dayNumber: v.dayNumber,
+    cast: Object.entries(v.cast).map(([voterId, t]) => {
+      const vid = Number(voterId);
+      return {
+        voterId: vid, voterName: nameOf(vid),
+        targetId: t as number | null, targetName: nameOf(t as number | null),
+        weight: state.assignments[vid] === 'tamada' ? TAMADA_VOTE_WEIGHT : 1,
+      };
+    }).sort((a, b) => String(a.voterName).localeCompare(String(b.voterName))),
+    eliminated: v.eliminated, eliminatedName: nameOf(v.eliminated),
+    eliminatedRoleName: v.eliminated !== null ? ROLES[state.assignments[v.eliminated]].name : null,
+    eliminatedIsMafia: v.eliminated !== null ? ROLES[state.assignments[v.eliminated]].team === 'mafia' : null,
+    unanimous: v.unanimous,
+  }));
+
+  const roster = state.players.map(p => {
+    const role = state.assignments[p.userId];
+    const d = state.deaths.find(x => x.userId === p.userId);
+    return {
+      userId: p.userId, nickname: p.nickname,
+      role, roleName: ROLES[role].name, emoji: ROLES[role].emoji, icon: ROLES[role].icon,
+      isMafia: ROLES[role].team === 'mafia',
+      survived: !d, cause: d?.cause ?? null, deathDay: d?.dayNumber ?? null,
+    };
+  });
+
+  return { winner: state.winner, days: state.dayNumber, nights, votes, roster };
 }
 
 export default game;

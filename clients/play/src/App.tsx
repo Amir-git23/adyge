@@ -20,7 +20,8 @@ type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournam
 
 interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achievement' | 'error' | 'emote'; }
 
-const DEFAULT_EMOTES = ['😀', '😂', '😢', '🔥', '👍', '❤️'];
+// Базовые реакции — бесплатны у всех (совпадает с FREE_EMOTES на сервере)
+const DEFAULT_EMOTES = ['😀', '😂', '😢', '🔥', '👍', '❤️', '😱', '👏'];
 
 function buildTheme(ed: Record<string, any>, gameId?: string) {
   const pick = (gameId && ed['theme:' + gameId]) || ed.theme;

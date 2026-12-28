@@ -413,15 +413,16 @@ export function MountainAulGameScreen({ room, game, predictionBanner, matchMvp, 
         </div>
       )}
 
-      {/* ===== Игровое поле: игроки + хроника ===== */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 320px', gap: 20, flex: 1, minHeight: 0, zIndex: 2 }}>
-        <PlayersBoard game={game} />
-        <DeadBoard game={game} showRoles={showRoles} />
-        <Chronicle game={game} />
-      </div>
-
-      {/* ===== Итог голосования ===== */}
-      {game.phase === 'vote_result' && game.lastVote && <VoteResultPanel game={game} />}
+      {/* ===== Игровое поле: голосование — стрелки «кто за кого» ===== */}
+      {game.phase === 'voting' || game.phase === 'vote_result' ? (
+        <VoteBoard game={game} showRoles={showRoles} />
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 320px', gap: 20, flex: 1, minHeight: 0, zIndex: 2 }}>
+          <PlayersBoard game={game} />
+          <DeadBoard game={game} showRoles={showRoles} />
+          <Chronicle game={game} />
+        </div>
+      )}
 
       {/* ===== Финал ===== */}
       {game.phase === 'finished' && (
@@ -1006,55 +1007,346 @@ function Chronicle({ game }: any) {
   );
 }
 
-/** Итог голосования: ранжированный список с барами */
-function VoteResultPanel({ game }: any) {
+/** Голосование на ТВ: живые стрелки «кто за кого».
+ *  voting — стрелки обновляются в реальном времени,
+ *  vote_result — финальная картина + вердикт. Полностью заменяет старый
+ *  бардак из трёх панелей и сухого счёта. */
+const ARROW_COLORS = ['#ec4899', '#f97316', '#eab308', '#4ade80', '#22d3ee', '#818cf8', '#c084fc', '#fb7185', '#2dd4bf', '#a3e635'];
+
+function VoteBoard({ game, showRoles }: any) {
   const lv = game.lastVote;
-  const entries = Object.entries(lv.votesByTarget || {}) as [string, number][];
-  const max = Math.max(0, ...entries.map(([, c]) => c));
-  const eliminatedId = lv.eliminated !== null ? String(lv.eliminated) : null;
+  const isResult = game.phase === 'vote_result' && !!lv;
+  const cast: any[] = Array.isArray(game.votesCast) ? game.votesCast : [];
+  const castByVoter = new Map<number, any>(cast.map((c: any) => [c.voterId, c]));
+
+  // Цели: живые + (в итогах) изгнанный — его строка нужна для стрелок.
+  // В итогах цели сортируются по голосам — лидер (изгнанный) сверху, сразу виден.
+  const targets: any[] = [...game.alive];
+  if (isResult && lv.eliminated !== null && !targets.some((t: any) => t.userId === lv.eliminated)) {
+    const d = game.dead.find((x: any) => x.userId === lv.eliminated);
+    targets.push({
+      userId: lv.eliminated, nickname: d?.nickname || `#${lv.eliminated}`,
+      votes: lv.votesByTarget?.[String(lv.eliminated)] || 0, isOut: true,
+    });
+  }
+  if (isResult) targets.sort((a: any, b: any) => (b.votes || 0) - (a.votes || 0));
+  // Голосующие: живые + (в итогах) изгнанный — он голосовал до изгнания
+  const voters: any[] = [...game.alive];
+  if (isResult && lv.eliminated !== null && !voters.some((v: any) => v.userId === lv.eliminated)) {
+    const d = game.dead.find((x: any) => x.userId === lv.eliminated);
+    voters.push({ userId: lv.eliminated, nickname: d?.nickname || `#${lv.eliminated}`, votes: 0, isOut: true });
+  }
+
+  const targetIdx = new Map<number, number>(targets.map((t: any, i: number) => [t.userId, i]));
+  const votesTotal = cast.filter((c: any) => c.targetId !== null).reduce((s: number, c: any) => s + (c.weight || 1), 0);
+  const hasWeight2 = cast.some((c: any) => (c.weight || 1) > 1 && c.targetId !== null);
+
+  const ROW_H = 46;
+  const ROW_GAP = 9;
+  const STEP = ROW_H + ROW_GAP;
+  const MID_W = 190;
+  const listH = voters.length * STEP - ROW_GAP;
+
+  const rowStyle: React.CSSProperties = {
+    height: ROW_H, display: 'flex', alignItems: 'center', gap: 10,
+    padding: '0 14px', borderRadius: 12, boxSizing: 'border-box',
+    background: 'rgba(0,0,0,0.45)', border: '1px solid rgba(236,72,153,0.22)',
+  };
+
+  // Вердикт (только для итога)
+  let verdict: React.ReactNode = null;
+  if (isResult) {
+    const out = game.dead.find((d: any) => d.userId === lv.eliminated);
+    if (lv.eliminated !== null && out) {
+      const mafiaOut = out.isMafia === true;
+      verdict = (
+        <div className="aul-rise" style={{
+          padding: '14px 34px', borderRadius: 18, textAlign: 'center',
+          background: mafiaOut ? 'rgba(20,83,45,0.5)' : 'rgba(76,5,5,0.5)',
+          border: `2px solid ${mafiaOut ? '#4ade80' : '#ef4444'}`,
+          boxShadow: `0 0 34px ${mafiaOut ? 'rgba(74,222,128,0.3)' : 'rgba(239,68,68,0.3)'}`,
+        }}>
+          <div style={{ fontSize: 30, fontWeight: 900, color: mafiaOut ? '#86efac' : '#fca5a5' }}>
+            {out.nickname} покидает аул{mafiaOut ? ' — это Альмаст!' : ''}
+          </div>
+          {showRoles && out.roleName && (
+            <div style={{ fontSize: 17, fontWeight: 800, color: mafiaOut ? '#4ade80' : '#f87171', marginTop: 2 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><RoleIcon role={out.role} size={17} /> {out.roleName}</span>
+            </div>
+          )}
+        </div>
+      );
+    } else {
+      const nobody = cast.length === 0;
+      verdict = (
+        <div className="aul-rise" style={{
+          padding: '12px 34px', borderRadius: 18, textAlign: 'center',
+          background: 'rgba(69,26,3,0.5)', border: '2px solid #f59e0b',
+        }}>
+          <div style={{ fontSize: 27, fontWeight: 900, color: '#fcd34d' }}>
+            {nobody ? 'Никто не голосовал' : 'Ничья! Аул не смог решить'}
+          </div>
+        </div>
+      );
+    }
+  }
+
   return (
     <div className="aul-rise" style={{
-      position: 'relative', zIndex: 2, padding: 22, borderRadius: 22,
-      background: 'rgba(0,0,0,0.55)', border: '2px solid #ef4444',
-      boxShadow: '0 0 40px rgba(239,68,68,0.25)',
+      position: 'relative', zIndex: 2, flex: 1, minHeight: 0,
+      display: 'flex', flexDirection: 'column', gap: 12,
+      padding: 18, borderRadius: 22, boxSizing: 'border-box',
+      background: 'rgba(0,0,0,0.5)', border: '2px solid rgba(236,72,153,0.35)',
+      boxShadow: '0 0 40px rgba(236,72,153,0.15)',
     }}>
-      <div style={{ fontSize: 23, fontWeight: 900, color: '#f87171', marginBottom: 12 }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="scales" size={19} color="#f87171" /> Результат голосования{lv.tie ? ' · НИЧЬЯ' : ''}{lv.eliminated === null && !lv.tie ? ' · НИКТО НЕ ВЫБРАН' : ''}</span>
+      {/* Шапка доски */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+        <div style={{ fontSize: 23, fontWeight: 900, color: '#ec4899', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Icon name="urn" size={22} color="#ec4899" />
+          {isResult ? `РАСКЛАД ГОЛОСОВ · День ${game.dayNumber}` : 'КТО ЗА КОГО · ГОЛОСОВАНИЕ'}
+          {!isResult && <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ec4899', animation: 'aul-blink 1s infinite', boxShadow: '0 0 10px #ec4899' }} />}
+        </div>
+        <div style={{ fontSize: 16, fontWeight: 800, color: '#f9a8d4' }}>
+          {isResult
+            ? `${votesTotal} ${pluralVotes(votesTotal)} подано`
+            : `проголосовало ${game.votedCount} из ${game.aliveCount}`}
+        </div>
       </div>
-      {entries.length === 0 && <div style={{ fontSize: 19, opacity: 0.7 }}>Никто не голосовал</div>}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {entries.sort((a, b) => b[1] - a[1]).map(([uid, count]) => {
-          const p = game.dead.find((d: any) => d.userId === Number(uid))
-            || game.alive.find((a: any) => a.userId === Number(uid));
-          const isOut = uid === eliminatedId;
-          return (
-            <div key={uid} className={isOut ? 'aul-vote-pop' : ''} style={{
-              display: 'flex', alignItems: 'center', gap: 14,
-              padding: '8px 16px', borderRadius: 12,
-              background: isOut ? 'rgba(239,68,68,0.28)' : 'rgba(239,68,68,0.08)',
-              border: isOut ? '2px solid #ef4444' : '1px solid rgba(239,68,68,0.25)',
-            }}>
-              <span style={{ fontSize: 19, fontWeight: 800, minWidth: 180 }}>
-                {p?.nickname || `#${uid}`}{isOut && <span style={{ fontSize: 12, opacity: 0.7, marginLeft: 6 }}>· выбыл</span>}
+
+      {verdict}
+
+      {/* Доска со стрелками */}
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: `1fr ${MID_W}px 1fr` }}>
+          {/* КТО голосовал */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: ROW_GAP }}>
+            {voters.map((v: any, i: number) => {
+              const c = castByVoter.get(v.userId);
+              const tIdx = c?.targetId !== null && c?.targetId !== undefined ? targetIdx.get(c.targetId) : undefined;
+              const tColor = tIdx !== undefined ? ARROW_COLORS[tIdx % ARROW_COLORS.length] : null;
+              return (
+                <div key={v.userId} style={{
+                  ...rowStyle,
+                  opacity: v.isOut ? 0.75 : 1,
+                  border: v.isOut ? '1px solid rgba(248,113,113,0.4)' : undefined,
+                }}>
+                  {(() => {
+                    const ic = game.icons?.[v.userId];
+                    return ic?.emoji ? <span style={{ fontSize: 20, lineHeight: 1 }}>{ic.emoji}</span> : null;
+                  })()}
+                  <span style={{ fontSize: 18, fontWeight: 800, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textDecoration: v.isOut ? 'line-through' : undefined, opacity: v.isOut ? 0.7 : 1 }}>
+                    {v.nickname}
+                  </span>
+                  {c?.targetId !== null && c?.targetId !== undefined && (
+                    <span style={{
+                      fontSize: 13, fontWeight: 900, padding: '2px 9px', borderRadius: 8,
+                      background: `${tColor || '#94a3b8'}2e`, color: tColor || '#94a3b8', border: `1px solid ${(tColor || '#94a3b8')}66`,
+                      whiteSpace: 'nowrap',
+                    }}>→ {targets[tIdx!]?.nickname}{(c.weight || 1) > 1 ? ' ×2' : ''}</span>
+                  )}
+                  {c && c.targetId === null && (
+                    <span style={{ fontSize: 13, fontWeight: 800, padding: '2px 9px', borderRadius: 8, background: 'rgba(148,163,184,0.15)', color: '#94a3b8', border: '1px solid rgba(148,163,184,0.35)' }}>
+                      воздержался
+                    </span>
+                  )}
+                  {!c && (
+                    <span style={{ fontSize: 13, fontWeight: 800, padding: '2px 9px', borderRadius: 8, background: 'rgba(236,72,153,0.12)', color: '#f9a8d4', border: '1px dashed rgba(236,72,153,0.5)', animation: isResult ? undefined : 'aul-blink 1.4s infinite' }}>
+                      {isResult ? 'не голосовал' : 'думает…'}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* СТРЕЛКИ */}
+          <div style={{ position: 'relative' }}>
+            <svg width={MID_W} height={Math.max(1, listH)} style={{ display: 'block', position: 'absolute', top: 0, left: 0 }}>
+              <defs>
+                {targets.map((t: any, i: number) => (
+                  <marker key={`m${i}`} id={`arrow-${i}`} markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+                    <path d="M0,0 L9,4.5 L0,9 z" fill={ARROW_COLORS[i % ARROW_COLORS.length]} />
+                  </marker>
+                ))}
+              </defs>
+              {cast.filter((c: any) => c.targetId !== null).map((c: any, ai: number) => {
+                const vIdx = voters.findIndex((v: any) => v.userId === c.voterId);
+                const tIdx = targetIdx.get(c.targetId);
+                if (vIdx < 0 || tIdx === undefined) return null;
+                const y1 = vIdx * STEP + ROW_H / 2;
+                const fan = Math.max(-13, Math.min(13, (vIdx - tIdx) * 5));
+                const y2 = tIdx * STEP + ROW_H / 2 + fan;
+                const color = ARROW_COLORS[tIdx % ARROW_COLORS.length];
+                const w2 = (c.weight || 1) > 1;
+                const mid = MID_W / 2;
+                return (
+                  <g key={ai}>
+                    <path
+                      d={`M 2 ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${MID_W - 3} ${y2}`}
+                      fill="none" stroke={color} strokeWidth={w2 ? 4.5 : 2.6}
+                      strokeOpacity={isResult ? 0.95 : 0.85} strokeLinecap="round"
+                      markerEnd={`url(#arrow-${tIdx})`}
+                      style={{ filter: `drop-shadow(0 0 4px ${color}88)` }}
+                    />
+                    {w2 && (
+                      <text x={mid - 8} y={(y1 + y2) / 2 - 6} fill="#fbbf24" fontSize="13" fontWeight="900">×2</text>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+
+          {/* ЗА КОГО */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: ROW_GAP }}>
+            {(() => {
+              const maxVotes = Math.max(0, ...targets.map((t: any) => t.votes || 0));
+              return targets.map((t: any, i: number) => {
+                const votes = t.votes || 0;
+                const leader = !isResult && maxVotes > 0 && votes === maxVotes;
+                const out = isResult && lv.eliminated === t.userId;
+                const color = ARROW_COLORS[i % ARROW_COLORS.length];
+                return (
+                  <div key={t.userId} style={{
+                    ...rowStyle,
+                    background: out ? 'rgba(239,68,68,0.22)' : leader ? 'rgba(236,72,153,0.14)' : 'rgba(0,0,0,0.45)',
+                    border: out ? '2px solid #ef4444' : leader ? `2px solid ${color}` : '1px solid rgba(236,72,153,0.22)',
+                    justifyContent: 'space-between',
+                  }}>
+                    <span style={{ fontSize: 18, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textDecoration: out ? 'line-through' : undefined }}>
+                      {t.nickname}
+                    </span>
+                    <span key={votes} className="aul-vote-pop" style={{
+                      minWidth: 40, textAlign: 'center', padding: '3px 12px', borderRadius: 10,
+                      background: votes > 0 ? (out ? '#ef4444' : color) : 'rgba(255,255,255,0.08)',
+                      color: votes > 0 ? '#fff' : '#64748b', fontSize: 16, fontWeight: 900,
+                    }}>
+                      {votes}
+                    </span>
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        </div>
+      </div>
+
+      {/* Нижняя строка: выбывшие + подсказка тамады */}
+      <div style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, fontSize: 15, fontWeight: 700 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+          <span style={{ color: '#f87171', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="person" size={15} color="#f87171" /> Выбыли:</span>
+          {game.dead.length === 0
+            ? <span style={{ opacity: 0.5 }}>пока никого</span>
+            : game.dead.map((d: any) => (
+              <span key={d.userId} style={{ padding: '2px 10px', borderRadius: 8, background: 'rgba(127,29,29,0.35)', border: '1px solid rgba(248,113,113,0.4)', color: '#fecaca', textDecoration: 'line-through', textDecorationColor: 'rgba(248,113,113,0.5)', whiteSpace: 'nowrap' }}>
+                {d.nickname}
               </span>
-              <div style={{ flex: 1, height: 12, borderRadius: 6, overflow: 'hidden', background: 'rgba(0,0,0,0.5)' }}>
-                <div style={{
-                  height: '100%', width: `${max > 0 ? (count / max) * 100 : 0}%`,
-                  background: isOut ? 'linear-gradient(90deg, #ef4444, #f87171)' : 'rgba(239,68,68,0.6)',
-                  boxShadow: '0 0 10px rgba(239,68,68,0.6)', transition: 'width 0.6s ease',
-                }} />
-              </div>
-              <span style={{ fontSize: 19, fontWeight: 900, color: '#f87171', minWidth: 46, textAlign: 'right' }}>
-                {count}
-              </span>
-            </div>
-          );
-        })}
+            ))}
+        </div>
+        {hasWeight2 && <span style={{ flexShrink: 0, color: '#fbbf24', fontSize: 14 }}>тамада голосует ×2</span>}
       </div>
     </div>
   );
 }
 
+/** Разбор матча: ночные шёпоты (кто кому что шепнул) и голосования дня.
+ *  Автоматическая вертикальная прокрутка, пауза при наведении. */
+function MatchRecapPanel({ recap }: { recap: any }) {
+  if (!recap) return null;
+  const blocks: any[] = [];
+  const sectionTitle: React.CSSProperties = {
+    fontSize: 18, fontWeight: 900, color: '#c084fc', letterSpacing: 1, marginBottom: 6,
+    display: 'flex', alignItems: 'center', gap: 8,
+  };
+  const line: React.CSSProperties = {
+    fontSize: 15.5, fontWeight: 600, padding: '4px 0 4px 10px', lineHeight: 1.45,
+    borderLeft: '2px solid rgba(168,85,247,0.35)', marginBottom: 2,
+  };
+
+  (recap.nights || []).forEach((n: any) => {
+    const wh = n.whispers || [];
+    blocks.push(
+      <div key={`n${n.dayNumber}`} style={{ marginBottom: 16 }}>
+        <div style={sectionTitle}>🌙 Ночь {n.dayNumber}</div>
+        {wh.length === 0 && <div style={{ ...line, opacity: 0.65 }}>Ночь прошла без шёпотов</div>}
+        {wh.map((w: any, wi: number) => (
+          <div key={wi} style={{ ...line, display: 'flex', alignItems: 'baseline', gap: 7, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 17 }}>{w.actorEmoji}</span>
+            <span style={{ fontWeight: 800 }}>{w.actorName}</span>
+            <span style={{ opacity: 0.72, fontSize: 14 }}>{w.actorRoleName}</span>
+            <span style={{ opacity: 0.85 }}>{w.verb}:</span>
+            <span style={{ fontWeight: 900, color: '#fcd34d' }}>{w.targetName}</span>
+            {w.checkIsMafia === true && <span style={{ color: '#f87171', fontWeight: 900 }}>— Альмаст!</span>}
+            {w.checkIsMafia === false && <span style={{ color: '#86efac', fontWeight: 800 }}>— горец</span>}
+            {w.savedLife && <span style={{ color: '#4ade80', fontWeight: 900 }}>— и не зря!</span>}
+            {w.blocked && <span style={{ opacity: 0.55 }}>— ход запутан</span>}
+          </div>
+        ))}
+        {n.saved && (
+          <div style={{ ...line, color: '#4ade80', fontWeight: 800 }}>
+            🛡 Лекарь спас{n.killedName || n.killTargetName ? ` ${n.killedName || n.killTargetName}` : ' цель'}!
+          </div>
+        )}
+        {!n.saved && n.killed !== null && (
+          <div style={{ ...line, color: '#f87171', fontWeight: 800 }}>
+            💀 Утром аул узнал: погиб {n.killedName}
+          </div>
+        )}
+        {!n.saved && n.killed === null && (
+          <div style={{ ...line, opacity: 0.7 }}>Ночь прошла спокойно — аул проснулся в полном составе</div>
+        )}
+      </div>
+    );
+  });
+
+  (recap.votes || []).forEach((v: any) => {
+    blocks.push(
+      <div key={`v${v.dayNumber}`} style={{ marginBottom: 16 }}>
+        <div style={sectionTitle}>⚖️ Голосование · День {v.dayNumber}</div>
+        {(v.cast || []).map((c: any, ci: number) => (
+          <div key={ci} style={{ ...line, display: 'flex', alignItems: 'baseline', gap: 7 }}>
+            <span style={{ fontWeight: 800 }}>{c.voterName}</span>
+            <span style={{ fontWeight: 900, color: c.targetId === null ? '#94a3b8' : '#fcd34d' }}>
+              {c.targetId === null ? '— воздержался' : `→ ${c.targetName}`}
+            </span>
+            {c.weight > 1 && c.targetId !== null && (
+              <span style={{ fontSize: 12, border: '1px solid rgba(251,191,36,0.45)', borderRadius: 6, padding: '0 6px', color: '#fbbf24', fontWeight: 800 }}>×2 тамада</span>
+            )}
+          </div>
+        ))}
+        {v.eliminated !== null ? (
+          <div style={{ ...line, fontWeight: 900, color: v.eliminatedIsMafia ? '#4ade80' : '#f87171' }}>
+            ☠️ {v.eliminatedName} изгнан{v.eliminatedRoleName ? ` · ${v.eliminatedRoleName}` : ''}{v.unanimous ? ' · единогласно' : ''}
+          </div>
+        ) : (
+          <div style={{ ...line, color: '#fbbf24', fontWeight: 800 }}>⚖️ Итог: аул никого не изгнал</div>
+        )}
+      </div>
+    );
+  });
+
+  if (blocks.length === 0) {
+    return (
+      <div style={{ fontSize: 15, opacity: 0.6, padding: 10 }}>
+        Матч был очень коротким — событий для разбора почти нет.
+      </div>
+    );
+  }
+
+  const dur = Math.max(26, Math.min(150, blocks.length * 7));
+  return (
+    <div style={{ position: 'relative', overflow: 'hidden', height: '100%' }}>
+      <style>{`
+        @keyframes aul-recap-scroll { 0% { transform: translateY(0); } 100% { transform: translateY(-50%); } }
+        .aul-recap-inner:hover { animation-play-state: paused; }
+      `}</style>
+      <div className="aul-recap-inner" style={{ animation: `aul-recap-scroll ${dur}s linear infinite` }}>
+        <div>{blocks}</div>
+        <div aria-hidden="true">{blocks}</div>
+      </div>
+    </div>
+  );
+}
 /** Финал: ТОЛЬКО победитель, кто есть кто и лучший игрок матча.
  *  Никакого заработка — деньги/ставки/номинации остаются в телефоне. */
 function WinnerOverlay({ game, matchMvp, sidebarOpen }: { game: any; matchMvp?: any; sidebarOpen?: boolean }) {
@@ -1120,11 +1412,16 @@ function WinnerOverlay({ game, matchMvp, sidebarOpen }: { game: any; matchMvp?: 
         </div>
       )}
 
-      {/* ===== Кто есть кто: роль каждого ===== */}
-      {summary.length > 0 && (
+      {/* ===== Кто есть кто + Разбор матча ===== */}
+      {(summary.length > 0 || game.recap) && (
         <div className="aul-rise" style={{
-          borderRadius: 20, padding: '16px 24px', display: 'flex', flexDirection: 'column', minHeight: 0,
+          display: 'flex', gap: 16, minHeight: 0,
           width: '100%', flex: 1,
+        }}>
+        {/* Левая колонка: роли всех игроков */}
+        <div style={{
+          borderRadius: 20, padding: '16px 24px', display: 'flex', flexDirection: 'column', minHeight: 0,
+          flex: 1, minWidth: 0,
           background: 'rgba(3,7,18,0.78)', border: '2px solid rgba(34,197,94,0.4)',
           boxShadow: '0 0 40px rgba(34,197,94,0.15)',
         }}>
@@ -1157,14 +1454,31 @@ function WinnerOverlay({ game, matchMvp, sidebarOpen }: { game: any; matchMvp?: 
           {/* Публичный состав матча — заполняет низ панели полезной информацией */}
           <div style={{
             flexShrink: 0, borderTop: '1px solid rgba(34,197,94,0.3)', marginTop: 10, paddingTop: 10,
-            display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '8px 30px',
-            fontSize: 16, fontWeight: 700, opacity: 0.9,
+            display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '8px 26px',
+            fontSize: 15, fontWeight: 700, opacity: 0.9,
           }}>
             <span style={{ color: '#a5b4fc' }}>🌙 Ночей: {game.dayNumber}</span>
             <span style={{ color: '#fca5a5' }}>🧌 Альмастов: {summary.filter((p: any) => p.isMafia).length}</span>
             <span style={{ color: '#86efac' }}>⛰ Горцев: {summary.filter((p: any) => !p.isMafia).length}</span>
             <span style={{ color: '#fcd34d' }}>💀 Погибло: {summary.filter((p: any) => !p.survived).length}</span>
           </div>
+        </div>
+
+        {/* Правая колонка: разбор матча — шёпоты и голосования, автопрокрутка */}
+        <div style={{
+          borderRadius: 20, padding: '16px 20px', display: 'flex', flexDirection: 'column', minHeight: 0,
+          flex: 1.1, minWidth: 0,
+          background: 'rgba(3,7,18,0.78)', border: '2px solid rgba(168,85,247,0.45)',
+          boxShadow: '0 0 40px rgba(168,85,247,0.12)',
+        }}>
+          <div style={{ fontSize: 20, fontWeight: 900, color: '#c084fc', letterSpacing: 2, marginBottom: 10, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
+            🔍 РАЗБОР МАТЧА
+            <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.55, letterSpacing: 0.5, whiteSpace: 'nowrap' }}>убийства · голоса · шёпоты</span>
+          </div>
+          <div style={{ flex: 1, minHeight: 0 }}>
+            <MatchRecapPanel recap={game.recap} />
+          </div>
+        </div>
         </div>
       )}
 

@@ -54,6 +54,12 @@ interface AuthedSocket extends Socket {
   sessionId: number | null;
 }
 
+// Бесплатные базовые реакции: доступны всем игрокам без покупки набора эмоций
+// (список синхронизирован с DEFAULT_EMOTES в clients/play)
+const FREE_EMOTES = ['😀', '😂', '😢', '🔥', '👍', '❤️', '😱', '👏'];
+// Анти-спам реакций: последний момент отправки на пользователя
+const lastEmoteAt = new Map<number, number>();
+
 export function setupWS(httpServer: HttpServer) {
   const io = new Server(httpServer, {
     cors: {
@@ -269,16 +275,23 @@ export function setupWS(httpServer: HttpServer) {
       const room = getUserActiveRoom(userId);
       if (!room) return ack?.({ ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Нет активной комнаты' } });
 
-      const hasEmote = db.prepare(`
-        SELECT 1 FROM user_inventory ui JOIN items i ON i.id = ui.item_id
-        WHERE ui.user_id = ? AND i.category = 'cosmetic_emote' LIMIT 1
-      `).get(userId);
-      if (!hasEmote) {
-        return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Нет набора эмоций в инвентаре' } });
-      }
+      // Анти-спам: не чаще одного раз в 1.2 секунды на игрока
+      const last = lastEmoteAt.get(userId) || 0;
+      if (Date.now() - last < 1200) return ack?.({ ok: true, throttled: true });
+      lastEmoteAt.set(userId, Date.now());
 
       const nick = (db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as any)?.nickname;
       const emoteId = String(payload?.emoteId || '😀').slice(0, 16);
+      // Базовый набор — бесплатный у каждого; платный «набор эмоций» расширяет палитру
+      if (!FREE_EMOTES.includes(emoteId)) {
+        const hasEmote = db.prepare(`
+          SELECT 1 FROM user_inventory ui JOIN items i ON i.id = ui.item_id
+          WHERE ui.user_id = ? AND i.category = 'cosmetic_emote' LIMIT 1
+        `).get(userId);
+        if (!hasEmote) {
+          return ack?.({ ok: false, error: { code: 'FORBIDDEN', message: 'Нет набора эмоций в инвентаре' } });
+        }
+      }
       emitOut(`room:${room.id}`, 'emote:show', { userId, nickname: nick, emoteId });
       ack?.({ ok: true });
     });

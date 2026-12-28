@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 
 // ==================== Вкладка «Кейсы» ====================
-// Карточки кейсов + полноценный редактор: шансы, предметы, pity, лимиты,
-// версии содержимого и симулятор. Цвет кейса подкрашивает его ключ.
+// Просто и удобно: карточка кейса → понятный редактор из шагов,
+// живые проценты у каждого предмета и встроенный симулятор-гистограмма.
 
 const COLOR_PRESETS = ['#22d3ee', '#8b5cf6', '#ec4899', '#f59e0b', '#ef4444', '#4ade80', '#eab308', '#f97316', '#94a3b8', '#facc15'];
 
@@ -86,6 +86,104 @@ export function CasesTab() {
   );
 }
 
+// ==================== Шансы содержимого (теоретические) ====================
+
+function computeChances(tiers: any[], contents: any[]) {
+  const tierTotal = tiers.reduce((s, t) => s + (t.weight || 0), 0);
+  const tierProb: Record<number, number> = {};
+  for (const t of tiers) tierProb[t.rarityId] = tierTotal > 0 ? t.weight / tierTotal : 0;
+  return contents.map((it: any) => {
+    const siblings = contents.filter((x: any) => x.rarityId === it.rarityId);
+    const sTotal = siblings.reduce((s: number, x: any) => s + (x.weight || 0), 0);
+    return { ...it, chance: (tierProb[it.rarityId] || 0) * (sTotal > 0 ? (it.weight || 0) / sTotal : 0) };
+  }).sort((a: any, b: any) => b.chance - a.chance);
+}
+
+// ==================== Встроенный симулятор: гистограмма выпадений ====================
+
+function SimPanel({ c, rarities, onClose }: any) {
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<any>(null);
+  const rarityById = useMemo(() => new Map<any, any>(rarities.map((r: any) => [r.id, r] as [any, any])), [rarities]);
+  const chances = useMemo(() => computeChances(c.tiers || [], c.items || []), [c]);
+
+  async function run(n: number) {
+    setBusy(true);
+    try {
+      const r = await api(`/api/admin/cases/${c.id}/simulate`, { method: 'POST', body: JSON.stringify({ n }) });
+      setRes(r.result);
+    } catch (e: any) { alert(e.message); }
+    setBusy(false);
+  }
+
+  // Теоретические проценты по редкостям
+  const tierTotal = (c.tiers || []).reduce((s: number, t: any) => s + (t.weight || 0), 0);
+
+  return (
+    <div style={{ marginTop: 12, padding: 14, borderRadius: 14, background: 'rgba(34,211,238,0.05)', border: '1px solid rgba(34,211,238,0.35)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ fontSize: 14, fontWeight: 800, color: '#22d3ee' }}>
+          🎲 Проверка наудачу — сколько реально выпадает
+          <span style={{ fontSize: 11, opacity: 0.6, marginLeft: 8, fontWeight: 500 }}>по активной версии кейса</span>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {[1000, 10000].map(n => (
+            <button key={n} onClick={() => run(n)} disabled={busy} style={{ ...sBtn, background: '#22d3ee' }}>
+              {busy ? '…' : `Открыть ×${n.toLocaleString('ru-RU')}`}
+            </button>
+          ))}
+          <button onClick={onClose} style={ghostBtn}>Скрыть</button>
+        </div>
+      </div>
+
+      {!res && <div style={{ fontSize: 12, opacity: 0.6 }}>Нажми кнопку — сервер прокрутит виртуальные открытия и покажет, что выпадает на самом деле.</div>}
+
+      {res && (
+        <div>
+          {/* Гистограмма по редкостям: факт vs теория */}
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7, marginBottom: 6 }}>РЕДКОСТИ — факт (полоса) против теории (метка ▲)</div>
+            {Object.entries(res.byRarity).sort((a: any, b: any) => b[1] - a[1]).map(([name, cnt]: any) => {
+              const actual = cnt / res.total * 100;
+              const th = (c.tiers || []).find((t: any) => rarityById.get(t.rarityId)?.name === name);
+              const thPct = th && tierTotal > 0 ? th.weight / tierTotal * 100 : null;
+              const rcolor = rarityById.get(th?.rarityId)?.color || '#94a3b8';
+              return (
+                <div key={name} style={{ marginBottom: 7 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, marginBottom: 2 }}>
+                    <span style={{ color: rcolor }}>{name}</span>
+                    <span style={{ opacity: 0.75 }}>{actual.toFixed(2)}%{thPct !== null && <span style={{ opacity: 0.6 }}> (теория {thPct.toFixed(2)}%)</span>}</span>
+                  </div>
+                  <div style={{ position: 'relative', height: 14, borderRadius: 7, background: 'rgba(0,0,0,0.4)', overflow: 'hidden' }}>
+                    <div style={{ height: '100%', width: `${Math.min(100, actual)}%`, background: `linear-gradient(90deg, ${rcolor}cc, ${rcolor}77)`, borderRadius: 7 }} />
+                    {thPct !== null && (
+                      <div style={{ position: 'absolute', left: `calc(${Math.min(100, thPct)}% - 5px)`, top: 0, bottom: 0, width: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <div style={{ width: 0, height: 0, borderLeft: '5px solid transparent', borderRight: '5px solid transparent', borderTop: `7px solid ${rcolor}`, filter: 'drop-shadow(0 0 3px rgba(0,0,0,0.8))' }} />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Топ предметов */}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            {Object.entries(res.byItem).sort((a: any, b: any) => b[1] - a[1]).slice(0, 10).map(([name, cnt]: any) => (
+              <span key={name} style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 7, background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.14)' }}>
+                {name}: <b>{(cnt / res.total * 100).toFixed(1)}%</b>
+              </span>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.7 }}>
+            Гарантия (pity) сработала: <b>{res.pityTriggers}</b> раз из {res.total.toLocaleString('ru-RU')} ({(res.pityTriggers / res.total * 100).toFixed(1)}%)
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ==================== Карточка кейса ====================
 
 function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged }: any) {
@@ -97,27 +195,10 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
   const pity = (c.pityRules && c.pityRules[0]) || null;
   const rarityById = new Map<any, any>(rarities.map((r: any) => [r.id, r] as [any, any]));
   const pityRarityName = pity ? rarityById.get(pity.minRarityId)?.name : null;
+  const [simOpen, setSimOpen] = useState(false);
 
-  // Шанс каждого предмета = доля редкости × доля внутри редкости
-  const chances = useMemo(() => {
-    const tierProb: Record<number, number> = {};
-    for (const t of tiers) tierProb[t.rarityId] = tierTotal > 0 ? t.weight / tierTotal : 0;
-    return contents.map((it: any) => {
-      const siblings = contents.filter((x: any) => x.rarityId === it.rarityId);
-      const sTotal = siblings.reduce((s: number, x: any) => s + (x.weight || 0), 0);
-      return { ...it, chance: (tierProb[it.rarityId] || 0) * (sTotal > 0 ? (it.weight || 0) / sTotal : 0) };
-    }).sort((a: any, b: any) => b.chance - a.chance);
-  }, [tiers, contents, tierTotal]);
+  const chances = useMemo(() => computeChances(tiers, contents), [tiers, contents]);
 
-  async function simulate() {
-    try {
-      const r = await api(`/api/admin/cases/${c.id}/simulate`, { method: 'POST', body: JSON.stringify({ n: 10000 }) });
-      const rr = r.result;
-      const top = Object.entries(rr.byRarity).sort((a: any, b: any) => b[1] - a[1])
-        .map(([k, v]: any) => `  ${k}: ${(v / rr.total * 100).toFixed(2)}%`).join('\n');
-      alert(`Симуляция ${rr.total} открытий:\n${top}\n\nPity сработал: ${rr.pityTriggers} раз`);
-    } catch (e: any) { alert(e.message); }
-  }
   async function toggleActive() {
     try { await api(`/api/admin/cases/${c.id}`, { method: 'PATCH', body: JSON.stringify({ active: !c.active }) }); onChanged(); }
     catch (e: any) { alert(e.message); }
@@ -162,30 +243,44 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button onClick={onToggleOpen} style={{ ...sBtn, background: open ? '#8b5cf6' : '#22d3ee' }}>{open ? 'Закрыть' : 'Редактор'}</button>
-          <button onClick={simulate} style={ghostBtn}>Симулятор</button>
+          <button onClick={onToggleOpen} style={{ ...sBtn, background: open ? '#8b5cf6' : '#22d3ee' }}>{open ? 'Закрыть редактор' : 'Редактор'}</button>
+          <button onClick={() => setSimOpen(!simOpen)} style={{ ...sBtn, background: simOpen ? '#0e7490' : '#0e7490' }}>🎲 Наудачу</button>
           <button onClick={toggleActive} style={ghostBtn}>{c.active ? 'Выключить' : 'Включить'}</button>
           <button onClick={archive} style={{ ...ghostBtn, color: '#f87171', borderColor: '#ef444455' }}>Архив</button>
         </div>
       </div>
 
-      {/* Мини-превью содержимого */}
+      {/* Полоса шансов по редкостям + топ предметов */}
       {!open && chances.length > 0 && (
-        <div style={{ marginTop: 10, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {chances.slice(0, 8).map((it: any) => (
-            <span key={it.itemId} style={{
-              display: 'inline-flex', alignItems: 'center', gap: 5,
-              fontSize: 10.5, fontWeight: 700, padding: '3px 8px', borderRadius: 7,
-              background: 'rgba(0,0,0,0.3)', border: `1px solid ${(it.rarityColor || '#94a3b8')}44`,
-            }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
-              {(itemsById.get(it.itemId)?.name) || `#${it.itemId}`}
-              <span style={{ opacity: 0.6 }}>{(it.chance * 100).toFixed(1)}%</span>
-            </span>
-          ))}
-          {chances.length > 8 && <span style={{ fontSize: 10.5, opacity: 0.5, alignSelf: 'center' }}>+{chances.length - 8} ещё</span>}
+        <div style={{ marginTop: 10 }}>
+          {tierTotal > 0 && (
+            <div style={{ height: 12, borderRadius: 6, overflow: 'hidden', display: 'flex', marginBottom: 7 }}>
+              {tiers.map((t: any, i: number) => {
+                const r = rarityById.get(t.rarityId);
+                const pct = t.weight / tierTotal * 100;
+                return <div key={i} style={{ width: `${pct}%`, background: r?.color || '#94a3b8' }} title={`${r?.name}: ${pct.toFixed(1)}%`} />;
+              })}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {chances.slice(0, 8).map((it: any) => (
+              <span key={it.itemId} style={{
+                display: 'inline-flex', alignItems: 'center', gap: 5,
+                fontSize: 10.5, fontWeight: 700, padding: '3px 8px', borderRadius: 7,
+                background: 'rgba(0,0,0,0.3)', border: `1px solid ${(it.rarityColor || '#94a3b8')}44`,
+              }}>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
+                {(itemsById.get(it.itemId)?.name) || `#${it.itemId}`}
+                <span style={{ opacity: 0.6 }}>{(it.chance * 100).toFixed(1)}%</span>
+              </span>
+            ))}
+            {chances.length > 8 && <span style={{ fontSize: 10.5, opacity: 0.5, alignSelf: 'center' }}>+{chances.length - 8} ещё</span>}
+          </div>
         </div>
       )}
+
+      {/* Симулятор */}
+      {simOpen && <SimPanel c={c} rarities={rarities} onClose={() => setSimOpen(false)} />}
 
       {/* Редактор */}
       {open && (
@@ -200,7 +295,36 @@ function CaseCard({ c, items, rarities, itemsById, open, onToggleOpen, onChanged
   );
 }
 
-// ==================== Редактор кейса (создание / правка) ====================
+// ==================== Редактор кейса: 4 понятных шага ====================
+
+function SectionTitle({ n, title, hint }: { n: number; title: string; hint?: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, margin: '18px 0 8px', flexWrap: 'wrap' }}>
+      <span style={{
+        width: 26, height: 26, borderRadius: '50%', flexShrink: 0,
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: 13, fontWeight: 900, color: '#070912', background: 'linear-gradient(135deg,#22d3ee,#8b5cf6)',
+      }}>{n}</span>
+      <span style={{ fontSize: 15, fontWeight: 800 }}>{title}</span>
+      {hint && <span style={{ fontSize: 12, opacity: 0.55 }}>{hint}</span>}
+    </div>
+  );
+}
+
+function WeightStepper({ value, onChange, color }: { value: number; onChange: (v: number) => void; color?: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+      <button onClick={() => onChange(Math.max(1, value - Math.max(1, Math.round(value * 0.2))))} style={stepBtn}>−</button>
+      <input
+        type="number" min={1} value={value}
+        onChange={e => onChange(Math.max(1, parseInt(e.target.value) || 1))}
+        style={{ ...inp(64), padding: 6, textAlign: 'center', borderColor: color ? `${color}66` : undefined }}
+        title="Вес"
+      />
+      <button onClick={() => onChange(value + Math.max(1, Math.round(value * 0.2)))} style={stepBtn}>+</button>
+    </div>
+  );
+}
 
 function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
   const isNew = mode === 'new';
@@ -229,11 +353,6 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
   const [search, setSearch] = useState('');
 
   const keys = items.filter((i: any) => i.category === 'key' && !i.archived);
-  const filteredItems = items.filter((i: any) => {
-    if (i.archived) return false;
-    if (!search.trim()) return true;
-    return String(i.name).toLowerCase().includes(search.toLowerCase()) || String(i.code || '').includes(search.toLowerCase());
-  });
   const rarityById = useMemo(() => new Map<any, any>(rarities.map((r: any) => [r.id, r] as [any, any])), [rarities]);
 
   const tierTotal = tiers.reduce((s, t) => s + t.weight, 0);
@@ -247,10 +366,14 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
     return tierProb(rid) * (sTotal > 0 ? weight / sTotal : 0);
   };
 
-  // Общие веса редкости в предметах — чтобы видеть, что какая редкость заполнена
-  const rarityCoverage = useMemo(() => {
-    const m: Record<number, number> = {};
-    for (const it of contents) m[it.rarityId] = (m[it.rarityId] || 0) + 1;
+  // Предметы, сгруппированные по редкости — так состав кейса читается с одного взгляда
+  const byRarity = useMemo(() => {
+    const m = new Map<number, Array<{ itemId: number; rarityId: number; weight: number; index: number }>>();
+    contents.forEach((sel, index) => {
+      const arr = m.get(sel.rarityId) || [];
+      arr.push({ ...sel, index });
+      m.set(sel.rarityId, arr);
+    });
     return m;
   }, [contents]);
 
@@ -319,13 +442,20 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
     setBusy(false);
   }
 
-  const colorLabel = color.toUpperCase();
+  const filteredItems = items.filter((i: any) => {
+    if (i.archived) return false;
+    if (!search.trim()) return true;
+    return String(i.name).toLowerCase().includes(search.toLowerCase()) || String(i.code || '').includes(search.toLowerCase());
+  });
+
+  const pityRarityName = pityRarityId ? rarityById.get(parseInt(pityRarityId, 10))?.name : null;
 
   return (
-    <div style={{ marginTop: 14, borderTop: `1px solid ${color}33`, paddingTop: 14 }}>
-      {/* Тип */}
+    <div style={{ marginTop: 14, borderTop: `1px solid ${color}33`, paddingTop: 4 }}>
+      {/* ШАГ 1 — тип и основное */}
+      <SectionTitle n={1} title="Что это и как открывается" hint="тип, название, цена входа" />
       {isNew && (
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
           {(['box', 'lottery'] as const).map(k => (
             <button key={k} onClick={() => setKind(k)} style={{
               flex: 1, padding: 12, fontSize: 13, fontWeight: 700, cursor: 'pointer',
@@ -335,14 +465,13 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
               borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
             }}>
               <span style={{ fontSize: 22 }}>{k === 'box' ? '🎁' : '🎟'}</span>
-              <span>{k === 'box' ? 'Кейс — открывается ключом' : 'Лотерея — открывается за жьгъэ'}</span>
+              <span>{k === 'box' ? 'Кейс — открывается ключом' : 'Лотерея — за жьгъэ, без ключа'}</span>
             </button>
           ))}
         </div>
       )}
 
-      {/* Основные поля */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginBottom: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginBottom: 8 }}>
         {isNew ? (
           <>
             <input placeholder="Название, напр. «Золотой аул»" value={name} onChange={e => { setName(e.target.value); autoCode(); }} style={inp()} />
@@ -359,16 +488,13 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
         ) : (
           <input placeholder="Цена билета (жьгъе)" value={ticketPrice} onChange={e => setTicketPrice(e.target.value.replace(/\D/g, ''))} style={inp()} />
         )}
-        <input placeholder="Дневной лимит открытий (пусто = без лимита)" value={dailyLimit} onChange={e => setDailyLimit(e.target.value.replace(/\D/g, ''))} style={inp()} />
+        <input placeholder="Лимит открытий в сутки (пусто = без лимита)" value={dailyLimit} onChange={e => setDailyLimit(e.target.value.replace(/\D/g, ''))} style={inp()} />
+        <input placeholder="Описание (видят игроки)" value={description} onChange={e => setDescription(e.target.value)} style={inp()} />
       </div>
 
-      <div style={{ marginBottom: 10 }}>
-        <input placeholder="Описание (показывается игрокам)" value={description} onChange={e => setDescription(e.target.value)} style={inp()} />
-      </div>
-
-      {/* Цвет кейса */}
-      <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75 }}>Цвет кейса (и его ключа):</div>
+      {/* Цвет */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75 }}>Цвет кейса и его ключа:</div>
         {COLOR_PRESETS.map(cl => (
           <button key={cl} onClick={() => setColor(cl)} title={cl} style={{
             width: 26, height: 26, borderRadius: '50%', cursor: 'pointer',
@@ -376,30 +502,26 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
             boxShadow: color === cl ? `0 0 10px ${cl}` : 'none',
           }} />
         ))}
-        <input type="color" value={colorLabel} onChange={e => setColor(e.target.value)} style={{ width: 34, height: 26, cursor: 'pointer', border: 'none', background: 'transparent' }} />
-        <span style={{ fontSize: 11, opacity: 0.5 }}>{colorLabel} · ключ «🔑» будет светиться этим цветом</span>
+        <input type="color" value={color.toUpperCase()} onChange={e => setColor(e.target.value)} style={{ width: 34, height: 26, cursor: 'pointer', border: 'none', background: 'transparent' }} />
       </div>
 
-      {/* Веса редкостей */}
-      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
-        <span>Шансы редкостей</span>
-        <span style={{ opacity: 0.6, fontWeight: 500 }}>сумма весов: {tierTotal}</span>
-      </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+      {/* ШАГ 2 — шансы редкостей */}
+      <SectionTitle n={2} title="Шансы редкостей" hint="сначала решаем, какая редкость выпадет" />
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
         {tiers.map((t, i) => {
           const r = rarityById.get(t.rarityId);
           const pct = tierTotal > 0 ? (t.weight / tierTotal * 100) : 0;
           return (
             <div key={i} style={{
-              display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px',
+              display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px',
               borderRadius: 10, background: 'rgba(0,0,0,0.3)', border: `1px solid ${(r?.color || '#94a3b8')}55`,
             }}>
-              <span style={{ width: 10, height: 10, borderRadius: '50%', background: r?.color || '#94a3b8' }} />
-              <select value={t.rarityId} onChange={e => { const n = [...tiers]; n[i].rarityId = parseInt(e.target.value, 10); setTiers(n); }} style={{ ...inp(110), padding: 6 }}>
+              <span style={{ width: 12, height: 12, borderRadius: '50%', background: r?.color || '#94a3b8', boxShadow: `0 0 8px ${(r?.color || '#94a3b8')}88` }} />
+              <select value={t.rarityId} onChange={e => { const n = [...tiers]; n[i].rarityId = parseInt(e.target.value, 10); setTiers(n); }} style={{ ...inp(120), padding: 6 }}>
                 {rarities.map((r2: any) => <option key={r2.id} value={r2.id}>{r2.name}</option>)}
               </select>
-              <input type="number" min={1} value={t.weight} onChange={e => { const n = [...tiers]; n[i].weight = Math.max(1, parseInt(e.target.value) || 1); setTiers(n); }} style={{ ...inp(64), padding: 6 }} title="Вес" />
-              <span style={{ fontSize: 12, fontWeight: 800, color: r?.color, width: 52, textAlign: 'right' }}>{pct.toFixed(1)}%</span>
+              <WeightStepper value={t.weight} onChange={(v: number) => { const n = [...tiers]; n[i].weight = v; setTiers(n); }} color={r?.color} />
+              <span style={{ fontSize: 15, fontWeight: 900, color: r?.color, width: 58, textAlign: 'right' }}>{pct.toFixed(1)}%</span>
               <button onClick={() => setTiers(tiers.filter((_, j) => j !== i))} style={delBtn}>✕</button>
             </div>
           );
@@ -411,8 +533,8 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
           }} style={addBtn}>+ редкость</button>
         )}
       </div>
-      {tiers.length > 0 && contents.length > 0 && (
-        <div style={{ height: 10, borderRadius: 5, overflow: 'hidden', display: 'flex', marginBottom: 14 }}>
+      {tiers.length > 0 && (
+        <div style={{ height: 12, borderRadius: 6, overflow: 'hidden', display: 'flex', marginBottom: 4 }}>
           {tiers.map((t, i) => {
             const r = rarityById.get(t.rarityId);
             const pct = tierTotal > 0 ? (t.weight / tierTotal * 100) : 0;
@@ -421,63 +543,46 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
         </div>
       )}
 
-      {/* Предметы */}
-      <div style={{ fontSize: 13, fontWeight: 800, marginBottom: 8 }}>
-        Предметы в кейсе {contents.length > 0 && <span style={{ opacity: 0.6, fontWeight: 500 }}>({contents.length})</span>}
-      </div>
-
-      {/* Поиск и добавление */}
-      {isNew && (
-        <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-          <input placeholder="Поиск предмета…" value={search} onChange={e => setSearch(e.target.value)} style={inp()} />
-        </div>
-      )}
-      {isNew && (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10, maxHeight: 150, overflowY: 'auto', padding: 6, background: 'rgba(0,0,0,0.25)', borderRadius: 10 }}>
-          {filteredItems.map((it: any) => (
-            <button key={it.id} onClick={() => {
-              if (contents.some(x => x.itemId === it.id)) return;
-              setContents([...contents, { itemId: it.id, rarityId: it.rarityId || rarities[0]?.id, weight: 10 }]);
-            }} style={{
-              display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700,
-              padding: '5px 9px', borderRadius: 8, cursor: 'pointer',
-              background: contents.some(x => x.itemId === it.id) ? `${it.rarityColor || '#94a3b8'}33` : 'rgba(255,255,255,0.05)',
-              border: `1px solid ${(it.rarityColor || '#94a3b8')}55`, color: '#e8ecf5',
-              opacity: contents.some(x => x.itemId === it.id) ? 0.45 : 1,
-            }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
-              {it.name}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Список положенных предметов с шансами */}
-      {contents.map((sel, i) => {
-        const info: any = [...items].find(x => x.id === sel.itemId);
-        const r = rarityById.get(sel.rarityId);
-        const ch = itemChance(sel.rarityId, sel.weight);
+      {/* ШАГ 3 — предметы */}
+      <SectionTitle n={3} title="Что лежит внутри" hint="внутри выбранной редкости предметы делят её шанс по весам" />
+      {/* Сгруппированный список */}
+      {[...byRarity.entries()].map(([rid, list]) => {
+        const r = rarityById.get(rid);
+        const groupPct = tierProb(rid) * 100;
         return (
-          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-            <span style={{ width: 14, height: 14, borderRadius: '50%', background: r?.color || '#94a3b8', flexShrink: 0 }} />
-            <select value={sel.itemId} onChange={e => {
-              const n = [...contents];
-              const newItemId = parseInt(e.target.value, 10);
-              const info2: any = [...items].find(x => x.id === newItemId);
-              n[i] = { itemId: newItemId, rarityId: info2?.rarityId || n[i].rarityId, weight: n[i].weight };
-              setContents(n);
-            }} style={{ ...inp(), maxWidth: 240 }} disabled={!isNew}>
-              {items.map((itm: any) => <option key={itm.id} value={itm.id}>{itm.name} (#{itm.id})</option>)}
-            </select>
-            <select value={sel.rarityId} onChange={e => { const n = [...contents]; n[i].rarityId = parseInt(e.target.value, 10); setContents(n); }} style={inp(120)}>
-              {rarities.map((r2: any) => <option key={r2.id} value={r2.id}>{r2.name}</option>)}
-            </select>
-            <input type="number" min={1} value={sel.weight} onChange={e => { const n = [...contents]; n[i].weight = Math.max(1, parseInt(e.target.value) || 1); setContents(n); }} style={inp(70)} title="Вес внутри редкости" />
-            <span style={{ fontSize: 12.5, fontWeight: 800, color: r?.color, width: 64, textAlign: 'right' }}>
-              {(ch * 100).toFixed(2)}%
-            </span>
-            <button onClick={() => setContents(contents.filter((_, j) => j !== i))} style={delBtn}>✕</button>
-            {info && <span style={{ fontSize: 10, opacity: 0.45 }}>{info.category}</span>}
+          <div key={rid} style={{ marginBottom: 10, borderRadius: 12, border: `1px solid ${(r?.color || '#94a3b8')}44`, overflow: 'hidden' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 12px', background: `${(r?.color || '#94a3b8')}14` }}>
+              <span style={{ fontSize: 13, fontWeight: 800, color: r?.color || '#94a3b8', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <span style={{ width: 9, height: 9, borderRadius: '50%', background: r?.color || '#94a3b8' }} />
+                {r?.name || `редкость ${rid}`} · {list.length} шт
+              </span>
+              <span style={{ fontSize: 12, fontWeight: 800, opacity: 0.7 }}>вся группа: {groupPct.toFixed(1)}%</span>
+            </div>
+            <div style={{ padding: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {list.map(sel => {
+                const ch = itemChance(sel.rarityId, sel.weight);
+                const info: any = [...items].find(x => x.id === sel.itemId);
+                return (
+                  <div key={sel.index} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <select value={sel.itemId} onChange={e => {
+                      const n = [...contents];
+                      const newItemId = parseInt(e.target.value, 10);
+                      const info2: any = [...items].find(x => x.id === newItemId);
+                      n[sel.index] = { itemId: newItemId, rarityId: info2?.rarityId || sel.rarityId, weight: sel.weight };
+                      setContents(n);
+                    }} style={{ ...inp(), maxWidth: 260, padding: 7 }} disabled={!isNew}>
+                      {items.map((itm: any) => <option key={itm.id} value={itm.id}>{itm.name} (#{itm.id})</option>)}
+                    </select>
+                    <WeightStepper value={sel.weight} onChange={(v: number) => { const n = [...contents]; n[sel.index] = { ...sel, weight: v }; setContents(n); }} />
+                    <span style={{ fontSize: 14, fontWeight: 900, color: r?.color || '#94a3b8', width: 70, textAlign: 'right' }}>
+                      {(ch * 100).toFixed(2)}%
+                    </span>
+                    {info && <span style={{ fontSize: 10, opacity: 0.45 }}>{info.category}</span>}
+                    <button onClick={() => setContents(contents.filter((_, j) => j !== sel.index))} style={delBtn}>✕</button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         );
       })}
@@ -486,39 +591,53 @@ function CaseEditor({ mode, c, items, rarities, onDone, onCancel }: any) {
           Предметы берутся из активной версии. Добавь предметы и сохрани как новую версию.
         </div>
       )}
-      {!isNew && (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0' }}>
-          <select value="" onChange={e => {
-            if (!e.target.value) return;
-            const id = parseInt(e.target.value, 10);
-            if (contents.some(x => x.itemId === id)) return;
-            const info: any = [...items].find(x => x.id === id);
-            setContents([...contents, { itemId: id, rarityId: info?.rarityId || rarities[0]?.id, weight: 10 }]);
-            setSearch('');
-          }} style={inp(220)}>
-            <option value="">+ добавить предмет в кейс…</option>
-            {items.filter((it: any) => !it.archived).map((it: any) => <option key={it.id} value={it.id}>{it.name} (#{it.id})</option>)}
-          </select>
-        </div>
-      )}
 
-      {/* Pity */}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, opacity: 0.75 }}>Pity (гарантия):</div>
-        <select value={pityRarityId} onChange={e => setPityRarityId(e.target.value)} style={inp(150)}>
+      {/* Добавление предметов: поиск + клик */}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
+        <input placeholder="Найти предмет для добавления…" value={search} onChange={e => setSearch(e.target.value)} style={inp()} />
+      </div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', maxHeight: 150, overflowY: 'auto', padding: 6, background: 'rgba(0,0,0,0.25)', borderRadius: 10, marginBottom: 4 }}>
+        {filteredItems.map((it: any) => (
+          <button key={it.id} onClick={() => {
+            if (contents.some(x => x.itemId === it.id)) return;
+            setContents([...contents, { itemId: it.id, rarityId: it.rarityId || rarities[0]?.id, weight: 10 }]);
+            setSearch('');
+          }} style={{
+            display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, fontWeight: 700,
+            padding: '5px 9px', borderRadius: 8, cursor: 'pointer',
+            background: contents.some(x => x.itemId === it.id) ? `${it.rarityColor || '#94a3b8'}33` : 'rgba(255,255,255,0.05)',
+            border: `1px solid ${(it.rarityColor || '#94a3b8')}55`, color: '#e8ecf5',
+            opacity: contents.some(x => x.itemId === it.id) ? 0.45 : 1,
+          }}>
+            <span style={{ width: 7, height: 7, borderRadius: '50%', background: it.rarityColor || '#94a3b8' }} />
+            {it.name}
+          </button>
+        ))}
+      </div>
+
+      {/* ШАГ 4 — гарантия */}
+      <SectionTitle n={4} title="Гарантия (pity)" hint="страховка от долгой засухи" />
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', background: 'rgba(0,0,0,0.25)', borderRadius: 12, padding: '10px 12px' }}>
+        <span style={{ fontSize: 13, opacity: 0.85 }}>Если редкость</span>
+        <select value={pityRarityId} onChange={e => setPityRarityId(e.target.value)} style={inp(160)}>
           <option value="">— выкл —</option>
           {rarities.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
-        <span style={{ fontSize: 12, opacity: 0.6 }}>не выпадало</span>
-        <input placeholder="N открытий" value={pityN} onChange={e => setPityN(e.target.value.replace(/\D/g, ''))} style={inp(110)} />
-        <span style={{ fontSize: 12, opacity: 0.6 }}>подряд → гарантированно</span>
+        <span style={{ fontSize: 13, opacity: 0.85 }}>не выпадала</span>
+        <input placeholder="N" value={pityN} onChange={e => setPityN(e.target.value.replace(/\D/g, ''))} style={inp(70)} />
+        <span style={{ fontSize: 13, opacity: 0.85 }}>открытий подряд — следующее открытие гарантированно даст её или выше.</span>
+        {pityRarityId && pityN && (
+          <span style={{ fontSize: 12, fontWeight: 800, color: '#facc15' }}>
+            Итого: не повезло {pityN} раз → гарантия {pityRarityName}+
+          </span>
+        )}
       </div>
 
       {/* Ошибки / успех */}
       {err && <div style={{ marginTop: 10, padding: 10, background: '#ef444422', border: '1px solid #ef444455', borderRadius: 9, fontSize: 12, color: '#f87171' }}>{err}</div>}
       {okMsg && <div style={{ marginTop: 10, padding: 10, background: '#4ade8022', border: '1px solid #4ade8055', borderRadius: 9, fontSize: 12, color: '#4ade80' }}>{okMsg}</div>}
 
-      {/* Кнопки */}
+      {/* Кнопки сохранения */}
       <div style={{ marginTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {isNew ? (
           <button onClick={saveMain} disabled={busy} style={btn}>{busy ? 'Создаём…' : 'Создать кейс'}</button>
@@ -573,4 +692,10 @@ const addBtn: CSSProperties = {
   padding: '6px 12px', fontSize: 11, fontWeight: 700,
   background: '#4ade8022', color: '#4ade80',
   border: '1px solid #4ade8055', borderRadius: 6, cursor: 'pointer',
+};
+const stepBtn: CSSProperties = {
+  width: 24, height: 24, fontSize: 14, fontWeight: 900, lineHeight: 1,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  background: 'rgba(255,255,255,0.07)', color: '#e8ecf5',
+  border: '1px solid rgba(255,255,255,0.18)', borderRadius: 7, cursor: 'pointer', flexShrink: 0,
 };

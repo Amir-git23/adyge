@@ -108,5 +108,8 @@ export const TV_GLOBAL_CSS = `
 @keyframes tv-ach-shine { 0% { background-position: -220% 0; } 100% { background-position: 220% 0; } }
 @keyframes tv-ach-glow { 0%, 100% { box-shadow: 0 0 40px var(--ach-color), 0 18px 60px rgba(0,0,0,0.65); } 50% { box-shadow: 0 0 90px var(--ach-color), 0 18px 60px rgba(0,0,0,0.65); } }
 @keyframes tv-ach-medal { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-10px) scale(1.06); } }
+/* Живые реакции-эмодзи: пузырь мягко всплывает снизу и растворяется */
+@keyframes tv-react-rise { 0% { transform: translateY(0) scale(0.5); opacity: 0; } 10% { transform: translateY(-6vh) scale(1); opacity: 1; } 70% { opacity: 1; } 100% { transform: translateY(calc(-30vh + var(--react-drift, 0px))) scale(0.9); opacity: 0; } }
+@keyframes tv-react-sway { 0%, 100% { margin-left: -7px; } 50% { margin-left: 7px; } }
 .tv-anim { animation: tv-fade 0.7s ease-out both; }
 `;

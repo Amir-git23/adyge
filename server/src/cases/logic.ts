@@ -269,6 +269,7 @@ export function simulateCase(caseId: number, n: number) {
 export function rollCasePrize(caseId: number): {
   itemId: number; rarityId: number; rarityName: string; rarityColor: string;
   itemName: string; itemCategory: string; previewConfig: any; assetPath: string | null;
+  rarityOrder: number;
   rollTier: number; rollItem: number; versionId: number;
 } {
   const c = db.prepare('SELECT * FROM cases WHERE id = ?').get(caseId) as any;
