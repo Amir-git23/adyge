@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { QRCodeCanvas } from 'qrcode.react';
 import { SERVER_URL, WS_URL, resolveAssetUrl } from './api';
@@ -37,14 +37,32 @@ function savePreferredIp(ip: string) {
   try { localStorage.setItem(IP_PREF_KEY, ip); } catch { /* приватный режим */ }
 }
 
-// Правая панель «Живое табло»: показ/скрытие запоминается — ведущий решает сам
+// Правая панель «Живое табло»: по умолчанию СКРЫТА (загромождает экран),
+// показ/скрытие запоминается — ведущий решает сам. Явное 'shown' открывает.
 const SIDE_PREF_KEY = 'adyge_tv_side';
 function loadSideOpen(): boolean {
-  try { return localStorage.getItem(SIDE_PREF_KEY) !== 'hidden'; } catch { return true; }
+  try { return localStorage.getItem(SIDE_PREF_KEY) === 'shown'; } catch { return false; }
 }
 function saveSideOpen(open: boolean) {
   try { localStorage.setItem(SIDE_PREF_KEY, open ? 'shown' : 'hidden'); } catch { /* приватный режим */ }
 }
+
+// vmin-масштаб: значения заданы для 1920×1080 (1vmin = 10.8px), на 1280×720 всё
+// уменьшается пропорционально (0.667×) — ничего не налезает друг на друга.
+const v = (px: number): string => `${(px / 10.8).toFixed(3)}vmin`;
+// Тот же масштаб в пикселях — для SVG-иконок, которым нужны числа
+const vpx = (px: number): number => Math.round((px / 10.8) * Math.min(window.innerWidth || 1920, window.innerHeight || 1080) / 100);
+// Типографика: заголовочный (Philosopher) и основной (Golos Text) стеки
+const FONT_DISPLAY = 'var(--tv-font-display)';
+const FONT_BODY = 'var(--tv-font-body)';
+
+/** Единая тонкая рамка 1px с лёгкой тенью — вместо светящихся «карточек» */
+const CARD_STYLE: CSSProperties = {
+  background: 'var(--tv-card)',
+  border: '1px solid var(--tv-border)',
+  borderRadius: '20px',
+  boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+};
 
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
   const loc = window.location;
@@ -485,6 +503,7 @@ function App() {
       display: 'flex', height: '100vh', overflow: 'hidden', position: 'relative',
       background: `radial-gradient(circle at 50% 30%, var(--tv-bg-accent), var(--tv-bg) 78%)`,
       color: 'var(--tv-text)',
+      fontFamily: FONT_BODY,
       ...themeToStyle(theme),
     }}>
       <style>{TV_GLOBAL_CSS}</style>
@@ -498,33 +517,32 @@ function App() {
             animation: `tv-react-rise ${e.dur}s ease-out forwards`,
           }}>
             <div style={{
-              display: 'flex', alignItems: 'center', gap: 7,
-              padding: '5px 12px 5px 8px', borderRadius: 999,
-              background: 'rgba(3,7,18,0.62)', border: '1px solid rgba(148,163,184,0.28)',
-              boxShadow: '0 6px 22px rgba(0,0,0,0.4)',
-              animation: 'tv-react-sway 2.2s ease-in-out infinite',
+              display: 'flex', alignItems: 'center', gap: 10,
+              padding: '8px 18px 8px 14px', borderRadius: 999,
+              background: 'rgba(3,7,18,0.72)', border: '1px solid rgba(148,163,184,0.28)',
+              boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
+              animation: 'tv-react-sway 3.4s ease-in-out infinite',
             }}>
-              <span style={{ fontSize: e.size, lineHeight: 1, filter: 'drop-shadow(0 0 10px rgba(255,255,255,0.3))' }}>{e.emoteId}</span>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: '#cbd5e1', whiteSpace: 'nowrap' }}>{e.nickname}</span>
+              <span style={{ fontSize: e.size, lineHeight: 1 }}>{e.emoteId}</span>
+              <span style={{ fontSize: 22, fontWeight: 700, color: '#e2e8f0', whiteSpace: 'nowrap' }}>{e.nickname}</span>
             </div>
           </div>
         ))}
 
         {banners.length > 0 && (
-          <div style={{ position: 'fixed', top: 24, left: 0, right: sideOpen ? 340 : 20, transition: 'right 0.35s ease', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, zIndex: 9999, pointerEvents: 'none' }}>
+          <div style={{ position: 'fixed', top: 24, left: 0, right: sideOpen ? 440 : 0, transition: 'right 0.35s ease', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, zIndex: 9999, pointerEvents: 'none' }}>
             {banners.map(b => (
               <div key={b.id} style={{
-                padding: b.kind === 'finish' ? '22px 48px' : '14px 28px',
-                background: b.kind === 'finish'
-                  ? 'linear-gradient(135deg, #166534, #052e16)'
-                  : 'linear-gradient(135deg, #7c3aed, #312e81)',
-                borderRadius: 18,
-                border: b.kind === 'finish' ? '2px solid #4ade8088' : '2px solid #a78bfa88',
-                fontSize: b.kind === 'finish' ? 32 : 21,
-                fontWeight: 800,
-                letterSpacing: 0.5,
-                boxShadow: '0 14px 44px rgba(0,0,0,0.6)',
-                animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.3, 0.4, 1) both',
+                fontFamily: FONT_BODY,
+                padding: b.kind === 'finish' ? '20px 44px' : '14px 32px',
+                background: b.kind === 'finish' ? 'rgba(22,101,52,0.94)' : 'rgba(67,56,202,0.92)',
+                borderRadius: 20,
+                border: b.kind === 'finish' ? '1px solid rgba(74,222,128,0.55)' : '1px solid rgba(167,139,250,0.55)',
+                fontSize: b.kind === 'finish' ? 34 : 26,
+                fontWeight: 700,
+                letterSpacing: 0.3,
+                boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
+                animation: 'tv-banner-in 0.55s cubic-bezier(0.2, 1.1, 0.4, 1) both',
               }}>{b.text}</div>
             ))}
           </div>
@@ -549,21 +567,20 @@ function App() {
 
       {/* ===== Правая панель «ЖИВОЕ ТАБЛО» — можно убрать, состояние сохраняется ===== */}
       <aside style={{
-        width: sideOpen ? 320 : 0,
+        width: sideOpen ? 424 : 0,
         borderLeft: sideOpen ? '1px solid var(--tv-border)' : '1px solid transparent',
-        padding: sideOpen ? 16 : 0,
+        padding: sideOpen ? 24 : 0,
         transition: 'width 0.35s ease, padding 0.35s ease',
-        background: 'color-mix(in srgb, var(--tv-bg) 82%, black)',
+        background: 'color-mix(in srgb, var(--tv-bg) 90%, black)',
         backdropFilter: 'blur(6px)',
-        display: 'flex', flexDirection: 'column', gap: 14, overflow: 'hidden',
-        zIndex: 2, flexShrink: 0,
+        display: 'flex', flexDirection: 'column', gap: 16, overflow: 'hidden',
+        zIndex: 2, flexShrink: 0, fontFamily: FONT_BODY,
       }}>
-        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12, height: '100%', minHeight: 0, overflowY: 'auto' }}>
+        <div className="tv-scroll" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 16, height: '100%', minHeight: 0, overflowY: 'auto' }}>
         <div style={{ textAlign: 'center', flexShrink: 0 }}>
-          <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2 }}>ЖИВОЕ ТАБЛО</div>
+          <div style={{ fontSize: 22, opacity: 0.8, letterSpacing: 3 }}>ЖИВОЕ ТАБЛО</div>
           <div style={{
-            fontSize: 17, fontWeight: 900, letterSpacing: 4, color: 'var(--tv-accent)',
-            textShadow: '0 0 16px var(--tv-glow)',
+            fontFamily: FONT_DISPLAY, fontSize: 44, fontWeight: 700, letterSpacing: 6, color: 'var(--tv-accent)', lineHeight: 1.15,
           }}>АДЫГЭ</div>
         </div>
 
@@ -572,17 +589,17 @@ function App() {
             {liveBoard.overallTop.slice(0, 3).map((p: any, i: number) => (
               <div key={p.userId} style={{
                 display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                fontSize: 14, fontWeight: 800, padding: '4px 6px', borderRadius: 8,
+                fontSize: 24, fontWeight: 700, padding: '8px 12px', borderRadius: 12, gap: 12,
                 background: i === 0 ? 'rgba(250,204,21,0.14)' : i === 1 ? 'rgba(203,213,225,0.10)' : 'rgba(196,132,90,0.10)',
                 border: `1px solid ${i === 0 ? '#facc1555' : i === 1 ? '#cbd5e144' : '#c4845a44'}`,
-                marginBottom: 4,
+                marginBottom: 6,
               }}>
                 <span>{['🥇', '🥈', '🥉'][i]} {p.nickname}</span>
                 <span style={{ color: '#facc15', fontWeight: 900 }}>{p.rating}</span>
               </div>
             ))}
             {liveBoard.overallTop.slice(3, 6).map((p: any, i: number) => (
-              <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 6px', opacity: 0.8 }}>
+              <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 22, padding: '4px 12px', opacity: 0.85, gap: 12 }}>
                 <span><span style={{ opacity: 0.5 }}>#{i + 4}</span> {p.nickname}</span>
                 <span style={{ fontWeight: 700 }}>{p.rating}</span>
               </div>
@@ -593,43 +610,43 @@ function App() {
         {liveBoard?.records && (liveBoard.records.bestMatch || liveBoard.records.matchesTotal > 0) && (
           <SideCard title="РЕКОРДЫ АУЛА" accent="#f97316">
             {liveBoard.records.bestMatch && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 22, padding: '5px 0' }}>
                 <span style={{ flexShrink: 0 }}>🏆 Рекорд партии</span>
                 <span style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveBoard.records.bestMatch.nickname} · {liveBoard.records.bestMatch.score}</span>
               </div>
             )}
             {liveBoard.records.mvpKing && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 22, padding: '5px 0' }}>
                 <span style={{ flexShrink: 0 }}>🎖 MVP-король</span>
                 <span style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveBoard.records.mvpKing.nickname} ×{liveBoard.records.mvpKing.count}</span>
               </div>
             )}
             {liveBoard.records.mostWins && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 22, padding: '5px 0' }}>
                 <span style={{ flexShrink: 0 }}>🗡 Король побед</span>
                 <span style={{ fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{liveBoard.records.mostWins.nickname} · {liveBoard.records.mostWins.wins}</span>
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 12.5, padding: '3px 0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, minWidth: 0, fontSize: 22, padding: '5px 0' }}>
               <span style={{ flexShrink: 0 }}>⚔️ Матчей сыграно</span>
               <span style={{ fontWeight: 800 }}>{liveBoard.records.matchesTotal}</span>
             </div>
             {liveBoard.records.mafiaWinsPct != null && (
               <div style={{ marginTop: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, opacity: 0.85 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 22, opacity: 0.9, gap: 12 }}>
                   <span>Альмасты побеждают в</span>
                   <b style={{ color: '#f87171' }}>{liveBoard.records.mafiaWinsPct}%</b>
                 </div>
-                <div style={{ marginTop: 4, height: 7, background: 'rgba(0,0,0,0.4)', borderRadius: 4, overflow: 'hidden' }}>
+                <div style={{ marginTop: 8, height: 8, background: 'rgba(0,0,0,0.4)', borderRadius: 4, overflow: 'hidden' }}>
                   <div style={{
                     width: `${liveBoard.records.mafiaWinsPct}%`, height: '100%',
-                    background: 'linear-gradient(90deg,#ef4444,#f87171)', boxShadow: '0 0 8px #ef4444',
+                    background: '#ef4444',
                   }} />
                 </div>
               </div>
             )}
             {liveBoard.today?.matches > 0 && (
-              <div style={{ marginTop: 6, fontSize: 11, opacity: 0.65 }}>
+              <div style={{ marginTop: 8, fontSize: 22, opacity: 0.8 }}>
                 Сегодня: {liveBoard.today.matches} партий · +{liveBoard.today.earned} жьгъе всем аулом
               </div>
             )}
@@ -638,17 +655,17 @@ function App() {
 
         {liveBoard?.tournament && (
           <SideCard title="Турнир" accent="var(--tv-accent)">
-            <div style={{ fontSize: 14, fontWeight: 700 }}>{liveBoard.tournament.name}</div>
-            <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
+            <div style={{ fontSize: 26, fontWeight: 700 }}>{liveBoard.tournament.name}</div>
+            <div style={{ fontSize: 22, opacity: 0.8, marginTop: 6 }}>
               {liveBoard.tournament.status === 'active'
                 ? `Раунд ${liveBoard.tournament.currentRound} / ${liveBoard.tournament.roundsPlanned}`
                 : 'Ожидает старта'}
               {' · '}{liveBoard.tournament.participantsCount} участн.
             </div>
             {liveBoard.tournament.top?.length > 0 && (
-              <div style={{ marginTop: 8 }}>
+              <div style={{ marginTop: 10 }}>
                 {liveBoard.tournament.top.map((p: any, i: number) => (
-                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0' }}>
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 22, padding: '4px 0', gap: 12 }}>
                     <span>#{i + 1} {p.nickname}</span>
                     <span style={{ color: '#facc15', fontWeight: 700 }}>{p.points}</span>
                   </div>
@@ -660,15 +677,14 @@ function App() {
 
         {collectiveCase && collectiveCase.status === 'collecting' && (
           <SideCard title="Коллективный кейс" accent="#ec4899">
-            <div style={{ fontSize: 13, fontWeight: 700 }}>{collectiveCase.caseName}</div>
-            <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
+            <div style={{ fontSize: 26, fontWeight: 700 }}>{collectiveCase.caseName}</div>
+            <div style={{ fontSize: 22, opacity: 0.8, marginTop: 6 }}>
               Ключей: {collectiveCase.keysCollected} / {collectiveCase.keysNeeded}
             </div>
-            <div style={{ marginTop: 6, height: 8, background: 'rgba(0,0,0,0.4)', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{ marginTop: 8, height: 8, background: 'rgba(0,0,0,0.4)', borderRadius: 4, overflow: 'hidden' }}>
               <div style={{
                 width: `${Math.min(100, (collectiveCase.keysCollected / collectiveCase.keysNeeded) * 100)}%`,
-                height: '100%', background: 'linear-gradient(90deg,#ec4899,#8b5cf6)',
-                boxShadow: '0 0 10px #ec4899',
+                height: '100%', background: '#ec4899',
               }} />
             </div>
           </SideCard>
@@ -677,7 +693,7 @@ function App() {
         {liveBoard?.topEarners?.length > 0 && (
           <SideCard title="ТОП ЖЬГЪЕ СЕГОДНЯ" accent="#22d3ee">
             {liveBoard.topEarners.map((e: any, i: number) => (
-              <div key={e.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '3px 0' }}>
+              <div key={e.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 22, padding: '5px 0' }}>
                 <span><span style={{ opacity: 0.5 }}>#{i + 1}</span> {e.nickname}</span>
                 <span style={{ color: '#22d3ee', fontWeight: 700 }}>+{e.earned}</span>
               </div>
@@ -688,23 +704,23 @@ function App() {
         {liveBoard?.latestAchievements?.length > 0 && (
           <SideCard title="ДОСТИЖЕНИЯ" accent="#8b5cf6">
             {liveBoard.latestAchievements.slice(0, 4).map((a: any, i: number) => (
-              <div key={i} style={{ fontSize: 11, padding: '3px 0' }}>
-                <b>{a.nickname}</b> <span style={{ opacity: 0.7 }}>→ {a.name}</span>
+              <div key={i} style={{ fontSize: 22, padding: '5px 0', display: 'flex', gap: 10, minWidth: 0 }}>
+                <b style={{ whiteSpace: 'nowrap' }}>{a.nickname}</b> <span style={{ opacity: 0.8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>→ {a.name}</span>
               </div>
             ))}
           </SideCard>
         )}
 
-        {playLink && (
-          <div style={{ marginTop: 'auto', flexShrink: 0, padding: 10, background: 'var(--tv-card)', borderRadius: 12, textAlign: 'center', border: '1px solid var(--tv-border)' }}>
-            <div style={{ fontSize: 10, opacity: 0.55, letterSpacing: 2, marginBottom: 6 }}>ВОЙТИ С ТЕЛЕФОНА</div>
-            <div style={{ background: '#fff', padding: 8, borderRadius: 10, display: 'inline-block' }}>
-              <QRCodeCanvas value={playLink.url} size={150} />
+        {playLink && !(room && room.status === 'lobby') && (
+          <div style={{ marginTop: 'auto', flexShrink: 0, padding: 20, ...CARD_STYLE, textAlign: 'center' }}>
+            <div style={{ fontSize: 22, opacity: 0.8, letterSpacing: 3, marginBottom: 12 }}>ВОЙТИ С ТЕЛЕФОНА</div>
+            <div style={{ background: '#fff', padding: 10, borderRadius: 12, display: 'inline-block' }}>
+              <QRCodeCanvas value={playLink.url} size={200} />
             </div>
-            <div style={{ fontSize: 11, color: 'var(--tv-accent)', marginTop: 6, fontWeight: 700 }}>{playLink.label}</div>
+            <div style={{ fontSize: 28, color: 'var(--tv-accent)', marginTop: 12, fontWeight: 700 }}>{playLink.label}</div>
             {room && (
-              <div style={{ fontSize: 11, opacity: 0.7, marginTop: 4 }}>
-                Код: <b style={{ color: '#facc15', letterSpacing: 2 }}>{room.joinCode}</b>
+              <div style={{ fontSize: 26, opacity: 0.85, marginTop: 6 }}>
+                Код: <b style={{ color: '#facc15', letterSpacing: 4 }}>{room.joinCode}</b>
               </div>
             )}
           </div>
@@ -712,41 +728,45 @@ function App() {
         </div>
       </aside>
 
-      <div style={{ position: 'absolute', top: 16, right: sideOpen ? 336 : 16, transition: 'right 0.35s ease', zIndex: 10000, display: 'flex', gap: 8 }}>
+      {/* Служебные кнопки ведущего: маленькие, полупрозрачные (0.45 → 1 при наведении),
+          в правом нижнем углу — не пересекаются с таймером, кодом комнаты и фразами */}
+      <div style={{ position: 'absolute', bottom: 3, right: sideOpen ? 436 : 12, transition: 'right 0.35s ease', zIndex: 10000, display: 'flex', gap: 6 }}>
         <button
+          className="tv-ctl"
           onClick={() => { stopSpeaking(); setThemePanelOpen(true); }}
           title="Тема ТВ-экрана"
           style={{
-            padding: '8px 16px', fontSize: 14, fontWeight: 700,
-            background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
+            padding: '3px 10px', fontSize: 16, fontWeight: 500, lineHeight: 1.3,
+            background: 'rgba(10,13,26,0.8)', color: 'var(--tv-text)',
             border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
-            display: 'inline-flex', alignItems: 'center', gap: 7,
+            display: 'inline-flex', alignItems: 'center', gap: 6,
           }}
         >
-          <Icon name="flame" size={15} color="var(--tv-accent)" /> Тема
+          <Icon name="flame" size={14} color="var(--tv-accent)" /> Тема
         </button>
         <button
+          className="tv-ctl"
           onClick={() => { stopSpeaking(); setVoicePanelOpen(true); }}
           title="Настройки озвучки"
           style={{
-            padding: '8px 16px', fontSize: 14, fontWeight: 700,
-            background: 'rgba(10,13,26,0.92)', color: 'var(--tv-text)',
+            padding: '3px 10px', fontSize: 16, fontWeight: 500, lineHeight: 1.3,
+            background: 'rgba(10,13,26,0.8)', color: 'var(--tv-text)',
             border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
           }}
         >
           Голос
         </button>
         <button
+          className="tv-ctl"
           onClick={() => { stopSpeaking(); toggleSide(); }}
           title={sideOpen ? 'Скрыть правую панель' : 'Показать правую панель'}
           style={{
-            padding: '8px 16px', fontSize: 14, fontWeight: 700,
-            background: sideOpen ? 'rgba(10,13,26,0.92)' : 'var(--tv-accent)',
-            color: sideOpen ? 'var(--tv-text)' : '#0b0b12',
+            padding: '3px 10px', fontSize: 16, fontWeight: 500, lineHeight: 1.3,
+            background: 'rgba(10,13,26,0.8)', color: 'var(--tv-text)',
             border: '1px solid var(--tv-border)', borderRadius: 10, cursor: 'pointer',
           }}
         >
-          {sideOpen ? 'Скрыть табло ›' : '‹ Табло'}
+          {sideOpen ? 'Скрыть табло' : 'Табло'}
         </button>
       </div>
 
@@ -773,13 +793,9 @@ function App() {
 function SideCard({ title, accent, children }: { title: string; accent: string; children: any }) {
   return (
     <div style={{
-      padding: 12,
-      background: 'var(--tv-card)',
-      borderRadius: 'var(--tv-radius)',
-      border: '1px solid var(--tv-border)',
-      boxShadow: '0 0 16px var(--tv-glow)',
+      padding: 20, ...CARD_STYLE,
     }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: accent, marginBottom: 8, letterSpacing: 1 }}>{title}</div>
+      <div style={{ fontSize: 22, fontWeight: 700, color: accent, marginBottom: 12, letterSpacing: 1.5 }}>{title}</div>
       {children}
     </div>
   );
@@ -806,6 +822,11 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    const t = setInterval(() => setTipIdx(i => (i + 1) % tips.length), 6200);
+    return () => clearInterval(t);
+  }, []);
+
   const slides: Array<{ title: string; text: string }> = guide
     ? [
         ...(guide.phases || []).map((p: any) => ({ title: p.title, text: p.text })),
@@ -826,47 +847,36 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
   return (
     <div style={{
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-      height: '100vh', boxSizing: 'border-box', padding: 40, gap: 20, position: 'relative', overflow: 'hidden',
+      height: '100vh', boxSizing: 'border-box', padding: v(48), gap: v(40), position: 'relative', overflow: 'hidden',
     }}>
-      <div style={{ animation: 'tv-float 5s ease-in-out infinite, tv-glow 3s ease-in-out infinite' }}>
-        <Icon name="mountain" size={110} color="var(--tv-accent)" strokeWidth={1.4} />
-      </div>
+      <Icon name="mountain" size={vpx(120)} color="var(--tv-accent)" strokeWidth={1.4} />
       <h1 className="tv-anim" style={{
-        fontSize: 84, margin: 0, letterSpacing: 12, fontWeight: 900,
-        background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
-        backgroundSize: '200% 100%',
-        WebkitBackgroundClip: 'text',
-        backgroundClip: 'text',
-        color: 'transparent',
-        animation: 'tv-title-shine 6s linear infinite, tv-fade 0.7s ease-out both',
+        fontFamily: FONT_DISPLAY, fontSize: v(96), margin: 0, letterSpacing: v(14),
+        fontWeight: 700, lineHeight: 1.1, color: 'var(--tv-text)',
       }}>АДЫГЭ</h1>
-      <div className="tv-anim" style={{ fontSize: 22, opacity: 0.75, animationDelay: '0.25s' }}>
+      <div className="tv-anim" style={{ fontSize: v(36), opacity: 0.85, animationDelay: '0.25s' }}>
         Нет активной комнаты
       </div>
 
       {/* Idle-слайд: правила игры + QR «открыть правила на телефоне» */}
       {guide && cur && (
         <div key={slide} className="tv-anim" style={{
-          maxWidth: 860, display: 'flex', gap: 20, alignItems: 'stretch',
+          maxWidth: v(1180), width: '100%', display: 'flex', gap: v(40), alignItems: 'stretch',
           animation: 'tv-in-rise 0.8s ease-out both',
         }}>
-          <div style={{
-            flex: 1, padding: '18px 26px', borderRadius: 16,
-            border: `1px solid ${guide.color || 'var(--tv-accent)'}55`,
-            background: 'var(--tv-card)', boxShadow: '0 0 24px var(--tv-glow)',
-          }}>
-            <div style={{ fontSize: 12, letterSpacing: 2, opacity: 0.6, marginBottom: 6 }}>
+          <div style={{ flex: 1, minWidth: 0, padding: `${v(32)} ${v(40)}`, ...CARD_STYLE }}>
+            <div style={{ fontSize: 22, letterSpacing: 3, opacity: 0.8, marginBottom: 16 }}>
               КАК ИГРАТЬ · {guide.title.toUpperCase()}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-              <Icon name={iconKey} size={26} color={guide.color || 'var(--tv-accent)'} />
-              <div style={{ fontSize: 24, fontWeight: 900 }}>{cur.title}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 16 }}>
+              <Icon name={iconKey} size={40} color={guide.color || 'var(--tv-accent)'} />
+              <div style={{ fontFamily: FONT_DISPLAY, fontSize: v(44), fontWeight: 700, lineHeight: 1.2 }}>{cur.title}</div>
             </div>
-            <div style={{ fontSize: 17, lineHeight: 1.55, opacity: 0.85 }}>{cur.text}</div>
-            <div style={{ display: 'flex', gap: 6, marginTop: 12 }}>
+            <div style={{ fontSize: v(30), lineHeight: 1.5, opacity: 0.9, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{cur.text}</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: v(28) }}>
               {slides.map((_: any, i: number) => (
                 <div key={i} style={{
-                  height: 4, flex: 1, borderRadius: 2,
+                  height: 6, flex: 1, borderRadius: 3,
                   background: i === slide % slides.length ? (guide.color || 'var(--tv-accent)') : 'var(--tv-border)',
                 }} />
               ))}
@@ -874,14 +884,13 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
           </div>
           {guidesUrl && (
             <div style={{
-              padding: 14, borderRadius: 16, textAlign: 'center',
-              background: 'var(--tv-card)', border: '1px solid var(--tv-border)',
-              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8,
+              padding: v(24), borderRadius: 20, textAlign: 'center', ...CARD_STYLE,
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, flexShrink: 0,
             }}>
-              <div style={{ background: '#fff', padding: 8, borderRadius: 10, display: 'inline-block' }}>
-                <QRCodeCanvas value={guidesUrl} size={120} />
+              <div style={{ background: '#fff', padding: 10, borderRadius: 12, display: 'inline-block' }}>
+                <QRCodeCanvas value={guidesUrl} size={176} />
               </div>
-              <div style={{ fontSize: 12, opacity: 0.75 }}>Правила на телефоне</div>
+              <div style={{ fontSize: 24, opacity: 0.85 }}>Правила на телефоне</div>
             </div>
           )}
         </div>
@@ -889,12 +898,11 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
 
       {!guide && (
         <div key={tipIdx} style={{
-          fontSize: 17, opacity: 0.62, animation: 'tv-in-rise 0.8s ease-out both',
-          padding: '10px 26px', borderRadius: 14,
-          border: '1px dashed var(--tv-border)', background: 'var(--tv-card)',
-          display: 'flex', alignItems: 'center', gap: 10,
+          fontSize: v(30), opacity: 0.9, animation: 'tv-in-rise 0.8s ease-out both',
+          padding: `${v(20)} ${v(40)}`, ...CARD_STYLE,
+          display: 'flex', alignItems: 'center', gap: 20, maxWidth: v(1200),
         }}>
-          <Icon name="flame" size={18} color="#facc15" />
+          <Icon name="flame" size={36} color="#facc15" />
           <span>{tips[tipIdx]}</span>
         </div>
       )}
@@ -918,28 +926,23 @@ function PlayerCard({ p }: { p: any }) {
 
   return (
     <div style={{
-      padding: '18px 22px',
-      background: p.ready
-        ? 'linear-gradient(150deg, var(--tv-card), rgba(74,222,128,0.10))'
-        : 'var(--tv-card)',
-      borderRadius: 'var(--tv-radius)',
-      border: p.ready ? '2px solid #4ade80' : '2px solid var(--tv-border)',
-      minWidth: 240,
-      display: 'flex', alignItems: 'center', gap: 16,
-      boxShadow: p.ready
-        ? '0 6px 22px rgba(0,0,0,0.4), 0 0 24px rgba(74,222,128,0.25)'
-        : '0 6px 22px rgba(0,0,0,0.4), 0 0 18px var(--tv-glow)',
+      padding: v(20), paddingLeft: v(24),
+      background: p.ready ? 'color-mix(in srgb, var(--tv-card) 88%, #4ade80)' : 'var(--tv-card)',
+      borderRadius: 20,
+      border: p.ready ? '1.5px solid #4ade80' : '1px solid var(--tv-border)',
+      minWidth: 0, minHeight: v(140),
+      display: 'flex', alignItems: 'center', gap: v(16),
+      boxShadow: '0 6px 18px rgba(0,0,0,0.25)',
       animation: `${entryAnim} 0.85s cubic-bezier(0.2, 1.2, 0.35, 1) both`,
-      opacity: p.online ? 1 : 0.45,
+      opacity: p.online ? 1 : 0.55,
       position: 'relative',
       transition: 'opacity 0.4s',
     }}>
-      {/* Аватар с рамкой редкости */}
+      {/* Аватар с тонкой рамкой редкости */}
       <div style={{
-        width: 62, height: 62, borderRadius: '50%', flexShrink: 0,
+        width: v(72), height: v(72), borderRadius: '50%', flexShrink: 0,
         padding: 3,
         background: `conic-gradient(${rarityColor}, transparent 55%, ${rarityColor})`,
-        boxShadow: `0 0 ${p.avatarRarityColor ? 18 : 8}px ${rarityColor}55`,
       }}>
         {p.avatarUrl ? (
           <img src={resolveAssetUrl(p.avatarUrl) || ''} alt=""
@@ -949,54 +952,55 @@ function PlayerCard({ p }: { p: any }) {
             width: '100%', height: '100%', borderRadius: '50%',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'linear-gradient(135deg, rgba(34,211,238,0.18), rgba(139,92,246,0.18))',
-          }}><Icon name="person" size={34} color="var(--tv-accent)" /></div>
+          }}><Icon name="person" size={40} color="var(--tv-accent)" /></div>
         )}
       </div>
 
       <div style={{ flex: 1, minWidth: 0 }}>
         {/* Ник + корона модератора */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div
             style={{
-              fontSize: 23, fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              fontFamily: FONT_DISPLAY, fontSize: v(40), fontWeight: 700, lineHeight: 1.15,
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
               ...(animStyle?.animation ? { display: 'inline-block', animation: animStyle.animation } : {}),
             }}
           >
             {p.nickname}
           </div>
-          {p.isModerator && <span title="Модератор"><Icon name="crown" size={17} color="#facc15" /></span>}
+          {p.isModerator && <span title="Модератор"><Icon name="crown" size={28} color="#facc15" /></span>}
+          {/* «В сети / не в сети» — только цветная точка, без текста */}
+          <span title={p.online ? 'в сети' : 'не в сети'} style={{
+            width: 14, height: 14, borderRadius: '50%', flexShrink: 0,
+            background: p.online ? '#4ade80' : '#64748b',
+            boxShadow: p.online ? '0 0 0 3px rgba(74,222,128,0.18)' : 'none',
+          }} />
         </div>
 
         {/* Титул из магазина */}
         {titleText && (
           <div style={{
-            fontSize: 13.5, marginTop: 3, fontWeight: 700, color: titleColor,
-            textShadow: p.titleGlow === false ? 'none' : `0 0 10px ${titleColor}`,
+            fontSize: v(26), marginTop: 6, fontWeight: 700, color: titleColor,
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
           }}>
             «{titleText}»
           </div>
         )}
 
-        {/* Звание по рейтингу + винрейт */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
-          <span style={{
-            fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 8,
+        {/* Звание по рейтингу + винрейт + готовность */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 10, flexWrap: 'nowrap', minWidth: 0, overflow: 'hidden' }}>
+          <span title={[typeof p.rating === 'number' ? `Рейтинг: ${p.rating}` : '', p.winRate != null ? `Побед: ${p.winRate}%` : ''].filter(Boolean).join(' · ') || undefined} style={{
+            fontSize: v(22), fontWeight: 700, padding: '2px 12px', borderRadius: 999,
             background: `${rank.color}22`, border: `1px solid ${rank.color}66`, color: rank.color,
-            display: 'inline-flex', alignItems: 'center', gap: 5,
+            display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', flexShrink: 0,
           }}>
-            <Icon name={(rank.icon as any) || 'path'} size={13} color={rank.color} />
-            {rank.name}{typeof p.rating === 'number' ? ` · ${p.rating}` : ''}
+            <Icon name={(rank.icon as any) || 'path'} size={20} color={rank.color} />
+            {rank.name}
           </span>
-          {p.winRate !== null && (
-            <span style={{ fontSize: 11.5, opacity: 0.65 }}>
-              Побед: <b style={{ color: '#4ade80' }}>{p.winRate}%</b>
-            </span>
-          )}
-        </div>
-
-        <div style={{ fontSize: 11, opacity: p.online ? 0.7 : 0.4, marginTop: 3 }}>
-          {p.online ? '● в сети' : '○ не в сети'} · {p.ready ? '✅ готов' : '… ожидает'}
+          {/* Готовность: галочка зелёным, «ожидает» — приглушённо */}
+          <span style={{ fontSize: v(22), fontWeight: 700, whiteSpace: 'nowrap', opacity: p.ready ? 1 : 0.7, color: p.ready ? '#4ade80' : 'var(--tv-text)', flexShrink: 0 }}>
+            {p.ready ? '✓ готов' : 'ждёт'}
+          </span>
         </div>
       </div>
     </div>
@@ -1024,197 +1028,159 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
   }, [room.gameModuleId]);
   const guidesUrl = playUrl ? `${playUrl}${playUrl.includes('?') ? '&' : '?'}open=guides` : '';
 
+  // Роли — одной строкой с иконками (только ненулевые)
+  const roleLine: Array<{ role: string; color: string; label: string; count: number }> = rolesPreview ? ([
+    { role: 'mafia', color: '#f87171', label: 'альмаст', count: rolesPreview.mafia },
+    { role: 'doctor', color: '#4ade80', label: 'лекарь', count: rolesPreview.doctor },
+    { role: 'commissar', color: '#60a5fa', label: 'следопыт', count: rolesPreview.commissar },
+    { role: 'mistress', color: '#ec4899', label: 'заговорщик', count: rolesPreview.mistress },
+    { role: 'tamada', color: '#facc15', label: 'тхамада', count: rolesPreview.tamada },
+  ] as any).filter((r: any) => r.count > 0) : [];
+  const civilians = rolesPreview ? rolesPreview.civilians : 0;
+
+  // Длительность — одной строкой
+  const durationParts = isAul ? [
+    `Ход роли ${s.stageSeconds ?? 20}с`,
+    `утро ${s.morningSeconds ?? 15}с`,
+    s.speechesEnabled === false ? 'выступления выкл' : `речь ${s.speechSeconds ?? 25}с`,
+    `обсуждение ${s.daySeconds ?? 120}с`,
+    `голосование ${s.votingSeconds ?? 30}с`,
+  ] : [];
+  if (timeEst) {
+    durationParts.push(`партия на ${room.players.length} горцев ≈ ${Math.max(1, Math.round(timeEst.total / 60))} мин`);
+  }
+
   return (
-    <div style={{ padding: 36, height: '100vh', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 24, overflow: 'hidden' }}>
-      {/* Шапка игрового поля */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 20 }}>
-        <div>
-          <h1 style={{
-            fontSize: 54, margin: 0, fontWeight: 900, letterSpacing: 3,
-            background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
-            backgroundSize: '200% 100%',
-            WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-            animation: 'tv-title-shine 7s linear infinite',
-          }}>
+    <div style={{ padding: `${v(48)} ${v(64)} ${v(48)}`, height: '100vh', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: v(32), overflow: 'hidden' }}>
+      {/* Шапка: название игры + счётчики */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: v(32), flexShrink: 0 }}>
+        <div style={{ minWidth: 0 }}>
+          <h1 style={{ fontFamily: FONT_DISPLAY, fontSize: v(64), margin: 0, fontWeight: 700, letterSpacing: 2, lineHeight: 1.15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {room.gameName}
           </h1>
-          <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
-            <Chip label="Горцев" value={String(room.players.length)} accent="var(--tv-accent)" />
-            <Chip label="В сети" value={String(onlineCount)} accent="#4ade80" />
+          <div style={{ display: 'flex', gap: 16, marginTop: v(16), flexWrap: 'wrap', fontSize: v(26) }}>
+            <Chip label="Горцев" value={String(room.players.length)} />
+            <Chip label="В сети" value={String(onlineCount)} />
             <Chip label="Готовы" value={String(readyCount)} accent="#fbbf24" />
           </div>
         </div>
-        <div style={{
-          fontSize: 30, padding: '14px 32px',
-          background: 'var(--tv-card)',
-          borderRadius: 'var(--tv-radius)',
-          border: '2px solid var(--tv-border)',
-          boxShadow: '0 0 30px var(--tv-glow)',
-        }}>
-          Код: <b style={{ letterSpacing: 9, color: '#facc15', animation: 'tv-code-glow 2.6s ease-in-out infinite' }}>{room.joinCode}</b>
-        </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 28 }}>
-        {/* Левая часть — карточки игроков */}
-        <div style={{ flex: 1.35, display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0 }}>
-          <h2 style={{ fontSize: 28, margin: 0, opacity: 0.92, flexShrink: 0 }}>Горцы в ауле ({room.players.length})</h2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14, alignContent: 'flex-start', flex: 1, minHeight: 0, overflowY: 'auto' }}>
+      {/* Коллективный кейс — тонкая полоса-прогресс под шапкой */}
+      {collectiveCase && collectiveCase.status === 'collecting' && (
+        <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: v(24), fontSize: v(24) }}>
+          <span style={{ color: '#ec4899', fontWeight: 700, whiteSpace: 'nowrap' }}>Коллективный кейс: {collectiveCase.caseName}</span>
+          <div style={{ flex: 1, height: 8, background: 'rgba(255,255,255,0.08)', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{
+              width: `${Math.min(100, (collectiveCase.keysCollected / collectiveCase.keysNeeded) * 100)}%`,
+              height: '100%', background: '#ec4899', transition: 'width 0.4s ease',
+            }} />
+          </div>
+          <span style={{ opacity: 0.85, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            Ключей: {collectiveCase.keysCollected} / {collectiveCase.keysNeeded}
+          </span>
+        </div>
+      )}
+
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: v(48) }}>
+        {/* Слева — крупные плитки игроков */}
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto' }} className="tv-scroll">
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${v(360)}, 1fr))`, gap: v(16), alignContent: 'flex-start' }}>
             {room.players.map((p: any) => <PlayerCard key={p.userId} p={p} />)}
             {room.players.length === 0 && (
-              <div style={{ opacity: 0.55, fontSize: 20, padding: 22, border: '1px dashed var(--tv-border)', borderRadius: 16, gridColumn: '1 / -1' }}>
-                Пока никто не подключился. Отсканируйте QR справа.
+              <div style={{ opacity: 0.8, fontSize: v(32), padding: v(32), border: '1px dashed var(--tv-border)', borderRadius: 20, gridColumn: '1 / -1' }}>
+                Пока никто не подключился. Отсканируйте QR-код справа.
               </div>
             )}
           </div>
-
-          {collectiveCase && collectiveCase.status === 'collecting' && (
-            <div style={{ padding: 16, background: 'var(--tv-card)', borderRadius: 16, border: '1px solid #ec489955', marginTop: 8, flexShrink: 0 }}>
-              <div style={{ fontSize: 13, color: '#ec4899', fontWeight: 700, marginBottom: 6 }}>
-                Коллективный кейс: {collectiveCase.caseName}
-              </div>
-              <div style={{ fontSize: 13, opacity: 0.8 }}>
-                Ключей: {collectiveCase.keysCollected} / {collectiveCase.keysNeeded}
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* Правая часть — QR + настройки + роли */}
-        <div style={{ width: 380, display: 'flex', flexDirection: 'column', gap: 16, flexShrink: 0, overflowY: 'auto', minHeight: 0 }}>
+        {/* Справа — ОДНА карточка «Войти с телефона» */}
+        <div style={{ width: v(540), flexShrink: 0, display: 'flex', flexDirection: 'column', gap: v(24), justifyContent: 'flex-start', overflowY: 'auto' }} className="tv-scroll">
           <div style={{
-            padding: 14, background: 'var(--tv-card)', borderRadius: 'var(--tv-radius)',
-            border: '2px solid var(--tv-border)', boxShadow: '0 0 26px var(--tv-glow)',
-            textAlign: 'center', flexShrink: 0,
+            padding: `${v(28)} ${v(32)} ${v(24)}`, ...CARD_STYLE,
+            textAlign: 'center', whiteSpace: 'nowrap',
           }}>
-            <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 2, marginBottom: 8 }}>
+            <div style={{ fontSize: v(28), opacity: 0.85, letterSpacing: 3, marginBottom: v(16) }}>
               ВОЙТИ С ТЕЛЕФОНА
             </div>
-            <div style={{ background: '#fff', padding: 10, borderRadius: 14, display: 'inline-block' }}>
-              <QRCodeCanvas value={links[ipIdx]?.url || links[0]?.url || ''} size={180} />
+            <div style={{ background: '#fff', padding: 14, borderRadius: 20, display: 'inline-block' }}>
+              <QRCodeCanvas value={links[ipIdx]?.url || links[0]?.url || ''} size={vpx(220)} />
             </div>
-            <div style={{ fontSize: 14, marginTop: 10, fontWeight: 700, color: 'var(--tv-accent)' }}>
+            <div style={{ fontSize: v(48), marginTop: v(16), fontWeight: 700, color: 'var(--tv-accent)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
               {links[ipIdx]?.label || links[0]?.label}
             </div>
+            <div style={{ fontSize: v(32), opacity: 0.9, marginTop: v(4) }}>
+              или введите код
+            </div>
+            <div style={{ fontSize: v(56), fontWeight: 700, color: '#facc15', letterSpacing: v(10), marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+              {room.joinCode}
+            </div>
             {links.length > 1 && (
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: v(24), flexWrap: 'wrap' }}>
                 {links.map((l: PlayLink, i: number) => (
                   <button key={l.url} onClick={() => onChooseIp?.(i)} style={{
-                    fontSize: 12, padding: '5px 10px', borderRadius: 10, cursor: 'pointer',
+                    fontSize: v(24), padding: '8px 18px', borderRadius: 999, cursor: 'pointer',
                     background: i === ipIdx ? 'var(--tv-accent)' : 'transparent',
                     color: i === ipIdx ? '#0b0b12' : 'var(--tv-text)',
                     border: `1px solid ${i === ipIdx ? 'var(--tv-accent)' : 'var(--tv-border)'}`,
-                    opacity: i === ipIdx ? 1 : 0.7,
+                    opacity: i === ipIdx ? 1 : 0.8,
                   }}>{l.label}</button>
                 ))}
               </div>
             )}
-            <div style={{ fontSize: 13, opacity: 0.75, marginTop: 4 }}>
-              или введите код <b style={{ color: '#facc15', letterSpacing: 2 }}>{room.joinCode}</b>
-            </div>
           </div>
-
-          {/* Правила игры: слайд «как играть» + QR на телефон (не спойлерит) */}
-          {rulesGuide && (
-            <div style={{
-              padding: 14,
-              background: 'linear-gradient(145deg, var(--tv-card), color-mix(in srgb, var(--tv-card) 85%, var(--tv-gradient)))',
-              borderRadius: 'var(--tv-radius)', border: `1px solid ${rulesGuide.color || 'var(--tv-accent)'}55`,
-              boxShadow: '0 0 24px var(--tv-glow)',
-              display: 'flex', gap: 14, alignItems: 'center', flexShrink: 0,
-            }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 12, fontWeight: 800, color: rulesGuide.color || 'var(--tv-accent)', letterSpacing: 1, marginBottom: 6 }}>
-                  КАК ИГРАТЬ
-                </div>
-                <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.5 }}>
-                  {rulesGuide.goal}
-                </div>
-                {(rulesGuide.tips || []).length > 0 && (
-                  <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6, lineHeight: 1.45 }}>
-                    Совет: {rulesGuide.tips[0]}
-                  </div>
-                )}
-              </div>
-              {guidesUrl && (
-                <div style={{ textAlign: 'center', flexShrink: 0 }}>
-                  <div style={{ background: '#fff', padding: 6, borderRadius: 8, display: 'inline-block' }}>
-                    <QRCodeCanvas value={guidesUrl} size={72} />
-                  </div>
-                  <div style={{ fontSize: 10, opacity: 0.65, marginTop: 4 }}>Правила<br />на телефоне</div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {isAul && (
-            <div style={{
-              padding: 14,
-              background: 'linear-gradient(145deg, var(--tv-card), color-mix(in srgb, var(--tv-card) 85%, var(--tv-gradient)))',
-              borderRadius: 'var(--tv-radius)', border: '1px solid var(--tv-border)',
-              boxShadow: '0 0 24px var(--tv-glow)', flexShrink: 0,
-            }}>
-              <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--tv-accent)', marginBottom: 8, letterSpacing: 1 }}>
-                РАСПРЕДЕЛЕНИЕ РОЛЕЙ (предпросмотр)
-              </div>
-              {rolesPreview && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: 14 }}>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(239,68,68,0.12)', border: '1px solid #ef444455', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <RoleIcon role="mafia" size={17} color="#f87171" /> Альмастов: <b>{rolesPreview.mafia}</b>
-                  </div>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(96,165,250,0.12)', border: '1px solid #60a5fa55', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <RoleIcon role="commissar" size={17} color="#60a5fa" /> Следопыт: <b>{rolesPreview.commissar}</b>
-                  </div>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(74,222,128,0.12)', border: '1px solid #4ade8055', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <RoleIcon role="doctor" size={17} color="#4ade80" /> Лекарь: <b>{rolesPreview.doctor}</b>
-                  </div>
-                  <div style={{ padding: 8, borderRadius: 8, background: 'rgba(236,72,153,0.12)', border: '1px solid #ec489955', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <RoleIcon role="mistress" size={17} color="#ec4899" /> Заговорщик: <b>{rolesPreview.mistress}</b>
-                  </div>
-                  <div style={{ gridColumn: 'span 2', padding: 8, borderRadius: 8, background: 'rgba(148,163,184,0.12)', border: '1px solid #94a3b855', display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <RoleIcon role="civilian" size={17} color="#94a3b8" /> Простых горцев: <b>{rolesPreview.civilians}</b>
-                    {rolesPreview.tamada > 0 && <>
-                      <span style={{ marginLeft: 8, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        <RoleIcon role="tamada" size={17} color="#facc15" /> Тхамада: <b>{rolesPreview.tamada}</b>
-                      </span>
-                    </>}
-                  </div>
-                </div>
-              )}
-
-              <div style={{ marginTop: 10, fontSize: 12, opacity: 0.75, lineHeight: 1.55 }}>
-                <div>Ход роли ночью: {s.stageSeconds ?? 20}с · Утро: {s.morningSeconds ?? 15}с</div>
-                <div>
-                  Выступления: {s.speechesEnabled === false ? 'выкл' : `${s.speechSeconds ?? 25}с / игрок`}
-                  {' · '}Обсуждение: {s.daySeconds ?? 120}с · Голосование: {s.votingSeconds ?? 30}с
-                </div>
-                <div>
-                  Раздача ролей: {s.revealSeconds ?? 30}с · Озвучка: {s.voiceEnabled !== false ? 'вкл' : 'выкл'}
-                </div>
-                {timeEst && (
-                  <div style={{ marginTop: 6, color: '#facc15' }}>
-                    Раунд на {room.players.length} горцев ≈ {Math.max(1, Math.round(timeEst.total / 60))} мин
-                    (ночь ≈ {Math.round(timeEst.perNight)}с, день ≈ {Math.round(timeEst.perDay / 60)} мин)
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
         </div>
+      </div>
+
+      {/* Низ лобби: роли одной строкой + длительность одной строкой + «как играть» */}
+      <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: v(12), fontSize: v(24), color: 'var(--tv-text)' }}>
+        {isAul && rolesPreview && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: v(28), flexWrap: 'wrap' }}>
+            <span style={{ color: 'var(--tv-accent)', fontWeight: 700, letterSpacing: 1 }}>РОЛИ</span>
+            {roleLine.map((r: any) => (
+              <span key={r.role} style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: r.color }}>
+                <RoleIcon role={r.role} size={28} color={r.color} />
+                <b style={{ color: 'var(--tv-text)' }}>{r.count}</b> {r.label}
+              </span>
+            ))}
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, color: '#cbd5e1' }}>
+              <RoleIcon role="civilian" size={28} color="#cbd5e1" />
+              <b style={{ color: 'var(--tv-text)' }}>{civilians}</b> горцев
+            </span>
+          </div>
+        )}
+        {isAul && (
+          <div style={{ opacity: 0.85, display: 'flex', flexWrap: 'wrap', gap: '6px 28px' }}>
+            {durationParts.map((t, i) => <span key={i}>{t}</span>)}
+          </div>
+        )}
+        {rulesGuide && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: v(24), minWidth: 0 }}>
+            {guidesUrl && (
+              <span style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <span style={{ background: '#fff', padding: 5, borderRadius: 12, display: 'inline-block', lineHeight: 0 }}>
+                  <QRCodeCanvas value={guidesUrl} size={104} />
+                </span>
+                <span style={{ opacity: 0.8, fontSize: v(18), lineHeight: 1.15, textAlign: 'center', whiteSpace: 'nowrap' }}>правила<br />на телефоне</span>
+              </span>
+            )}
+            <span style={{ color: rulesGuide.color || 'var(--tv-accent)', fontWeight: 700, letterSpacing: 1, whiteSpace: 'nowrap' }}>КАК ИГРАТЬ</span>
+            <span style={{ opacity: 0.9, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 1, minWidth: 0 }}>{rulesGuide.goal}</span>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function Chip({ label, value, accent }: { label: string; value: string; accent: string }) {
+function Chip({ label, value, accent }: { label: string; value: string; accent?: string }) {
   return (
     <span style={{
-      fontSize: 15, fontWeight: 700, padding: '6px 16px', borderRadius: 12,
-      background: `${accent === 'var(--tv-accent)' ? 'var(--tv-card)' : accent + '1c'}`,
-      border: `1px solid ${accent === 'var(--tv-accent)' ? 'var(--tv-border)' : accent + '55'}`,
-      color: accent === 'var(--tv-accent)' ? 'var(--tv-text)' : accent,
+      fontSize: 26, fontWeight: 500, padding: '4px 8px 4px 0', borderRadius: 999,
+      color: 'var(--tv-text)', opacity: 0.9,
     }}>
-      {label}: <b>{value}</b>
+      {label}: <b style={{ color: accent || 'var(--tv-accent)' }}>{value}</b>
     </span>
   );
 }
@@ -1224,52 +1190,48 @@ function Chip({ label, value, accent }: { label: string; value: string; accent: 
 function GameScreen({ room, game }: any) {
   const turnPlayer = game.players?.find((p: any) => p.userId === game.turnUserId);
   return (
-    <div style={{ padding: 40, height: '100vh', boxSizing: 'border-box', overflow: 'hidden' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 32 }}>
+    <div style={{ padding: `${v(48)} ${v(64)}`, height: '100vh', boxSizing: 'border-box', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: v(40) }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: v(32) }}>
         <h1 style={{
-          fontSize: 42, margin: 0, fontWeight: 900,
-          background: 'linear-gradient(90deg, var(--tv-text) 30%, var(--tv-accent) 50%, var(--tv-text) 70%)',
-          backgroundSize: '200% 100%', WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-          animation: 'tv-title-shine 7s linear infinite',
+          fontFamily: FONT_DISPLAY, fontSize: v(64), margin: 0, fontWeight: 700, lineHeight: 1.15,
+          whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0,
         }}>{room.gameName}</h1>
-        <div style={{ fontSize: 20, opacity: 0.7 }}>
+        <div style={{ fontSize: v(32), opacity: 0.9, whiteSpace: 'nowrap' }}>
           Раунд {game.round} {turnPlayer && <>· Ходит: <b style={{ color: '#facc15' }}>{turnPlayer.nickname}</b></>}
         </div>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+      <div className="tv-scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(v(260) as any, 1fr))', gap: v(20), alignContent: 'flex-start', overflowY: 'auto', flex: 1, minHeight: 0 }}>
         {game.players?.map((p: any) => {
           const rp = room.players.find((x: any) => x.userId === p.userId);
           const rank = rankOf(rp?.rating);
           return (
             <div key={p.userId} style={{
-              padding: 20, background: 'var(--tv-card)', borderRadius: 'var(--tv-radius)',
-              border: '1px solid var(--tv-border)',
-              outline: p.userId === game.turnUserId ? '3px solid #facc15' : 'none',
-              boxShadow: '0 0 18px var(--tv-glow)',
+              padding: v(24), ...CARD_STYLE,
+              border: p.userId === game.turnUserId ? '1.5px solid #facc15' : '1px solid var(--tv-border)',
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
                 {rp?.avatarUrl ? (
                   <img src={resolveAssetUrl(rp.avatarUrl) || ''} alt=""
-                    style={{ width: 30, height: 30, borderRadius: '50%', objectFit: 'cover', border: `2px solid ${rp.avatarRarityColor || 'var(--tv-accent)'}` }} />
+                    style={{ width: 56, height: 56, borderRadius: '50%', objectFit: 'cover', border: `2px solid ${rp.avatarRarityColor || 'var(--tv-accent)'}` }} />
                 ) : (
-                  <span style={{ display: 'inline-flex' }}><Icon name="person" size={24} color="var(--tv-accent)" /></span>
+                  <span style={{ display: 'inline-flex' }}><Icon name="person" size={40} color="var(--tv-accent)" /></span>
                 )}
-                <span style={{ fontSize: 20, opacity: 0.85, fontWeight: 700 }}>{p.nickname}</span>
+                <span style={{ fontFamily: FONT_DISPLAY, fontSize: v(40), fontWeight: 700 }}>{p.nickname}</span>
                 {(rp?.titleText || rp?.titleName) && (
                   <span style={{
-                    fontSize: 11, padding: '2px 6px', borderRadius: 4,
-                    background: '#2a3042', color: rp.titleColor || '#facc15',
+                    fontSize: 22, padding: '2px 12px', borderRadius: 999,
+                    background: 'rgba(255,255,255,0.06)', color: rp.titleColor || '#facc15',
                   }}>{rp.titleText || rp.titleName}</span>
                 )}
                 <span style={{
-                  fontSize: 10.5, padding: '2px 6px', borderRadius: 6,
+                  fontSize: 22, padding: '2px 12px', borderRadius: 999,
                   background: `${rank.color}22`, border: `1px solid ${rank.color}55`, color: rank.color,
-                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  display: 'inline-flex', alignItems: 'center', gap: 6,
                 }}>
-                  <Icon name={(rank.icon as any) || 'path'} size={11} color={rank.color} /> {rank.name}
+                  <Icon name={(rank.icon as any) || 'path'} size={18} color={rank.color} /> {rank.name}
                 </span>
               </div>
-              <div style={{ fontSize: 40, fontWeight: 700, color: '#facc15' }}>{p.score}</div>
+              <div style={{ fontSize: v(56), fontWeight: 700, color: '#facc15', marginTop: v(16), fontVariantNumeric: 'tabular-nums' }}>{p.score}</div>
             </div>
           );
         })}
@@ -1301,22 +1263,22 @@ function ThemePickerPanel({
       <div
         onClick={e => e.stopPropagation()}
         style={{
-          width: 700, maxHeight: '86vh', overflow: 'auto',
+          width: 900, maxHeight: '90vh', overflow: 'auto',
           background: 'linear-gradient(160deg, #12172e, #0a0e1f)',
-          border: '1px solid #22d3ee55', borderRadius: 20, padding: 28,
-          boxShadow: '0 20px 80px rgba(0,0,0,0.7)',
+          border: '1px solid #22d3ee55', borderRadius: 20, padding: 40,
+          boxShadow: '0 20px 80px rgba(0,0,0,0.7)', fontFamily: FONT_BODY,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <div style={{ fontSize: 24, fontWeight: 900, color: '#22d3ee' }}>🎨 Тема ТВ-экрана</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 44, fontWeight: 700, color: '#22d3ee' }}>🎨 Тема ТВ-экрана</div>
           <button onClick={onClose} style={{
-            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            padding: '10px 24px', fontSize: 24, fontWeight: 500,
             background: '#1c2030', color: '#e8ecf5',
-            border: '1px solid #2a3042', borderRadius: 10, cursor: 'pointer',
+            border: '1px solid #2a3042', borderRadius: 12, cursor: 'pointer',
           }}>Закрыть</button>
         </div>
 
-        <div style={{ fontSize: 13, opacity: 0.65, marginBottom: 16, lineHeight: 1.5 }}>
+        <div style={{ fontSize: 24, opacity: 0.85, marginBottom: 24, lineHeight: 1.5 }}>
           В режиме «Авто» ТВ сам берёт тему, отдельную для текущей игры (например,
           «Ночь у костра» для Тайны горного аула), а если её нет — общую тему.
           Выбор сохраняется на этом ТВ.
@@ -1325,23 +1287,23 @@ function ThemePickerPanel({
         <button
           onClick={() => onChoose('auto')}
           style={{
-            width: '100%', textAlign: 'left', padding: 16, marginBottom: 16,
+            width: '100%', textAlign: 'left', padding: 24, marginBottom: 20,
             background: current === 'auto' ? 'rgba(34,211,238,0.14)' : '#0d1124',
-            border: current === 'auto' ? '2px solid #22d3ee' : '1px solid #2a3042',
-            borderRadius: 14, cursor: 'pointer', color: '#e8ecf5',
+            border: current === 'auto' ? '1.5px solid #22d3ee' : '1px solid #2a3042',
+            borderRadius: 16, cursor: 'pointer', color: '#e8ecf5',
           }}
         >
-          <div style={{ fontSize: 16, fontWeight: 800, color: current === 'auto' ? '#22d3ee' : '#e8ecf5' }}>
+          <div style={{ fontSize: 30, fontWeight: 700, color: current === 'auto' ? '#22d3ee' : '#e8ecf5' }}>
             🔄 Авто — подбирать под игру
           </div>
-          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 3 }}>
+          <div style={{ fontSize: 22, opacity: 0.75, marginTop: 6 }}>
             Тема меняется автоматически при смене игры
           </div>
         </button>
 
         {gameThemes.length > 0 && (
           <>
-            <div style={{ fontSize: 13, fontWeight: 800, color: '#a855f7', margin: '8px 0', letterSpacing: 1 }}>
+            <div style={{ fontSize: 24, fontWeight: 700, color: '#a855f7', margin: '8px 0', letterSpacing: 2 }}>
               ТЕМЫ ИГР
             </div>
             {gameThemes.map(t => (
@@ -1350,7 +1312,7 @@ function ThemePickerPanel({
           </>
         )}
 
-        <div style={{ fontSize: 13, fontWeight: 800, color: '#22d3ee', margin: '14px 0 8px', letterSpacing: 1 }}>
+        <div style={{ fontSize: 24, fontWeight: 700, color: '#22d3ee', margin: '20px 0 12px', letterSpacing: 2 }}>
           ОБЩИЕ ТЕМЫ
         </div>
         {globalThemes.map(t => (
@@ -1367,10 +1329,10 @@ function ThemeRow({ t, selected, onChoose }: { t: TvTheme; selected: boolean; on
       onClick={() => onChoose(t.id)}
       style={{
         width: '100%', display: 'flex', alignItems: 'center', gap: 14, textAlign: 'left',
-        padding: 14, marginBottom: 10,
+        padding: 20, marginBottom: 14, fontFamily: FONT_BODY,
         background: selected ? 'rgba(34,211,238,0.12)' : '#0d1124',
-        border: selected ? '2px solid #22d3ee' : '1px solid #2a3042',
-        borderRadius: 14, cursor: 'pointer', color: '#e8ecf5',
+        border: selected ? '1.5px solid #22d3ee' : '1px solid #2a3042',
+        borderRadius: 16, cursor: 'pointer', color: '#e8ecf5',
       }}
     >
       <div style={{
@@ -1381,7 +1343,7 @@ function ThemeRow({ t, selected, onChoose }: { t: TvTheme; selected: boolean; on
       }}>
         <div style={{
           position: 'absolute', top: 8, left: 8, width: '52%', height: 5,
-          borderRadius: 3, background: t.vars.accent, boxShadow: `0 0 8px ${t.vars.accent}`,
+          borderRadius: 3, background: t.vars.accent,
         }} />
         <div style={{
           position: 'absolute', bottom: 8, left: 8, right: 8, height: 14,
@@ -1389,11 +1351,11 @@ function ThemeRow({ t, selected, onChoose }: { t: TvTheme; selected: boolean; on
         }} />
       </div>
       <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 16, fontWeight: 800 }}>
+        <div style={{ fontSize: 30, fontWeight: 700 }}>
           {t.name}
           {t.appliesTo !== 'global' && (
             <span style={{
-              marginLeft: 8, fontSize: 10, padding: '3px 8px', borderRadius: 6,
+              marginLeft: 12, fontSize: 20, padding: '3px 12px', borderRadius: 999, verticalAlign: 'middle',
               background: 'rgba(168,85,247,0.18)', border: '1px solid rgba(168,85,247,0.5)',
               color: '#d8b4fe', fontWeight: 700,
             }}>
@@ -1401,9 +1363,9 @@ function ThemeRow({ t, selected, onChoose }: { t: TvTheme; selected: boolean; on
             </span>
           )}
         </div>
-        <div style={{ fontSize: 12, opacity: 0.6, marginTop: 2 }}>{t.description}</div>
+        <div style={{ fontSize: 22, opacity: 0.75, marginTop: 4 }}>{t.description}</div>
       </div>
-      {selected && <div style={{ color: '#22d3ee', fontSize: 20 }}>✔</div>}
+      {selected && <div style={{ color: '#22d3ee', fontSize: 28 }}>✔</div>}
     </button>
   );
 }
@@ -1446,28 +1408,28 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
       <div
         onClick={e => e.stopPropagation()}
         style={{
-          width: 640, maxHeight: '86vh', overflow: 'auto',
+          width: 860, maxHeight: '90vh', overflow: 'auto',
           background: 'linear-gradient(160deg, #12172e, #0a0e1f)',
-          border: '1px solid #22d3ee55', borderRadius: 20, padding: 28,
-          boxShadow: '0 20px 80px rgba(0,0,0,0.7)',
+          border: '1px solid #22d3ee55', borderRadius: 20, padding: 40,
+          boxShadow: '0 20px 80px rgba(0,0,0,0.7)', fontFamily: FONT_BODY,
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-          <div style={{ fontSize: 24, fontWeight: 900, color: '#22d3ee' }}>🔊 Настройки озвучки</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 44, fontWeight: 700, color: '#22d3ee' }}>🔊 Настройки озвучки</div>
           <button onClick={onClose} style={{
-            padding: '8px 16px', fontSize: 14, fontWeight: 700,
+            padding: '10px 24px', fontSize: 24, fontWeight: 500,
             background: '#1c2030', color: '#e8ecf5',
-            border: '1px solid #2a3042', borderRadius: 10, cursor: 'pointer',
+            border: '1px solid #2a3042', borderRadius: 12, cursor: 'pointer',
           }}>Закрыть</button>
         </div>
 
         {!isSpeechSupported() && (
-          <div style={{ padding: 12, borderRadius: 10, background: 'rgba(248,113,113,0.15)', border: '1px solid #f87171', fontSize: 14, marginBottom: 14 }}>
+          <div style={{ padding: 16, borderRadius: 12, background: 'rgba(248,113,113,0.15)', border: '1px solid #f87171', fontSize: 24, marginBottom: 20 }}>
             В этом браузере синтез речи не поддерживается. Откройте ТВ в Chrome/Edge/Safari.
           </div>
         )}
         {isSpeechSupported() && voices.length > 0 && ruCount === 0 && (
-          <div style={{ padding: 12, borderRadius: 10, background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.5)', fontSize: 13, marginBottom: 14, color: '#facc15' }}>
+          <div style={{ padding: 16, borderRadius: 12, background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.5)', fontSize: 22, marginBottom: 20, color: '#facc15', lineHeight: 1.4 }}>
             Русские голоса не найдены в системе. Установите русский голосовой пакет (Windows: Параметры → Время и язык → Речь) — иначе озвучка будет на другом языке.
           </div>
         )}
@@ -1477,7 +1439,7 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
           <button
             onClick={() => upd({ muted: !cfg.muted })}
             style={{
-              padding: '10px 22px', fontSize: 15, fontWeight: 800, borderRadius: 12,
+              padding: '12px 28px', fontSize: 26, fontWeight: 700, borderRadius: 12,
               border: 'none', cursor: 'pointer',
               background: cfg.muted ? '#7f1d1d' : '#14532d',
               color: '#fff',
@@ -1485,16 +1447,16 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
           >
             {cfg.muted ? '🔇 Озвучка выключена — включить' : '🔊 Озвучка включена — выключить'}
           </button>
-          <span style={{ fontSize: 12, opacity: 0.6 }}>Горячий переключатель ведущего</span>
+          <span style={{ fontSize: 22, opacity: 0.75 }}>Горячий переключатель ведущего</span>
         </div>
 
         {/* Выбор голоса */}
         <div style={{ marginBottom: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 700, color: '#8ab4ff', marginBottom: 6 }}>Голос ведущего</div>
+          <div style={{ fontSize: 26, fontWeight: 700, color: '#8ab4ff', marginBottom: 10 }}>Голос ведущего</div>
           <select
             value={cfg.voiceName}
             onChange={e => upd({ voiceName: e.target.value })}
-            style={{ width: '100%', padding: 12, fontSize: 15, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 10 }}
+            style={{ width: '100%', padding: 14, fontSize: 24, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 12, fontFamily: FONT_BODY }}
           >
             <option value="">Авто (лучший русский голос системы)</option>
             {voices.map(v => (
@@ -1503,16 +1465,16 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
               </option>
             ))}
           </select>
-          <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>
+          <div style={{ fontSize: 22, opacity: 0.75, marginTop: 8 }}>
             Найдено голосов: {voices.length}, русских: {ruCount}
           </div>
           <div style={{
-            marginTop: 8, padding: '7px 12px', fontSize: 12, fontWeight: 700,
+            marginTop: 12, padding: '12px 16px', fontSize: 22, fontWeight: 700,
             background: 'rgba(74, 222, 128, 0.12)', border: '1px solid rgba(74, 222, 128, 0.45)',
-            borderRadius: 8, color: '#4ade80',
+            borderRadius: 12, color: '#4ade80',
           }}>
             Сейчас говорит: {getActiveVoiceName() || 'голос ещё не закреплён'}
-            <span style={{ opacity: 0.6, fontWeight: 400, marginLeft: 8 }}>
+            <span style={{ opacity: 0.75, fontWeight: 400, marginLeft: 8 }}>
               (диктор больше не переключает голоса посреди рассказа)
             </span>
           </div>
@@ -1531,8 +1493,8 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
           <button
             onClick={() => preview('Горцы! Ночь опускается на аул. Альмасты, сделайте свой выбор — осталось десять секунд.')}
             style={{
-              padding: '12px 22px', fontSize: 15, fontWeight: 800, borderRadius: 12,
-              background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff',
+              padding: '14px 28px', fontSize: 26, fontWeight: 700, borderRadius: 12,
+              background: '#0e7490', color: '#fff',
               border: 'none', cursor: 'pointer',
             }}
           >
@@ -1542,7 +1504,7 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
             <button
               onClick={() => { resetLocalVoiceConfig(); setCfg(getEffectiveVoiceConfig()); setHasOverride(false); setTested(false); }}
               style={{
-                padding: '12px 22px', fontSize: 15, fontWeight: 700, borderRadius: 12,
+                padding: '14px 28px', fontSize: 26, fontWeight: 500, borderRadius: 12,
                 background: '#2a2a2a', color: '#e8ecf5', border: '1px solid #666', cursor: 'pointer',
               }}
             >
@@ -1552,13 +1514,13 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
         </div>
 
         {tested && (
-          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 10 }}>
+          <div style={{ fontSize: 22, opacity: 0.75, marginTop: 12, lineHeight: 1.4 }}>
             Если тишина: проверьте громкость ТВ/монитора, включена ли озвучка выше, и что браузер
             разрешает автоплей звука (нажмите что-нибудь на странице, если требуется).
           </div>
         )}
 
-        <div style={{ fontSize: 11, opacity: 0.5, marginTop: 16, lineHeight: 1.6 }}>
+        <div style={{ fontSize: 22, opacity: 0.7, marginTop: 20, lineHeight: 1.5 }}>
           Базовые настройки задаёт ведущий в админке (скорость/тон/громкость/голос комнаты).
           Здесь вы настраиваете голос именно этого ТВ — локальные настройки имеют приоритет.
         </div>
@@ -1574,10 +1536,10 @@ function Slider({
   value: number; onChange: (v: number) => void; format: (v: number) => string;
 }) {
   return (
-    <div style={{ marginBottom: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
+    <div style={{ marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 26, marginBottom: 10 }}>
         <span style={{ fontWeight: 700, color: '#8ab4ff' }}>{label}</span>
-        <span style={{ opacity: 0.75, fontVariantNumeric: 'tabular-nums' }}>{format(value)}</span>
+        <span style={{ opacity: 0.85, fontVariantNumeric: 'tabular-nums' }}>{format(value)}</span>
       </div>
       <input
         type="range" min={min} max={max} step={step} value={value}
@@ -1596,19 +1558,19 @@ function AchievementPopup({ a }: { a: AchPopup }) {
 
   return (
     <div style={{
-      position: 'relative', width: 560, maxWidth: '80vw',
+      position: 'relative', width: 720, maxWidth: '80vw', fontFamily: FONT_BODY,
       // eslint-disable-next-line
       ['--ach-color' as any]: `${color}bb`,
       background: 'linear-gradient(160deg, rgba(12,16,34,0.97), rgba(20,14,40,0.97))',
-      borderRadius: 26,
-      border: `3px solid ${color}`,
-      padding: '30px 40px 26px',
+      borderRadius: 24,
+      border: `1.5px solid ${color}`,
+      padding: '40px 56px 36px',
       textAlign: 'center',
       color: '#f2f4fb',
       animation: 'tv-ach-in 0.8s cubic-bezier(0.2, 1.35, 0.4, 1) both, tv-ach-glow 2.2s ease-in-out 0.8s infinite, tv-ach-out 0.6s ease-in 7s both',
     }}>
       {/* вращающиеся лучи за карточкой */}
-      <div style={{ position: 'absolute', top: '50%', left: '50%', width: 900, height: 900, pointerEvents: 'none', zIndex: -1, opacity: 0.5 }}>
+      <div style={{ position: 'absolute', top: '50%', left: '50%', width: 900, height: 900, pointerEvents: 'none', zIndex: -1, opacity: 0.22 }}>
         {rays.map(deg => (
           <div key={deg} style={{
             position: 'absolute', top: '50%', left: '50%', width: 420, height: 3,
@@ -1620,46 +1582,40 @@ function AchievementPopup({ a }: { a: AchPopup }) {
         ))}
       </div>
 
-      <div style={{ fontSize: 12, letterSpacing: 4, opacity: 0.75, fontWeight: 700 }}>
+      <div style={{ fontSize: 24, letterSpacing: 4, opacity: 0.85, fontWeight: 700 }}>
         НОВОЕ ДОСТИЖЕНИЕ
       </div>
 
       <div style={{
-        margin: '14px auto 8px', width: 108, height: 108, borderRadius: '50%',
+        margin: '20px auto 12px', width: 128, height: 128, borderRadius: '50%',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         background: `radial-gradient(circle, ${color}33, transparent 72%)`,
-        border: `2.5px solid ${color}`,
-        boxShadow: `0 0 34px ${color}88, inset 0 0 26px ${color}44`,
-        animation: 'tv-ach-medal 2s ease-in-out 0.8s infinite',
+        border: `1.5px solid ${color}`,
       }}>
-        <Icon name={(a.icon as any) || 'medal'} size={62} color={color} strokeWidth={1.5} />
+        <Icon name={(a.icon as any) || 'medal'} size={72} color={color} strokeWidth={1.5} />
       </div>
 
       <div style={{
-        fontSize: 34, fontWeight: 900, letterSpacing: 1, margin: '6px 0 2px',
-        background: `linear-gradient(90deg, #f2f4fb 30%, ${color} 50%, #f2f4fb 70%)`,
-        backgroundSize: '200% 100%',
-        WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
-        animation: 'tv-ach-shine 2.6s linear infinite',
+        fontFamily: FONT_DISPLAY, fontSize: 52, fontWeight: 700, letterSpacing: 1, margin: '8px 0 4px', color: '#f2f4fb', lineHeight: 1.2,
       }}>
         {a.name}
       </div>
 
-      <div style={{ fontSize: 14, fontWeight: 800, color, letterSpacing: 1 }}>
+      <div style={{ fontSize: 28, fontWeight: 700, color, letterSpacing: 1 }}>
         «{a.rarityName}»
       </div>
 
-      <div style={{ fontSize: 20, marginTop: 12, opacity: 0.95 }}>
-        Горец <b style={{ color }}>{a.nickname}</b>
+      <div style={{ fontSize: 32, marginTop: 16, opacity: 0.95 }}>
+        Горец <b style={{ color, fontWeight: 700 }}>{a.nickname}</b>
       </div>
 
       {a.currency > 0 && (
         <div style={{
-          marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 8,
-          padding: '7px 18px', borderRadius: 12, fontSize: 16, fontWeight: 800,
+          marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 10,
+          padding: '8px 20px', borderRadius: 999, fontSize: 26, fontWeight: 700,
           background: 'rgba(34,211,238,0.14)', border: '1px solid rgba(34,211,238,0.5)', color: '#22d3ee',
         }}>
-          <Icon name="flame" size={16} color="#22d3ee" />
+          <Icon name="flame" size={22} color="#22d3ee" />
           +{a.currency} жьгъе
         </div>
       )}

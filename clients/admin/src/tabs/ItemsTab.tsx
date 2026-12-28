@@ -112,7 +112,7 @@ function RaritiesView() {
           </div>
           <input type="color" value={form.color} onChange={e => setForm({ ...form, color: e.target.value })} style={{ width: 40, height: 36, padding: 2, borderRadius: 8, border: '1px solid #242b52', background: '#0a0e1f', cursor: 'pointer' }} />
           <span style={{
-            padding: '6px 14px', borderRadius: 9, fontSize: 13, fontWeight: 800,
+            padding: '6px 14px', borderRadius: 9, fontSize: 14, fontWeight: 800,
             background: 'rgba(0,0,0,0.35)', border: `1.5px solid ${form.color}`,
             color: form.color, textShadow: `0 0 8px ${form.color}66`,
           }}>
@@ -122,7 +122,7 @@ function RaritiesView() {
         </div>
         {list.length === 0 && (
           <div style={{ marginTop: 12, padding: 12, background: 'rgba(34, 211, 238, 0.08)', border: '1px solid rgba(34, 211, 238, 0.35)', borderRadius: 10 }}>
-            <div style={{ fontSize: 13, marginBottom: 8, opacity: 0.85 }}>
+            <div style={{ fontSize: 14, marginBottom: 8, opacity: 0.85 }}>
               Редкостей пока нет. Создай свои — или залей готовый стандартный набор одной кнопкой:
             </div>
             <button onClick={seedDefaults} disabled={busy} style={btn}>★ Стандартный набор (5 редкостей)</button>
@@ -131,55 +131,57 @@ function RaritiesView() {
       </div>
 
       <div style={cardStyle}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Цвет</th><th style={th}>Порядок</th><th style={th}>Активна</th><th style={th}></th></tr></thead>
-          <tbody>
-            {list.map(r => (
-              <tr key={r.id} style={tbodyRow}>
-                <td style={td}>{r.id}</td>
-                <td style={td}><code style={{ color: '#22d3ee' }}>{r.code}</code></td>
-                <td style={td}>
-                  {editingId === r.id ? (
-                    <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} style={inp(160)} />
-                  ) : (
-                    <span style={{ color: r.color, fontWeight: 700 }}>● {r.name}</span>
-                  )}
-                </td>
-                <td style={td}>
-                  {editingId === r.id ? (
-                    <input type="color" value={editForm.color} onChange={e => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 34, height: 26, padding: 1, border: '1px solid #242b52', borderRadius: 6, background: '#0a0e1f', cursor: 'pointer' }} />
-                  ) : (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ display: 'inline-block', width: 22, height: 22, background: r.color, borderRadius: 5, boxShadow: `0 0 8px ${r.color}88` }} />
-                      <code style={{ fontSize: 10, opacity: 0.6 }}>{r.color}</code>
-                    </span>
-                  )}
-                </td>
-                <td style={td}>
-                  {editingId === r.id ? (
-                    <input type="number" value={editForm.sortOrder} onChange={e => setEditForm({ ...editForm, sortOrder: e.target.value })} style={inp(70)} />
-                  ) : r.sortOrder}
-                </td>
-                <td style={td}>
-                  <button onClick={() => toggle(r)} style={{ ...sBtn, background: r.active ? '#22c55e' : '#64748b', color: '#fff' }}>
-                    {r.active ? 'Вкл' : 'Выкл'}
-                  </button>
-                </td>
-                <td style={td}>
-                  {editingId === r.id ? (
-                    <span style={{ display: 'flex', gap: 4 }}>
-                      <button onClick={() => saveEdit(r.id)} style={{ ...sBtn, background: '#22c55e', color: '#fff' }}>Сохранить</button>
-                      <button onClick={() => setEditingId(null)} style={{ ...sBtn, background: '#475569', color: '#fff' }}>Отмена</button>
-                    </span>
-                  ) : (
-                    <button onClick={() => startEdit(r)} style={sBtn}>✎ Изменить</button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div style={{ fontSize: 11, opacity: 0.55, marginTop: 10, lineHeight: 1.5 }}>
+        <div style={tableScroll}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Цвет</th><th style={th}>Порядок</th><th style={th}>Активна</th><th style={th}></th></tr></thead>
+            <tbody>
+              {list.map(r => (
+                <tr key={r.id} style={tbodyRow}>
+                  <td style={td}>{r.id}</td>
+                  <td style={td}><code style={{ color: '#22d3ee' }}>{r.code}</code></td>
+                  <td style={td}>
+                    {editingId === r.id ? (
+                      <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })} style={inp(160)} />
+                    ) : (
+                      <span style={{ color: r.color, fontWeight: 700 }}>● {r.name}</span>
+                    )}
+                  </td>
+                  <td style={td}>
+                    {editingId === r.id ? (
+                      <input type="color" value={editForm.color} onChange={e => setEditForm({ ...editForm, color: e.target.value })} style={{ width: 34, height: 26, padding: 1, border: '1px solid #242b52', borderRadius: 6, background: '#0a0e1f', cursor: 'pointer' }} />
+                    ) : (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ display: 'inline-block', width: 22, height: 22, background: r.color, borderRadius: 5, boxShadow: `0 0 8px ${r.color}88` }} />
+                        <code style={{ fontSize: 12, opacity: 0.6 }}>{r.color}</code>
+                      </span>
+                    )}
+                  </td>
+                  <td style={td}>
+                    {editingId === r.id ? (
+                      <input type="number" value={editForm.sortOrder} onChange={e => setEditForm({ ...editForm, sortOrder: e.target.value })} style={inp(70)} />
+                    ) : r.sortOrder}
+                  </td>
+                  <td style={td}>
+                    <button onClick={() => toggle(r)} style={{ ...sBtn, background: r.active ? '#22c55e' : '#64748b', color: '#0b0d12' }}>
+                      {r.active ? 'Вкл' : 'Выкл'}
+                    </button>
+                  </td>
+                  <td style={td}>
+                    {editingId === r.id ? (
+                      <span style={{ display: 'flex', gap: 4 }}>
+                        <button onClick={() => saveEdit(r.id)} style={{ ...sBtn, background: '#22c55e', color: '#0b0d12' }}>Сохранить</button>
+                        <button onClick={() => setEditingId(null)} style={{ ...sBtn, background: '#475569', color: '#fff' }}>Отмена</button>
+                      </span>
+                    ) : (
+                      <button onClick={() => startEdit(r)} style={sBtn}>✎ Изменить</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div style={{ fontSize: 12, opacity: 0.55, marginTop: 10, lineHeight: 1.5 }}>
           «Порядок» — от обычных к редким (чем больше, тем ценнее). Порядок влияет на шкалу шансов
           в кейсах и на гарантию Pity: редкости с порядком ≥ заданного считаются «редкими».
         </div>
@@ -267,44 +269,46 @@ function ItemsView() {
       )}
 
       <div style={cardStyle}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Категория</th><th style={th}>Редкость</th><th style={th}>Цена</th><th style={th}>SB</th><th style={th}>Магазин</th><th style={th}>Архив</th><th style={th}></th></tr></thead>
-          <tbody>
-            {items.map(it => (
-              <tr key={it.id} style={tbodyRow}>
-                <td style={td}>{it.id}</td>
-                <td style={td}><code style={{ fontSize: 11, color: '#22d3ee' }}>{it.code}</code></td>
-                <td style={td}>{it.name}</td>
-                <td style={{ ...td, fontSize: 11 }}>{it.category}</td>
-                <td style={{ ...td, color: it.rarityColor || '#888' }}>{it.rarityName || '—'}</td>
-                <td style={td}>{it.price ?? '—'}</td>
-                <td style={td}>{it.soulbound ? '✓' : ''}</td>
-                <td style={td}><button onClick={() => toggleShop(it)} style={sBtn}>{it.inShop ? 'Вкл' : 'Выкл'}</button></td>
-                <td style={td}>{it.archivedAt ? '🗄' : ''}</td>
-                <td style={td}>
-                  {!it.archivedAt && (
-                    <>
-                      <button onClick={() => { setEditing(it); setShowForm(true); }} style={{ ...sBtn, background: '#8b5cf6', color: '#fff', marginRight: 4 }}>✎</button>
-                      <button onClick={() => archive(it)} style={{ ...sBtn, background: '#f87171', color: '#fff' }}>Архив</button>
-                    </>
-                  )}
-                  {it.archivedAt && (
-                    <button
-                      onClick={async () => {
-                        if (!confirm(`Удалить «${it.name}» НАВСЕГДА?`)) return;
-                        try {
-                          await api(`/api/admin/items/${it.id}/permanent?force=1`, { method: 'DELETE' });
-                          await load();
-                        } catch (e: any) { alert(e.message); }
-                      }}
-                      style={{ ...sBtn, background: '#7f1d1d', color: '#fff' }}
-                    >Удалить</button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div style={tableScroll}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr style={theadRow}><th style={th}>ID</th><th style={th}>Code</th><th style={th}>Название</th><th style={th}>Категория</th><th style={th}>Редкость</th><th style={th}>Цена</th><th style={th}>SB</th><th style={th}>Магазин</th><th style={th}>Архив</th><th style={th}></th></tr></thead>
+            <tbody>
+              {items.map(it => (
+                <tr key={it.id} style={tbodyRow}>
+                  <td style={td}>{it.id}</td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}><code style={{ fontSize: 12, color: '#22d3ee' }}>{it.code}</code></td>
+                  <td style={td}>{it.name}</td>
+                  <td style={{ ...td, fontSize: 12, overflowWrap: 'anywhere' }}>{it.category}</td>
+                  <td style={{ ...td, color: it.rarityColor || '#888' }}>{it.rarityName || '—'}</td>
+                  <td style={td}>{it.price ?? '—'}</td>
+                  <td style={td}>{it.soulbound ? '✓' : ''}</td>
+                  <td style={td}><button onClick={() => toggleShop(it)} style={sBtn}>{it.inShop ? 'Вкл' : 'Выкл'}</button></td>
+                  <td style={td}>{it.archivedAt ? '🗄' : ''}</td>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                    {!it.archivedAt && (
+                      <>
+                        <button onClick={() => { setEditing(it); setShowForm(true); }} style={{ ...sBtn, background: '#8b5cf6', color: '#0b0d12', marginRight: 4 }}>✎</button>
+                        <button onClick={() => archive(it)} style={{ ...sBtn, background: '#f87171', color: '#0b0d12' }}>Архив</button>
+                      </>
+                    )}
+                    {it.archivedAt && (
+                      <button
+                        onClick={async () => {
+                          if (!confirm(`Удалить «${it.name}» НАВСЕГДА?`)) return;
+                          try {
+                            await api(`/api/admin/items/${it.id}/permanent?force=1`, { method: 'DELETE' });
+                            await load();
+                          } catch (e: any) { alert(e.message); }
+                        }}
+                        style={{ ...sBtn, background: '#7f1d1d', color: '#fff' }}
+                      >Удалить</button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
@@ -420,13 +424,13 @@ function ItemForm({ initial, rarities, modules, onRaritiesChanged, onCancel, onS
                 <button key={c.id} onClick={() => setCat(c.id)} style={{
                   padding: '8px 12px', fontSize: 12, fontWeight: 600,
                   background: form.category === c.id ? 'linear-gradient(90deg,#22d3ee,#8b5cf6)' : '#12172e',
-                  color: form.category === c.id ? '#fff' : '#a9b2cc',
+                  color: form.category === c.id ? '#06121a' : '#a9b2cc',
                   border: form.category === c.id ? 'none' : '1px solid #242b52',
                   borderRadius: 8, cursor: 'pointer',
                 }}>{c.label}</button>
               ))}
             </div>
-            {catMeta && <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>{catMeta.previewHint}</div>}
+            {catMeta && <div style={{ fontSize: 12, opacity: 0.6, marginTop: 6 }}>{catMeta.previewHint}</div>}
           </div>
 
           {/* ВИЗУАЛ ПО КАТЕГОРИИ */}
@@ -492,7 +496,7 @@ function ItemForm({ initial, rarities, modules, onRaritiesChanged, onCancel, onS
                   <label style={lbl}>или картинка</label>
                   <input value={cfg.url || ''} onChange={e => setCfg('url', e.target.value)} style={inp()} placeholder="/assets/uploads/…" />
                   <input type="file" accept="image/*" onChange={e => onUpload('url', e.target.files?.[0])}
-                    style={{ marginTop: 6, fontSize: 11, color: '#a9b2cc' }} />
+                    style={{ marginTop: 6, fontSize: 12, color: '#a9b2cc' }} />
                 </div>
               </div>
             )}
@@ -511,7 +515,7 @@ function ItemForm({ initial, rarities, modules, onRaritiesChanged, onCancel, onS
                 </div>
                 <div>
                   <label style={lbl}>Свечение</label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, height: 38, fontSize: 13 }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, height: 38, fontSize: 14 }}>
                     <input type="checkbox" checked={cfg.glow !== false}
                       onChange={e => setCfg('glow', e.target.checked)} /> Вкл
                   </label>
@@ -544,17 +548,17 @@ function ItemForm({ initial, rarities, modules, onRaritiesChanged, onCancel, onS
                   <option value="">— без редкости —</option>
                   {rarities.map(r => <option key={r.id} value={r.id}>{r.name} (порядок {r.sortOrder})</option>)}
                 </select>
-                <button onClick={() => setQuickRarity(!quickRarity)} style={{ ...sBtn, background: '#8b5cf6', color: '#fff', flexShrink: 0 }}>
+                <button onClick={() => setQuickRarity(!quickRarity)} style={{ ...sBtn, background: '#8b5cf6', color: '#0b0d12', flexShrink: 0 }}>
                   + Редкость
                 </button>
               </div>
               {quickRarity && (
                 <div style={{ marginTop: 8, padding: 10, background: '#0a0e1f', borderRadius: 10, border: '1px solid #8b5cf655' }}>
-                  <div style={{ fontSize: 11, fontWeight: 700, color: '#c4b5fd', marginBottom: 6 }}>Новая редкость (код — автоматически)</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: '#c4b5fd', marginBottom: 6 }}>Новая редкость (код — автоматически)</div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     <input placeholder="Название" value={qrName} onChange={e => setQrName(e.target.value)} style={{ ...inp(), flex: 1, minWidth: 120 }} />
                     <input type="color" value={qrColor} onChange={e => setQrColor(e.target.value)} style={{ width: 38, height: 36, padding: 2, border: '1px solid #242b52', borderRadius: 8, background: '#0a0e1f', cursor: 'pointer' }} />
-                    <button onClick={createQuickRarity} disabled={!qrName.trim()} style={{ ...sBtn, background: '#22c55e', color: '#fff' }}>Создать</button>
+                    <button onClick={createQuickRarity} disabled={!qrName.trim()} style={{ ...sBtn, background: '#22c55e', color: '#0b0d12' }}>Создать</button>
                   </div>
                   <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
                     {['#94a3b8', '#3b82f6', '#a855f7', '#f59e0b', '#ef4444', '#ec4899'].map(c => (
@@ -585,10 +589,10 @@ function ItemForm({ initial, rarities, modules, onRaritiesChanged, onCancel, onS
           </div>
 
           <div style={{ display: 'flex', gap: 16, marginBottom: 14 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
               <input type="checkbox" checked={form.inShop} onChange={e => setForm({ ...form, inShop: e.target.checked })} /> В магазине
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
               <input type="checkbox" checked={form.soulbound} onChange={e => setForm({ ...form, soulbound: e.target.checked })} /> Soulbound
             </label>
           </div>
@@ -608,10 +612,10 @@ function ItemForm({ initial, rarities, modules, onRaritiesChanged, onCancel, onS
             minHeight: 240,
           }}>
             <PreviewLive category={form.category} config={form.previewConfig} name={form.name} />
-            <div style={{ fontSize: 13, opacity: 0.8, textAlign: 'center' }}>{form.name || 'Название предмета'}</div>
-            <div style={{ fontSize: 11, opacity: 0.55 }}>{catMeta?.label}</div>
+            <div style={{ fontSize: 14, opacity: 0.8, textAlign: 'center' }}>{form.name || 'Название предмета'}</div>
+            <div style={{ fontSize: 12, opacity: 0.55 }}>{catMeta?.label}</div>
           </div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginTop: 10, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12, opacity: 0.55, marginTop: 10, lineHeight: 1.5 }}>
             Так предмет увидят игроки в магазине, инвентаре и при открытии кейса.
           </div>
         </div>
@@ -670,7 +674,7 @@ function ThemeFields({ cfg, modules, setCfg, setCfgEffect, onUpload }: any) {
         <label style={lbl}>Фоновая картинка (локальная, /assets/uploads/…)</label>
         <div style={{ display: 'flex', gap: 8 }}>
           <input value={cfg.bgImage || ''} onChange={e => setCfg('bgImage', e.target.value)} style={inp()} placeholder="/assets/uploads/…" />
-          <input type="file" accept="image/*" onChange={e => onUpload('bgImage', e.target.files?.[0])} style={{ fontSize: 11 }} />
+          <input type="file" accept="image/*" onChange={e => onUpload('bgImage', e.target.files?.[0])} style={{ fontSize: 12 }} />
         </div>
         <label style={{ ...lbl, marginTop: 6 }}>Оверлей на фон (rgba)</label>
         <input value={cfg.bgOverlay || 'rgba(0,0,0,0.35)'} onChange={e => setCfg('bgOverlay', e.target.value)} style={inp()} />
@@ -769,7 +773,7 @@ function PreviewLive({ category, config, name }: any) {
         padding: 12, display: 'flex', flexDirection: 'column', gap: 6, color: textColor,
       }}>
         <div style={{ height: 6, borderRadius: 3, background: accent, width: '55%', boxShadow: `0 0 8px ${accent}` }} />
-        <div style={{ height: 4, borderRadius: 2, background: accent, opacity: 0.5, width: '80%' }} />
+        <div style={{ height: 4, borderRadius: 2, background: accent, opacity: 0.6, width: '80%' }} />
         <div style={{
           flex: 1, borderRadius: Math.max(4, radius - 4),
           background: config.effects?.glassmorphism ? `${cardBg}cc` : cardBg,
@@ -779,7 +783,7 @@ function PreviewLive({ category, config, name }: any) {
         }} />
         <div style={{
           padding: '4px 10px', borderRadius: 6, background: `linear-gradient(90deg,${accent},${gradient})`,
-          color: '#fff', fontSize: 11, fontWeight: 700, alignSelf: 'flex-start',
+          color: '#fff', fontSize: 12, fontWeight: 700, alignSelf: 'flex-start',
         }}>{config.appliesTo && config.appliesTo !== 'global' ? `для ${config.appliesTo}` : 'глобальная'}</div>
       </div>
     );
@@ -814,26 +818,28 @@ const cardStyle: CSSProperties = {
   background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
   border: '1px solid #1f2544', borderRadius: 18, padding: 18,
 };
-const theadRow: CSSProperties = { textAlign: 'left', opacity: 0.6, fontSize: 11 };
+const theadRow: CSSProperties = { textAlign: 'left', fontSize: 12 };
 const tbodyRow: CSSProperties = { borderTop: '1px solid #1a2040', fontSize: 12 };
-const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
-const td: CSSProperties = { padding: '9px 10px' };
-const lbl: CSSProperties = { display: 'block', fontSize: 11, opacity: 0.6, marginBottom: 4 };
+const th: CSSProperties = { padding: '8px 8px', fontWeight: 600 };
+const td: CSSProperties = { padding: '8px 8px' };
+/** Таблица прокручивается внутри карточки, если колонки не помещаются в узкой области содержимого */
+const tableScroll: CSSProperties = { overflowX: 'auto' };
+const lbl: CSSProperties = { display: 'block', fontSize: 12, opacity: 0.6, marginBottom: 4 };
 const seg = (active: boolean): CSSProperties => ({
-  flex: 1, padding: 10, fontSize: 13, fontWeight: 700, border: 'none', borderRadius: 8, cursor: 'pointer',
+  flex: 1, padding: 10, fontSize: 14, fontWeight: 700, border: 'none', borderRadius: 8, cursor: 'pointer',
   background: active ? 'linear-gradient(90deg,#22d3ee,#8b5cf6)' : 'transparent',
-  color: active ? '#fff' : '#a9b2cc',
+  color: active ? '#06121a' : '#a9b2cc',
 });
 const inp = (w?: number): CSSProperties => ({
-  padding: 10, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5',
+  padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5',
   border: '1px solid #242b52', borderRadius: 9, outline: 'none', width: w ?? '100%',
 });
 const btn: CSSProperties = {
-  padding: '10px 18px', fontSize: 13, fontWeight: 700,
-  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff',
+  padding: '10px 18px', fontSize: 14, fontWeight: 700,
+  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a',
   border: 'none', borderRadius: 9, cursor: 'pointer',
 };
 const sBtn: CSSProperties = {
-  padding: '6px 10px', fontSize: 11, fontWeight: 700,
+  padding: '6px 10px', fontSize: 12, fontWeight: 700,
   background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer',
 };

@@ -73,7 +73,7 @@ function TransactionsView() {
             <tr key={t.id}>
               <td>{t.id}</td>
               <td>{new Date(t.createdAt).toLocaleString()}</td>
-              <td>{t.userNick} <span style={{ opacity: 0.5 }}>#{t.userId}</span></td>
+              <td>{t.userNick} <span style={{ opacity: 0.6 }}>#{t.userId}</span></td>
               <td style={{ fontWeight: 600, color: t.amount > 0 ? '#4ade80' : '#f87171' }}>{t.amount > 0 ? '+' : ''}{t.amount}</td>
               <td>{t.balanceAfter}</td>
               <td>{t.reason}</td>
@@ -123,7 +123,7 @@ function OpeningsView() {
             <tr key={o.id}>
               <td>{o.id}</td>
               <td>{new Date(o.createdAt).toLocaleString()}</td>
-              <td>{o.userNick} <span style={{ opacity: 0.5 }}>#{o.userId}</span></td>
+              <td>{o.userNick} <span style={{ opacity: 0.6 }}>#{o.userId}</span></td>
               <td>{o.caseName}</td>
               <td>{o.itemName}</td>
               <td><span style={{ color: o.rarityColor }}>{o.rarityName}</span></td>
@@ -144,7 +144,7 @@ function OpeningsView() {
 
       {revokeTarget && (
         <div style={{ marginTop: 12, padding: 12, background: '#1c2030', borderRadius: 8 }}>
-          <div style={{ fontSize: 13, marginBottom: 8 }}>Причина отзыва открытия #{revokeTarget.id}</div>
+          <div style={{ fontSize: 14, marginBottom: 8 }}>Причина отзыва открытия #{revokeTarget.id}</div>
           <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Причина" style={{ ...inp(), width: '100%' }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button onClick={() => setRevokeTarget(null)} style={sBtn}>Отмена</button>
@@ -210,7 +210,7 @@ function SalesView() {
             <tr key={s.id}>
               <td>{s.id}</td>
               <td>{new Date(s.createdAt).toLocaleString()}</td>
-              <td>{s.userNick} <span style={{ opacity: 0.5 }}>#{s.userId}</span></td>
+              <td>{s.userNick} <span style={{ opacity: 0.6 }}>#{s.userId}</span></td>
               <td>{s.itemName}</td>
               <td>{s.quantity}</td>
               <td>{s.unitPrice}</td>
@@ -270,11 +270,11 @@ function AuditView() {
 }
 
 const seg = (active: boolean): CSSProperties => ({
-  flex: 1, padding: 10, fontSize: 13, fontWeight: 600, border: 'none', borderRadius: 8,
+  flex: 1, padding: 10, fontSize: 14, fontWeight: 600, border: 'none', borderRadius: 8,
   background: active ? '#facc15' : 'transparent', color: active ? '#0b0d12' : '#e8e6e1', cursor: 'pointer',
 });
 const inp = (w?: number): CSSProperties => ({
-  padding: 10, fontSize: 13, background: '#0b0d12', color: '#e8e6e1',
+  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
   border: '1px solid #2a3042', borderRadius: 8, outline: 'none', width: w,
 });
 const btn: CSSProperties = { padding: '10px 16px', fontSize: 14, fontWeight: 600, background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 8, cursor: 'pointer' };
@@ -371,33 +371,33 @@ function ChronicleView() {
     <div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, marginBottom: 12 }}>
         <div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 4 }}>Дата с</div>
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 4 }}>Дата с</div>
           <input type="date" value={from} onChange={e => setFrom(e.target.value)} style={{ ...inp(), width: '100%' }} />
         </div>
         <div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 4 }}>Дата по</div>
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 4 }}>Дата по</div>
           <input type="date" value={to} onChange={e => setTo(e.target.value)} style={{ ...inp(), width: '100%' }} />
         </div>
         <div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 4 }}>Игра</div>
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 4 }}>Игра</div>
           <select value={game} onChange={e => setGame(e.target.value)} style={{ ...inp(), width: '100%' }}>
             <option value="">все игры</option>
             {modules.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </div>
         <div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 4 }}>Тип события</div>
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 4 }}>Тип события</div>
           <select value={type} onChange={e => setType(e.target.value)} style={{ ...inp(), width: '100%' }}>
             <option value="">все типы</option>
             {EVENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
           </select>
         </div>
         <div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 4 }}>ID игрока</div>
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 4 }}>ID игрока</div>
           <input value={playerId} onChange={e => setPlayerId(e.target.value.replace(/\D/g, ''))} placeholder="userId" style={{ ...inp(), width: '100%' }} />
         </div>
         <div>
-          <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 4 }}>Поиск</div>
+          <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 4 }}>Поиск</div>
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="ник, название…" style={{ ...inp(), width: '100%' }} />
         </div>
       </div>
@@ -426,7 +426,7 @@ function ChronicleView() {
                   <td style={{ whiteSpace: 'nowrap' }}>{new Date(ev.ts).toLocaleString()}</td>
                   <td>
                     <span style={{
-                      padding: '2px 8px', fontSize: 10, fontWeight: 700,
+                      padding: '2px 8px', fontSize: 12, fontWeight: 700,
                       background: `${meta.color}22`, color: meta.color,
                       borderRadius: 6, border: `1px solid ${meta.color}55`, whiteSpace: 'nowrap',
                     }}>{meta.label}</span>
@@ -441,16 +441,16 @@ function ChronicleView() {
                     {!ev.matchId && !ev.roomId && !ev.tournamentId && '—'}
                   </td>
                   <td>{ev.actorNick || ev.targetNick || '—'}</td>
-                  <td style={{ opacity: 0.5 }}>{isOpen ? '▲' : '▼'}</td>
+                  <td style={{ opacity: 0.6 }}>{isOpen ? '▲' : '▼'}</td>
                 </tr>
                 {isOpen && (
                   <tr>
                     <td colSpan={7} style={{ background: '#0b0d12' }}>
                       <div style={{ padding: '6px 4px' }}>
-                        <div style={{ fontSize: 11, opacity: 0.55, marginBottom: 6 }}>Полезная нагрузка события</div>
+                        <div style={{ fontSize: 12, opacity: 0.55, marginBottom: 6 }}>Полезная нагрузка события</div>
                         {renderPayload(ev)}
                         <pre style={{
-                          margin: '8px 0 0', fontSize: 11, lineHeight: 1.5, color: '#9fb4d8',
+                          margin: '8px 0 0', fontSize: 12, lineHeight: 1.5, color: '#9fb4d8',
                           background: '#0b0d12', border: '1px solid #2a3042', borderRadius: 8,
                           padding: 10, overflowX: 'auto', maxHeight: 280, overflowY: 'auto',
                         }}>{JSON.stringify(ev.payload ?? {}, null, 2)}</pre>
@@ -462,7 +462,7 @@ function ChronicleView() {
             );
           })}
           {events.length === 0 && !loading && (
-            <tr><td colSpan={7} style={{ textAlign: 'center', opacity: 0.5, padding: 20 }}>Событий нет</td></tr>
+            <tr><td colSpan={7} style={{ textAlign: 'center', opacity: 0.6, padding: 20 }}>Событий нет</td></tr>
           )}
         </tbody>
       </table>
@@ -493,7 +493,7 @@ function renderPayload(ev: any) {
     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
       {arr.map((x, i) => (
         <span key={i} style={{
-          padding: '2px 8px', fontSize: 11, background: `${color}18`, color,
+          padding: '2px 8px', fontSize: 12, background: `${color}18`, color,
           border: `1px solid ${color}44`, borderRadius: 6,
         }}>{fmt(x)}</span>
       ))}
@@ -506,7 +506,7 @@ function renderPayload(ev: any) {
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
           {chips.map((c, i) => (
             <span key={i} style={{
-              padding: '2px 8px', fontSize: 11, background: 'rgba(148,163,184,0.12)',
+              padding: '2px 8px', fontSize: 12, background: 'rgba(148,163,184,0.12)',
               color: c.color || '#a9b2cc', border: '1px solid rgba(148,163,184,0.25)', borderRadius: 6,
             }}>{c.label}: <b>{c.value}</b></span>
           ))}

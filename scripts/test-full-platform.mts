@@ -273,10 +273,17 @@ try {
   ok('выдача валюты админом работает', meBefore === 50000, 'balance=' + meBefore);
 
   // на чистой БД магазин пуст — админ создаёт редкости и товары (как в реальном сценарии)
-  const rar1 = await api('/api/admin/items/rarities', { method: 'POST', body: JSON.stringify({ code: 'common', name: 'Обычный', color: '#94a3b8', sortOrder: 1 }) }, adminCk);
-  ok('админ создаёт редкость «Обычный»', rar1.status === 200 && rar1.data.rarity?.id, JSON.stringify(rar1.data));
+  // 5 стандартных редкостей (Обычная…Мифическая) сидируются при старте сервера,
+  // поэтому «Обычный» уже есть: создание даст CONFLICT — берём существующую
+  let rar1 = await api('/api/admin/items/rarities', { method: 'POST', body: JSON.stringify({ code: 'common', name: 'Обычный', color: '#94a3b8', sortOrder: 1 }) }, adminCk);
+  let r1id = rar1.data.rarity?.id;
+  if (rar1.status !== 200 || !r1id) {
+    const list = await api('/api/admin/items/rarities', {}, adminCk);
+    r1id = (list.data.rarities || []).find((r: any) => r.code === 'common')?.id;
+    rar1 = { status: r1id ? 200 : rar1.status, data: { rarity: { id: r1id }, note: 'сидирована при старте', conflict: rar1.data } } as any;
+  }
+  ok('редкость «Обычный» доступна (создана админом или сидирована при старте)', !!r1id, JSON.stringify(rar1.data));
   const rar2 = await api('/api/admin/items/rarities', { method: 'POST', body: JSON.stringify({ code: 'legendary', name: 'Легендарный', color: '#f59e0b', sortOrder: 5 }) }, adminCk);
-  const r1id = rar1.data.rarity?.id;
   const keyItem = await api('/api/admin/items', { method: 'POST', body: JSON.stringify({ code: 'key_chest', name: 'Ключ сундука', category: 'key', price: 100, inShop: true, rarityId: r1id }) }, adminCk);
   ok('админ создаёт ключ в магазине', keyItem.status === 200 && keyItem.data.item?.id, JSON.stringify(keyItem.data));
   const prizeItem = await api('/api/admin/items', { method: 'POST', body: JSON.stringify({ code: 'prize_hat', name: 'Шапка горца', category: 'avatar', price: 50, inShop: true, rarityId: r1id }) }, adminCk);
@@ -472,8 +479,11 @@ try {
   const aliveSock = sockets.get(mafiaIdx);
   const betDead = await emitAck(deadSock, 'bet:place', { prediction: 'mafia', stake: 10 });
   ok('МЁРТВЫЙ может поставить (окно ставок)', betDead?.ok === true, JSON.stringify(betDead));
+  // payoutPct — процент ВЫИГРЫША (приз = ставка × (1 + payoutPct/100)), умножается
+  // на коэффициент ночи, поэтому может быть больше 100 (например, 160 = +160%)
   ok('ночной алгоритм: процент зафиксирован в момент ставки',
-     typeof betDead?.bet?.payoutPct === 'number' && betDead.bet.payoutPct > 0 && betDead.bet.payoutPct <= 100,
+     typeof betDead?.bet?.payoutPct === 'number' && betDead.bet.payoutPct > 0 && betDead.bet.payoutPct <= 1000
+       && typeof betDead.bet.dayNumber === 'number' && betDead.bet.dayNumber >= 1,
      'payoutPct=' + betDead?.bet?.payoutPct + ' day=' + betDead?.bet?.dayNumber);
   const betAlive = await emitAck(aliveSock, 'bet:place', { prediction: 'mafia', stake: 10 });
   ok('ЖИВОЙ не может ставить во время игры', betAlive?.ok === false, JSON.stringify(betAlive));
@@ -528,8 +538,9 @@ try {
   const mvpEv = mvpResult ?? await waitEvent(sockets.get(0), 'match:mvp-result', 8000).catch(() => null);
   ok('MVP объявлен автоматически (match:mvp-result)', !!mvpEv, JSON.stringify(mvpEv ?? {}));
   if (mvpEv?.mvp) {
-    ok('у MVP есть многофакторный рейтинг и факторы', typeof mvpEv.mvp.rating === 'number' && (mvpEv.mvp.topFactors ?? []).length >= 1,
-      'rating=' + mvpEv.mvp.rating + ' factors=' + JSON.stringify(mvpEv.mvp.topFactors ?? []));
+    // Контракт MVP: total — сумма баллов алгоритмов, parts — [{key,label,value}] (так читают ТВ и телефон)
+    ok('у MVP есть многофакторный рейтинг и факторы', typeof mvpEv.mvp.total === 'number' && mvpEv.mvp.total > 0 && Array.isArray(mvpEv.mvp.parts) && mvpEv.mvp.parts.length >= 1,
+      'total=' + mvpEv.mvp.total + ' parts=' + JSON.stringify(mvpEv.mvp.parts ?? []).slice(0, 200));
     ok('у MVP больше нет поля «голоса»', mvpEv.mvp.votes === undefined, 'votes=' + mvpEv.mvp.votes);
   }
   // события awards:vote больше не существует — голосование за MVP отменено:

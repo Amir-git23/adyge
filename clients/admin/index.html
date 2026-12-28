@@ -2,14 +2,32 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <title>Адыгэ — Админка</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Адыгэ — Панель ведущего</title>
     <style>
-      html, body, #root { height: 100%; margin: 0; background: #0b0d12; color: #e8e6e1; font-family: system-ui, -apple-system, sans-serif; }
+      :root {
+        /* Бренд и заголовки разделов */
+        --font-display: 'Philosopher', 'PT Serif', Georgia, serif;
+        /* Весь интерфейс: таблицы, формы, навигация */
+        --font-body: 'Golos Text', 'Segoe UI', system-ui, sans-serif;
+      }
+      html { color-scheme: dark; }
+      html, body, #root {
+        height: 100%; margin: 0;
+        background: #080b16; color: #e8ecf5;
+        font-family: var(--font-body); font-size: 14px; line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+      }
       * { box-sizing: border-box; }
+      /* Элементы форм не наследуют шрифт по умолчанию — принудительно */
+      button, input, select, textarea { font: inherit; }
       button { cursor: pointer; }
+      h1, h2, h3, h4 {
+        font-family: var(--font-display); font-weight: 700; line-height: 1.2; margin-top: 0;
+      }
       table { border-collapse: collapse; width: 100%; }
       th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #2a3042; font-size: 14px; }
-      th { opacity: 0.6; font-weight: 500; }
+      th { color: #9aa3bd; font-weight: 500; }
     </style>
   </head>
   <body>

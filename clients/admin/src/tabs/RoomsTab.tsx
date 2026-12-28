@@ -171,7 +171,7 @@ function FragmentRow({
             {r.status === 'lobby' && (
               <>
                 <button onClick={onStart} style={{ ...smallBtn, background: '#4ade80' }}>Старт</button>
-                <button onClick={onSettings} style={{ ...smallBtn, background: '#a855f7', color: '#fff' }}>
+                <button onClick={onSettings} style={{ ...smallBtn, background: '#a855f7', color: '#0b0d12' }}>
                   ⚙ Настройки
                 </button>
               </>
@@ -237,7 +237,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
 
   if (!isAul) {
     return (
-      <div style={{ fontSize: 13, opacity: 0.7 }}>
+      <div style={{ fontSize: 14, opacity: 0.7 }}>
         Для этой игры специализированных настроек нет. Настройки можно задать JSON-ом при создании.
       </div>
     );
@@ -488,7 +488,7 @@ const sectionTitleStyle: CSSProperties = {
 };
 
 const sectionHintStyle: CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   opacity: 0.65,
   marginBottom: 10,
   lineHeight: 1.5,
@@ -497,7 +497,7 @@ const sectionHintStyle: CSSProperties = {
 function NumField({ label, value, min, max, onChange }: any) {
   return (
     <div>
-      <label style={{ display: 'block', fontSize: 11, opacity: 0.6, marginBottom: 4 }}>{label}</label>
+      <label style={{ display: 'block', fontSize: 12, opacity: 0.6, marginBottom: 4 }}>{label}</label>
       <input
         type="number"
         min={min}
@@ -507,7 +507,7 @@ function NumField({ label, value, min, max, onChange }: any) {
           const n = parseInt(e.target.value, 10);
           onChange(Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : min);
         }}
-        style={{ width: '100%', padding: 8, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
+        style={{ width: '100%', padding: 8, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
       />
     </div>
   );
@@ -523,8 +523,8 @@ function BoolField({ label, hint, checked, onChange }: { label: string; hint?: s
         style={{ marginTop: 3, width: 16, height: 16, cursor: 'pointer' }}
       />
       <div>
-        <div style={{ fontSize: 13, fontWeight: 600 }}>{label}</div>
-        {hint && <div style={{ fontSize: 11, opacity: 0.55, marginTop: 2, lineHeight: 1.4 }}>{hint}</div>}
+        <div style={{ fontSize: 14, fontWeight: 600 }}>{label}</div>
+        {hint && <div style={{ fontSize: 12, opacity: 0.55, marginTop: 2, lineHeight: 1.4 }}>{hint}</div>}
       </div>
     </div>
   );
@@ -584,13 +584,13 @@ function VoiceSettingsSection({ form, set }: { form: any; set: (k: string, v: an
       {form.voiceEnabled && (
         <>
           <div style={{ marginBottom: 12 }}>
-            <label style={{ display: 'block', fontSize: 11, opacity: 0.6, marginBottom: 4 }}>
+            <label style={{ display: 'block', fontSize: 12, opacity: 0.6, marginBottom: 4 }}>
               Голос (пусто — авто, лучший русский голос системы на ТВ)
             </label>
             <select
               value={form.voiceName || ''}
               onChange={e => set('voiceName', e.target.value)}
-              style={{ width: '100%', padding: 10, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
+              style={{ width: '100%', padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, outline: 'none' }}
             >
               <option value="">Авто</option>
               {voices.map(v => (
@@ -599,7 +599,7 @@ function VoiceSettingsSection({ form, set }: { form: any; set: (k: string, v: an
                 </option>
               ))}
             </select>
-            <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>
+            <div style={{ fontSize: 12, opacity: 0.55, marginTop: 4 }}>
               {!speechSupported
                 ? 'В этом браузере нет синтеза речи — список голосов недоступен. Настройки всё равно сохранятся и подействуют на ТВ.'
                 : `Список из этого браузера: найдено голосов ${voices.length}. На ТВ список может отличаться.`}
@@ -619,7 +619,7 @@ function VoiceSettingsSection({ form, set }: { form: any; set: (k: string, v: an
             </button>
           )}
           {tested && (
-            <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>
+            <div style={{ fontSize: 12, opacity: 0.6, marginTop: 6 }}>
               Финальный звук зависит от голосов, установленных на компьютере, к которому подключён ТВ.
             </div>
           )}
@@ -711,11 +711,11 @@ function ModeratorsPanel({ room }: { room: any }) {
         <button onClick={assign} disabled={!selUser} style={smallBtn}>Назначить</button>
       </div>
 
-      {mods.length === 0 && <div style={{ opacity: 0.6, fontSize: 13 }}>Модераторов нет</div>}
+      {mods.length === 0 && <div style={{ opacity: 0.6, fontSize: 14 }}>Модераторов нет</div>}
       {mods.map(m => (
         <div key={m.userId} style={{
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 13,
+          padding: '6px 0', borderBottom: '1px solid #2a3042', fontSize: 14,
         }}>
           <span>{m.nickname} <span style={{ opacity: 0.6 }}>#{m.userId}</span> · <b style={{ color: '#facc15' }}>{m.mode}</b></span>
           <button onClick={() => remove(m.userId)} style={{ ...smallBtn, background: '#f87171' }}>Снять</button>
@@ -726,23 +726,23 @@ function ModeratorsPanel({ room }: { room: any }) {
 }
 
 const inp = (w: number): CSSProperties => ({
-  padding: 10, fontSize: 13, background: '#0b0d12', color: '#e8e6e1',
+  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
   border: '1px solid #2a3042', borderRadius: 8, outline: 'none', width: w,
 });
 const cardStyle: CSSProperties = {
   background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)',
   border: '1px solid #1f2544', borderRadius: 18, padding: 18,
 };
-const theadRow: CSSProperties = { textAlign: 'left', opacity: 0.6, fontSize: 11 };
+const theadRow: CSSProperties = { textAlign: 'left', fontSize: 12 };
 const tbodyRow: CSSProperties = { borderTop: '1px solid #1a2040', fontSize: 12 };
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
 const td: CSSProperties = { padding: '9px 10px' };
 const btn: CSSProperties = {
-  padding: '10px 18px', fontSize: 13, fontWeight: 700,
-  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff',
+  padding: '10px 18px', fontSize: 14, fontWeight: 700,
+  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a',
   border: 'none', borderRadius: 9, cursor: 'pointer',
 };
 const smallBtn: CSSProperties = {
-  padding: '6px 10px', fontSize: 11, fontWeight: 700,
+  padding: '6px 10px', fontSize: 12, fontWeight: 700,
   background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer',
 };

@@ -70,7 +70,7 @@ function draftFromGuide(g: Guide): Draft {
 }
 
 const inputS: React.CSSProperties = {
-  width: '100%', padding: '9px 12px', fontSize: 13,
+  width: '100%', padding: '9px 12px', fontSize: 14,
   background: '#0a0e1f', color: '#e8ecf5',
   border: '1px solid #242b52', borderRadius: 8, outline: 'none', boxSizing: 'border-box',
 };
@@ -165,7 +165,7 @@ export function GuidesTab() {
         </button>
       </div>
 
-      {msg && <div style={{ padding: '8px 14px', background: '#14532d', borderRadius: 8, marginBottom: 12, fontSize: 13 }}>{msg}</div>}
+      {msg && <div style={{ padding: '8px 14px', background: '#14532d', borderRadius: 8, marginBottom: 12, fontSize: 14 }}>{msg}</div>}
 
       {loading && <div style={{ opacity: 0.6 }}>Загрузка…</div>}
 
@@ -250,7 +250,7 @@ export function GuidesTab() {
 
           {/* Предпросмотр «как увидит игрок» */}
           <div style={{ marginTop: 16, padding: 14, borderRadius: 12, background: '#0a0e1f', border: '1px solid #242b52' }}>
-            <div style={{ fontSize: 11, opacity: 0.6, letterSpacing: 1, marginBottom: 8 }}>ПРЕДПРОСМОТР (как увидит игрок)</div>
+            <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, marginBottom: 8 }}>ПРЕДПРОСМОТР (как увидит игрок)</div>
             <div style={{ border: `1px solid ${draft.color}66`, borderRadius: 12, padding: 14 }}>
               <div style={{ fontSize: 16, fontWeight: 800, color: draft.color }}>{draft.title || 'Название'}</div>
               {draft.subtitle && <div style={{ fontSize: 12, opacity: 0.7 }}>{draft.subtitle}</div>}
@@ -287,13 +287,13 @@ function Section({ title, guides, onEdit, onDelete, onToggle }: {
 }) {
   return (
     <div style={{ marginBottom: 22 }}>
-      <div style={{ fontSize: 13, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>{title}</div>
+      <div style={{ fontSize: 14, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>{title}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {guides.map(g => (
           <div key={g.id} style={{
             display: 'flex', alignItems: 'center', gap: 12,
             padding: '10px 14px', background: '#12172e', border: '1px solid #242b52', borderRadius: 10,
-            opacity: g.active ? 1 : 0.5,
+            opacity: g.active ? 1 : 0.55,
           }}>
             <div style={{
               width: 34, height: 34, borderRadius: 9, flexShrink: 0,
@@ -303,9 +303,9 @@ function Section({ title, guides, onEdit, onDelete, onToggle }: {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: 14 }}>
                 {g.title}
-                <span style={{ fontSize: 10, opacity: 0.55, marginLeft: 8 }}>{g.code}</span>
-                {g.roleCode && <span style={{ fontSize: 10, opacity: 0.55, marginLeft: 8 }}>роль: {g.roleCode}</span>}
-                {g.language !== 'ru' && <span style={{ fontSize: 10, opacity: 0.55, marginLeft: 8 }}>{g.language}</span>}
+                <span style={{ fontSize: 12, opacity: 0.55, marginLeft: 8 }}>{g.code}</span>
+                {g.roleCode && <span style={{ fontSize: 12, opacity: 0.55, marginLeft: 8 }}>роль: {g.roleCode}</span>}
+                {g.language !== 'ru' && <span style={{ fontSize: 12, opacity: 0.55, marginLeft: 8 }}>{g.language}</span>}
               </div>
               {g.subtitle && <div style={{ fontSize: 12, opacity: 0.6 }}>{g.subtitle}</div>}
             </div>
@@ -314,7 +314,7 @@ function Section({ title, guides, onEdit, onDelete, onToggle }: {
             <button onClick={() => onDelete(g)} style={{ ...miniBtn, background: '#7f1d1d', color: '#fff' }}>Удалить</button>
           </div>
         ))}
-        {guides.length === 0 && <div style={{ opacity: 0.5, fontSize: 13 }}>Пусто</div>}
+        {guides.length === 0 && <div style={{ opacity: 0.6, fontSize: 14 }}>Пусто</div>}
       </div>
     </div>
   );

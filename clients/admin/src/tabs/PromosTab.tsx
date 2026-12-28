@@ -89,7 +89,7 @@ export function PromosTab() {
 }
 
 const inp = (): React.CSSProperties => ({
-  padding: 10, fontSize: 13, background: '#0b0d12', color: '#e8e6e1',
+  padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
   border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
 });
 const btn: React.CSSProperties = { padding: '10px 16px', fontSize: 14, fontWeight: 600, background: '#facc15', color: '#0b0d12', border: 'none', borderRadius: 8 };

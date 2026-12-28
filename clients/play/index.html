@@ -5,9 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
     <title>Адыгэ — Игра</title>
     <style>
-      html, body, #root { height: 100%; margin: 0; background: #0b0d12; color: #e8e6e1; font-family: system-ui, -apple-system, sans-serif; }
+      :root {
+        --font-display: 'Philosopher', 'PT Serif', Georgia, serif;
+        --font-body: 'Golos Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      }
+      html, body, #root { height: 100%; margin: 0; background: #0b0d12; color: #e8e6e1; font-family: var(--font-body); }
+      /* Заголовки экранов — фирменным «старинным» шрифтом */
+      h1, h2, h3 { font-family: var(--font-display); }
       * { box-sizing: border-box; }
-      button { cursor: pointer; }
+      button { cursor: pointer; font-family: inherit; }
     </style>
   </head>
   <body>

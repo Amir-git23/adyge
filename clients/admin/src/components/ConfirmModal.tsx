@@ -42,7 +42,7 @@ export function ConfirmModal({ action, payload, title, onConfirm, onCancel }: {
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000 }}>
       <div style={{ background: '#131722', padding: 24, borderRadius: 16, width: 420, border: '1px solid #2a3042' }}>
         <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>{title || 'Подтверждение действия'}</div>
-        <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 16 }}>
+        <div style={{ fontSize: 14, opacity: 0.7, marginBottom: 16 }}>
           Одноразовый код (действует 60 сек). Введите его для подтверждения.
         </div>
         <div style={{ padding: 16, background: '#0b0d12', borderRadius: 12, textAlign: 'center', marginBottom: 16 }}>

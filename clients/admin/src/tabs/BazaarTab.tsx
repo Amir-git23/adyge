@@ -85,7 +85,7 @@ export function BazaarTab() {
                 <div style={{ fontSize: 12, opacity: 0.7 }}>
                   Цена: {l.pricePerUnit} × {l.quantity} = <b style={{ color: '#22d3ee' }}>{l.totalPrice} жьгъе</b>
                 </div>
-                <div style={{ fontSize: 11, opacity: 0.55, marginTop: 4 }}>
+                <div style={{ fontSize: 12, opacity: 0.55, marginTop: 4 }}>
                   Создано: {new Date(l.createdAt).toLocaleString()}
                 </div>
                 {l.buyerNick && (
@@ -103,11 +103,11 @@ export function BazaarTab() {
                 {l.status === 'pending' && (
                   <>
                     <button onClick={() => approve(l.id)} disabled={busy} style={{ ...sBtn, background: '#4ade80' }}>Одобрить</button>
-                    <button onClick={() => { setRejectId(l.id); setReason(''); }} disabled={busy} style={{ ...sBtn, background: '#f87171', color: '#fff' }}>Отклонить</button>
+                    <button onClick={() => { setRejectId(l.id); setReason(''); }} disabled={busy} style={{ ...sBtn, background: '#f87171', color: '#0b0d12' }}>Отклонить</button>
                   </>
                 )}
                 {l.status === 'active' && (
-                  <button onClick={() => revoke(l.id)} style={{ ...sBtn, background: '#f87171', color: '#fff' }}>Отозвать</button>
+                  <button onClick={() => revoke(l.id)} style={{ ...sBtn, background: '#f87171', color: '#0b0d12' }}>Отозвать</button>
                 )}
               </div>
             </div>
@@ -117,12 +117,12 @@ export function BazaarTab() {
 
       {rejectId !== null && (
         <div style={{ marginTop: 16, padding: 16, background: '#12172e', borderRadius: 12, border: '1px solid #f87171' }}>
-          <div style={{ fontSize: 13, marginBottom: 8 }}>Причина отклонения лота #{rejectId}</div>
+          <div style={{ fontSize: 14, marginBottom: 8 }}>Причина отклонения лота #{rejectId}</div>
           <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Причина" style={inp()} />
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button onClick={() => setRejectId(null)} style={sBtn}>Отмена</button>
             <button onClick={reject} disabled={busy || !reason.trim()}
-              style={{ ...sBtn, background: '#f87171', color: '#fff', opacity: !reason.trim() ? 0.5 : 1 }}>
+              style={{ ...sBtn, background: '#f87171', color: '#0b0d12', opacity: !reason.trim() ? 0.5 : 1 }}>
               Отклонить
             </button>
           </div>
@@ -135,13 +135,13 @@ export function BazaarTab() {
 const seg = (active: boolean): CSSProperties => ({
   padding: '8px 14px', fontSize: 12, fontWeight: 700, border: 'none', borderRadius: 8, cursor: 'pointer',
   background: active ? 'linear-gradient(90deg,#22d3ee,#8b5cf6)' : 'transparent',
-  color: active ? '#fff' : '#a9b2cc',
+  color: active ? '#06121a' : '#a9b2cc',
 });
 const inp = (): CSSProperties => ({
-  width: '100%', padding: 10, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5',
+  width: '100%', padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5',
   border: '1px solid #242b52', borderRadius: 9, outline: 'none',
 });
 const sBtn: CSSProperties = {
-  padding: '6px 10px', fontSize: 11, fontWeight: 700,
+  padding: '6px 10px', fontSize: 12, fontWeight: 700,
   background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer',
 };

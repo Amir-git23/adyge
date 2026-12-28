@@ -85,7 +85,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
 
         {step === 'form' && (
           <>
-            <div style={{ fontSize: 13, lineHeight: 1.6, opacity: 0.85, marginBottom: 12 }}>
+            <div style={{ fontSize: 14, lineHeight: 1.6, opacity: 0.85, marginBottom: 12 }}>
               Текущие данные будут заменены содержимым выбранного <code>.db</code> файла.
               Перед заменой автоматически создаётся safety-копия текущей БД в папке <code>backups/</code>.
             </div>
@@ -111,7 +111,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
               style={inputStyle}
             />
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 14 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, marginTop: 14 }}>
               <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} />
               Я понимаю, что текущие данные будут перезаписаны
             </label>
@@ -133,7 +133,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
 
         {step === 'code' && (
           <>
-            <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 8 }}>
+            <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>
               Одноразовый код (действует до {new Date(expiresAt).toLocaleTimeString()}):
             </div>
             <div style={{
@@ -171,7 +171,7 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
 
         {step === 'done' && (
           <>
-            <div style={{ fontSize: 13, color: '#4ade80', marginBottom: 10 }}>
+            <div style={{ fontSize: 14, color: '#4ade80', marginBottom: 10 }}>
               ✅ Бэкап восстановлен.
             </div>
             {result?.safetyBackup && (
@@ -190,17 +190,17 @@ export function RestoreModal({ onClose, onDone }: { onClose: () => void; onDone:
   );
 }
 
-const lbl: CSSProperties = { display: 'block', fontSize: 11, opacity: 0.6, marginBottom: 4 };
+const lbl: CSSProperties = { display: 'block', fontSize: 12, opacity: 0.6, marginBottom: 4 };
 const inputStyle: CSSProperties = {
   width: '100%', padding: 12, fontSize: 14, background: '#070912', color: '#e8ecf5',
   border: '1px solid #242b52', borderRadius: 10, outline: 'none', boxSizing: 'border-box',
 };
 const btnGhost: CSSProperties = {
-  padding: '10px 16px', fontSize: 13, fontWeight: 600, background: 'transparent',
+  padding: '10px 16px', fontSize: 14, fontWeight: 600, background: 'transparent',
   color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 8, cursor: 'pointer',
 };
 const btnPrimary: CSSProperties = {
-  padding: '10px 16px', fontSize: 13, fontWeight: 700,
-  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff',
+  padding: '10px 16px', fontSize: 14, fontWeight: 700,
+  background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a',
   border: 'none', borderRadius: 8, cursor: 'pointer',
 };

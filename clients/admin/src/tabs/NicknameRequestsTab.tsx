@@ -64,7 +64,7 @@ export function NicknameRequestsTab() {
             <tr key={r.id}>
               <td>{r.id}</td>
               <td>{new Date(r.createdAt).toLocaleString()}</td>
-              <td>{r.currentNickname} <span style={{ opacity: 0.5 }}>#{r.userId}</span></td>
+              <td>{r.currentNickname} <span style={{ opacity: 0.6 }}>#{r.userId}</span></td>
               <td>{r.oldNickname}</td>
               <td style={{ color: '#facc15' }}>{r.newNickname}</td>
               <td>{r.status}{r.rejectReason ? ` · ${r.rejectReason}` : ''}</td>
@@ -100,11 +100,11 @@ export function NicknameRequestsTab() {
 }
 
 const seg = (active: boolean): CSSProperties => ({
-  flex: 1, padding: 10, fontSize: 13, fontWeight: 600, border: 'none', borderRadius: 8,
+  flex: 1, padding: 10, fontSize: 14, fontWeight: 600, border: 'none', borderRadius: 8,
   background: active ? '#facc15' : 'transparent', color: active ? '#0b0d12' : '#e8e6e1',
 });
 const inp = (): CSSProperties => ({
-  width: '100%', padding: 10, fontSize: 13, background: '#0b0d12', color: '#e8e6e1',
+  width: '100%', padding: 10, fontSize: 14, background: '#0b0d12', color: '#e8e6e1',
   border: '1px solid #2a3042', borderRadius: 8, outline: 'none',
 });
 const sBtn: CSSProperties = {

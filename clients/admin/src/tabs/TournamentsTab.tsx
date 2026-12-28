@@ -48,7 +48,7 @@ export function TournamentsTab() {
             ))}
           </tbody>
         </table>
-        {list.length === 0 && <div style={{ padding: 16, opacity: 0.5, fontSize: 13 }}>Турниров нет</div>}
+        {list.length === 0 && <div style={{ padding: 16, opacity: 0.6, fontSize: 14 }}>Турниров нет</div>}
       </div>
     </div>
   );
@@ -68,7 +68,7 @@ function FormatSelect({ value, onChange }: { value: string; onChange: (v: string
       <select value={value} onChange={e => onChange(e.target.value)} style={inp()}>
         {FORMAT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      {opt && <div style={{ fontSize: 11, opacity: 0.55, marginTop: 5 }}>{opt.hint}</div>}
+      {opt && <div style={{ fontSize: 12, opacity: 0.55, marginTop: 5 }}>{opt.hint}</div>}
     </div>
   );
 }
@@ -163,13 +163,13 @@ function TournamentDetail({ id, onBack }: any) {
     <div>
       <button onClick={onBack} style={{ padding: '8px 14px', background: 'transparent', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 10, cursor: 'pointer', marginBottom: 16 }}>← Назад</button>
       <h1 style={{ fontSize: 26, marginBottom: 8 }}>{t.name}</h1>
-      <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <div style={{ fontSize: 14, opacity: 0.6, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span>{t.gameName}</span>
         <span>раунд {t.currentRound} / {t.roundsPlanned}</span>
         <FormatBadge format={t.format} label={t.formatLabel} />
         {t.lives != null && (
           <span style={{
-            padding: '2px 8px', fontSize: 10, fontWeight: 700,
+            padding: '2px 8px', fontSize: 12, fontWeight: 700,
             background: 'rgba(245,158,11,0.15)', color: '#f59e0b',
             borderRadius: 6, border: '1px solid rgba(245,158,11,0.45)',
           }}>жизней: {t.lives}</span>
@@ -202,11 +202,11 @@ function TournamentDetail({ id, onBack }: any) {
 
       <div style={cardStyle}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Участники ({t.participants.length})</div>
-        {t.participants.length === 0 && <div style={{ opacity: 0.5, fontSize: 13 }}>Пока никого</div>}
+        {t.participants.length === 0 && <div style={{ opacity: 0.6, fontSize: 14 }}>Пока никого</div>}
         {t.participants.map((p: any, i: number) => (
-          <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #1a2040', fontSize: 13 }}>
+          <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #1a2040', fontSize: 14 }}>
             <div>
-              <b>#{i + 1}</b> {p.nickname} <span style={{ opacity: 0.5 }}>#{p.userId}</span>
+              <b>#{i + 1}</b> {p.nickname} <span style={{ opacity: 0.6 }}>#{p.userId}</span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span style={{ color: '#22d3ee', fontWeight: 700 }}>{p.points} очк.</span>
@@ -229,7 +229,7 @@ function FormatBadge({ format, label }: { format?: string; label?: string }) {
     : format === 'double_elim' ? '#ec4899' : '#22d3ee';
   return (
     <span style={{
-      padding: '2px 8px', fontSize: 10, fontWeight: 700,
+      padding: '2px 8px', fontSize: 12, fontWeight: 700,
       background: `${color}22`, color, borderRadius: 6, border: `1px solid ${color}55`,
     }}>{label || format || '—'}</span>
   );
@@ -245,7 +245,7 @@ function RoundStatusBadge({ status }: { status: string }) {
   const c = colors[status] || '#94a3b8';
   return (
     <span style={{
-      padding: '2px 8px', fontSize: 10, fontWeight: 700,
+      padding: '2px 8px', fontSize: 12, fontWeight: 700,
       background: `${c}22`, color: c, borderRadius: 6, border: `1px solid ${c}55`,
     }}>{labels[status] || status}</span>
   );
@@ -260,14 +260,14 @@ function TableCard({ tb }: { tb: any }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
         <div style={{ fontSize: 12, fontWeight: 700 }}>Стол #{tb.tableNumber}</div>
         {tb.joinCode && (
-          <span style={{ fontSize: 10, fontWeight: 700, color: '#facc15', background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.4)', borderRadius: 5, padding: '1px 6px' }}>
+          <span style={{ fontSize: 12, fontWeight: 700, color: '#facc15', background: 'rgba(250,204,21,0.12)', border: '1px solid rgba(250,204,21,0.4)', borderRadius: 5, padding: '1px 6px' }}>
             код {tb.joinCode}
           </span>
         )}
       </div>
       <div style={{ marginBottom: 6 }}><TableStatusBadge status={tb.status} /></div>
       {tb.players.map((p: any) => (
-        <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, padding: '2px 0', opacity: p.place != null ? 1 : 0.75 }}>
+        <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0', opacity: p.place != null ? 1 : 0.75 }}>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 110 }}>
             {p.place != null && <b style={{ color: p.place === 1 ? '#4ade80' : '#8b5cf6', marginRight: 4 }}>{p.place}</b>}
             {p.nickname}
@@ -275,7 +275,7 @@ function TableCard({ tb }: { tb: any }) {
           <span style={{ color: '#22d3ee', fontWeight: 600, marginLeft: 6 }}>{p.points}</span>
         </div>
       ))}
-      {tb.players.length === 0 && <div style={{ fontSize: 11, opacity: 0.45 }}>Стол пуст</div>}
+      {tb.players.length === 0 && <div style={{ fontSize: 12, opacity: 0.6 }}>Стол пуст</div>}
     </div>
   );
 }
@@ -290,7 +290,7 @@ function TableStatusBadge({ status }: { status: string }) {
   const c = colors[status] || '#94a3b8';
   return (
     <span style={{
-      padding: '1px 7px', fontSize: 9, fontWeight: 700,
+      padding: '1px 7px', fontSize: 12, fontWeight: 700,
       background: `${c}22`, color: c, borderRadius: 5, border: `1px solid ${c}55`,
     }}>{labels[status] || status}</span>
   );
@@ -304,7 +304,7 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
       <div style={cardStyle}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Турнирное положение</div>
         {t.participants.length === 0 ? (
-          <div style={{ opacity: 0.5, fontSize: 13 }}>Нет данных</div>
+          <div style={{ opacity: 0.6, fontSize: 14 }}>Нет данных</div>
         ) : (
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
@@ -323,13 +323,13 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
               {t.participants.map((p: any, i: number) => (
                 <tr key={p.userId} style={{
                   ...tbody,
-                  opacity: p.eliminated ? 0.45 : 1,
+                  opacity: p.eliminated ? 0.55 : 1,
                 }}>
                   <td style={{ ...td, fontWeight: 700, color: (p.rank ?? i + 1) === 1 ? '#facc15' : '#e8ecf5' }}>
                     {p.rank ?? i + 1}
                   </td>
                   <td style={td}>
-                    {p.nickname} <span style={{ opacity: 0.5 }}>#{p.userId}</span>
+                    {p.nickname} <span style={{ opacity: 0.6 }}>#{p.userId}</span>
                   </td>
                   <td style={{ ...td, color: '#22d3ee', fontWeight: 700 }}>{p.points}</td>
                   <td style={td}>{p.wins}</td>
@@ -338,8 +338,8 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
                   <td style={td}>{p.rating}</td>
                   <td style={td}>
                     {p.eliminated
-                      ? <span style={{ color: '#f87171', fontSize: 11 }}>выбыл (место {p.outPlace ?? '—'})</span>
-                      : <span style={{ color: '#4ade80', fontSize: 11 }}>в игре</span>}
+                      ? <span style={{ color: '#f87171', fontSize: 12 }}>выбыл (место {p.outPlace ?? '—'})</span>
+                      : <span style={{ color: '#4ade80', fontSize: 12 }}>в игре</span>}
                   </td>
                 </tr>
               ))}
@@ -353,7 +353,7 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
         {isElim ? 'Сетка' : 'Раунды'}
       </div>
       {t.rounds.length === 0 && (
-        <div style={{ ...cardStyle, opacity: 0.55, fontSize: 13 }}>Сетка ещё не сформирована</div>
+        <div style={{ ...cardStyle, opacity: 0.55, fontSize: 14 }}>Сетка ещё не сформирована</div>
       )}
       {t.rounds.length > 0 && (
         <div style={{
@@ -370,13 +370,13 @@ function ProgressSection({ tournament: t }: { tournament: any }) {
               borderColor: r.status === 'active' ? 'rgba(74,222,128,0.4)' : '#1f2544',
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <div style={{ fontSize: 13, fontWeight: 700 }}>
+                <div style={{ fontSize: 14, fontWeight: 700 }}>
                   {isElim ? `R${r.roundNumber}` : `Раунд ${r.roundNumber}`}
                 </div>
                 <RoundStatusBadge status={r.status} />
               </div>
               {r.tables.map((tb: any) => <TableCard key={tb.id} tb={tb} />)}
-              {r.tables.length === 0 && <div style={{ fontSize: 11, opacity: 0.5 }}>Столов нет</div>}
+              {r.tables.length === 0 && <div style={{ fontSize: 12, opacity: 0.6 }}>Столов нет</div>}
             </div>
           ))}
         </div>
@@ -393,17 +393,17 @@ function StatusBadge({ status }: { status: string }) {
     draft: 'черновик', active: 'идёт', finished: 'завершён', cancelled: 'отменён',
   };
   return (
-    <span style={{ padding: '2px 8px', fontSize: 10, fontWeight: 700, background: `${colors[status]}22`, color: colors[status], borderRadius: 6, border: `1px solid ${colors[status]}55` }}>
+    <span style={{ padding: '2px 8px', fontSize: 12, fontWeight: 700, background: `${colors[status]}22`, color: colors[status], borderRadius: 6, border: `1px solid ${colors[status]}55` }}>
       {labels[status] || status}
     </span>
   );
 }
 
 const cardStyle: CSSProperties = { background: 'linear-gradient(145deg, #12172e 0%, #0d1124 100%)', border: '1px solid #1f2544', borderRadius: 18, padding: 18 };
-const thead: CSSProperties = { textAlign: 'left', opacity: 0.6, fontSize: 11 };
+const thead: CSSProperties = { textAlign: 'left', fontSize: 12 };
 const tbody: CSSProperties = { borderTop: '1px solid #1a2040', fontSize: 12 };
 const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
 const td: CSSProperties = { padding: '9px 10px' };
-const inp = (w?: number): CSSProperties => ({ padding: 10, fontSize: 13, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 9, outline: 'none', width: w ?? '100%' });
-const btn: CSSProperties = { padding: '10px 18px', fontSize: 13, fontWeight: 700, background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff', border: 'none', borderRadius: 9, cursor: 'pointer' };
-const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 11, fontWeight: 700, background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer' };
+const inp = (w?: number): CSSProperties => ({ padding: 10, fontSize: 14, background: '#0a0e1f', color: '#e8ecf5', border: '1px solid #242b52', borderRadius: 9, outline: 'none', width: w ?? '100%' });
+const btn: CSSProperties = { padding: '10px 18px', fontSize: 14, fontWeight: 700, background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#06121a', border: 'none', borderRadius: 9, cursor: 'pointer' };
+const sBtn: CSSProperties = { padding: '6px 10px', fontSize: 12, fontWeight: 700, background: '#22d3ee', color: '#070912', border: 'none', borderRadius: 6, cursor: 'pointer' };

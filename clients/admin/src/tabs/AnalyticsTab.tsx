@@ -31,20 +31,21 @@ export function AnalyticsTab() {
     <div>
       <div style={{ marginBottom: 22 }}>
         <div style={{ fontSize: 26, fontWeight: 800 }}>Аналитика</div>
-        <div style={{ fontSize: 13, opacity: 0.6 }}>Игровая активность за последние 30 дней и динамика роста</div>
+        <div style={{ fontSize: 14, opacity: 0.6 }}>Игровая активность за последние 30 дней и динамика роста</div>
       </div>
 
       {/* Итоги */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 18 }}>
         <StatBox label="Матчей за 30 дней" value={totals.matches30d ?? 0} color="#22d3ee" />
-        <StatBox label="Средняя длительность" value={`${totals.avgDurationMin ?? 0} мин`} color="#8b5cf6" />
+        <StatBox label="Средняя длительность" value={`${totals.avgDurationMin ?? 0} мин`} color="#a78bfa" />
         <StatBox label="Завершено матчей" value={totals.finished30d ?? 0} color="#4ade80" />
         <StatBox label="Активных за 7 дней" value={totals.activePlayers7d ?? 0} color="#f59e0b" />
       </div>
 
       {/* Тепловая карта + пиковые часы + любимые дни */}
-      <div style={{ display: 'grid', gridTemplateColumns: '2.2fr 1fr 1fr', gap: 16, marginBottom: 18 }}>
-        <div style={cardStyle}>
+      {/* Ряд переносится: на узком содержимом теплокарта занимает всю строку */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 18 }}>
+        <div style={{ ...cardStyle, flex: '2 1 600px', minWidth: 0 }}>
           <div style={cardHead}>Тепловая карта активности (день недели × час)</div>
           <HeatMap
             matrix={heatmap}
@@ -53,18 +54,18 @@ export function AnalyticsTab() {
           />
         </div>
 
-        <div style={cardStyle}>
+        <div style={{ ...cardStyle, flex: '1 1 240px', minWidth: 0 }}>
           <div style={cardHead}>Пиковые часы</div>
           {peakHours.length === 0 && <div style={emptyStyle}>Нет данных</div>}
           {peakHours.map((p: any, i: number) => (
-            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid #1a2040', fontSize: 13 }}>
+            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid #1a2040', fontSize: 14 }}>
               <span style={{ fontWeight: 700, color: '#22d3ee' }}>{String(p.hour).padStart(2, '0')}:00</span>
               <span style={{ opacity: 0.7 }}>{p.count} матчей</span>
             </div>
           ))}
         </div>
 
-        <div style={cardStyle}>
+        <div style={{ ...cardStyle, flex: '1 1 240px', minWidth: 0 }}>
           <div style={cardHead}>Любимые дни недели</div>
           {weekdayTotals.length === 0 && <div style={emptyStyle}>Нет данных</div>}
           {weekdayTotals.map((w: any, i: number) => (
@@ -93,7 +94,7 @@ export function AnalyticsTab() {
           <div key={g.gameModuleId} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '10px 0', borderBottom: '1px solid #1a2040', flexWrap: 'wrap' }}>
             <div style={{ minWidth: 220, flex: '1 1 220px' }}>
               <div style={{ fontSize: 14, fontWeight: 700 }}>{g.gameName}</div>
-              <div style={{ fontSize: 11, opacity: 0.5 }}><code>{g.gameModuleId}</code></div>
+              <div style={{ fontSize: 12, opacity: 0.6 }}><code>{g.gameModuleId}</code></div>
             </div>
             <div style={{ flex: '2 1 260px', minWidth: 260 }}>
               <div style={{ height: 8, background: '#0a0e1f', borderRadius: 4, overflow: 'hidden' }}>
@@ -106,7 +107,7 @@ export function AnalyticsTab() {
             </div>
             <div style={{ display: 'flex', gap: 18, minWidth: 280 }}>
               <Metric label="матчей" value={g.matches} color="#22d3ee" />
-              <Metric label="средняя длит." value={`${g.avgDurationMin} мин`} color="#8b5cf6" />
+              <Metric label="средняя длит." value={`${g.avgDurationMin} мин`} color="#a78bfa" />
               <Metric label="сред. игроков" value={g.avgPlayers} color="#4ade80" />
             </div>
           </div>
@@ -121,7 +122,7 @@ export function AnalyticsTab() {
             <div style={{ fontSize: 12, color: '#22d3ee' }}>{matchesPerDay.length} дней</div>
           </div>
           <AreaChart data={matchesPerDay.map((d: any) => d.count)} color="#22d3ee" height={170} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 11, opacity: 0.5 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, opacity: 0.6 }}>
             <span>{matchesPerDay[0]?.day || ''}</span>
             <span>пик: {Math.max(0, ...matchesPerDay.map((d: any) => d.count))}</span>
             <span>{matchesPerDay[matchesPerDay.length - 1]?.day || ''}</span>
@@ -131,12 +132,12 @@ export function AnalyticsTab() {
         <div style={cardStyle}>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
             <div style={cardHeadNoMargin}>Новые игроки по неделям</div>
-            <div style={{ fontSize: 12, color: '#8b5cf6' }}>{newUsersPerWeek.length} недель</div>
+            <div style={{ fontSize: 12, color: '#a78bfa' }}>{newUsersPerWeek.length} недель</div>
           </div>
           <MiniBarChart
             data={newUsersPerWeek.map((w: any) => w.count)}
             labels={newUsersPerWeek.map((w: any) => formatDateShort(w.week))}
-            color="#8b5cf6"
+            color="#a78bfa"
             height={150}
           />
         </div>
@@ -158,7 +159,7 @@ function Metric({ label, value, color }: { label: string; value: any; color: str
   return (
     <div>
       <div style={{ fontSize: 16, fontWeight: 800, color }}>{value}</div>
-      <div style={{ fontSize: 10, opacity: 0.55 }}>{label}</div>
+      <div style={{ fontSize: 12, opacity: 0.55 }}>{label}</div>
     </div>
   );
 }
@@ -171,4 +172,4 @@ function formatDateShort(iso: string): string {
 
 const cardHead: CSSProperties = { fontSize: 14, fontWeight: 700, marginBottom: 14 };
 const cardHeadNoMargin: CSSProperties = { fontSize: 14, fontWeight: 700 };
-const emptyStyle: CSSProperties = { opacity: 0.5, fontSize: 13 };
+const emptyStyle: CSSProperties = { opacity: 0.6, fontSize: 14 };
