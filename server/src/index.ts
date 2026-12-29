@@ -59,7 +59,16 @@ async function main() {
   }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, ts: Date.now() }));
-  app.get('/api/network', (_req, res) => res.json({ ips: getLanIps(), port: config.port }));
+  // Приложение для Android (download/adyge.apk) — собирается командой pnpm apk:build
+  const apkPath = path.resolve(process.cwd(), '../download/adyge.apk');
+  const apkAvailable = fs.existsSync(apkPath);
+  app.get('/api/network', (_req, res) => res.json({ ips: getLanIps(), port: config.port, apk: apkAvailable }));
+  app.get('/download/adyge.apk', (_req, res) => {
+    if (!apkAvailable) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'APK не собран: pnpm apk:build' } });
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="adyge.apk"');
+    res.sendFile(apkPath);
+  });
 
   // Локальные загруженные файлы (картинки для тем/аватаров)
   app.use('/assets/uploads', express.static(config.uploadsDir, {
@@ -100,8 +109,8 @@ async function main() {
 
   app.get('/api/tv/live-board', (_req, res) => res.json(buildLiveBoard()));
 
-  // Корневой сертификат mkcert для телефонов — по нему телефон доверяет https
-  // с LAN-адреса (иначе PWA на Android не установится). Страница с подсказкой + сам файл.
+  // Корневой сертификат mkcert для телефонов — по нему браузер телефона доверяет https
+  // с LAN-адреса. Страница с подсказкой + сам файл.
   if (config.https.enabled && fs.existsSync(config.https.rootCaFile)) {
     const ca = fs.readFileSync(config.https.rootCaFile);
     app.get(['/root-ca', '/root-ca/', '/root-ca/adyge-rootCA.crt'], (_req, res) => {
@@ -215,9 +224,11 @@ h1{font-size:22px;margin:0 0 12px}a.btn{display:block;text-align:center;padding:
     } else {
       console.log('  LAN IPs: не найдено — проверь сетевые подключения');
     }
+    if (apkAvailable && ips.length) {
+      console.log(`  📱 Приложение Android: ${scheme}://${ips[0]}:${config.port}/download/adyge.apk`);
+    }
     if (!tls) {
-      console.log('  ℹ HTTPS выключен (нет certs/adyge-local.pem). Для PWA и установки на телефон:');
-      console.log('    pnpm certs  → перезапусти сервер (подробности в README, раздел «HTTPS и PWA»).');
+      console.log('  ℹ HTTPS выключен (нет certs/adyge-local.pem). Включить: pnpm certs — см. README, раздел «HTTPS (mkcert)».');
     }
     console.log('');
   });

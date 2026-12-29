@@ -80,7 +80,8 @@ export const env = {
   // сети по http выключен (иначе телефоны «логинятся, но вход не сохраняется»).
   cookieSecure: process.env.COOKIE_SECURE == null ? httpsEnabled : optBool('COOKIE_SECURE', false),
 
-  // HTTPS (нужно для PWA и установки на телефон с LAN-адреса).
+  // HTTPS: защищает ПИН и сессии в Wi-Fi, убирает предупреждения браузера на телефонах. Приложение
+  // Android работает и с http, и с https (сертификат подтверждается при первом подключении).
   //   HTTPS=auto (по умолчанию) — https, если есть сертификаты из `pnpm certs`;
   //   HTTPS=true  — только https (без сертификатов сервер не стартует);
   //   HTTPS=false — только http.

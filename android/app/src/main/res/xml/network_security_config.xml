@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Сервер «Адыгэ» живёт в локальной сети и обычно работает с сертификатом mkcert.
+  Разрешаем http (если ведущий не выпускал сертификаты) и доверяем сертификатам,
+  установленным пользователем; остальное приложение проверяет само (отпечаток при первом подключении).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="adyge_dark">#0B0D12</color>
+    <color name="adyge_green">#0B6B3A</color>
+    <color name="adyge_gold">#F2C437</color>
+    <color name="adyge_text">#E8E6E1</color>
+    <color name="adyge_muted">#8B93A7</color>
+    <color name="adyge_field">#141A2E</color>
+    <color name="adyge_field_border">#2A3550</color>
+</resources>
