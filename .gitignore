@@ -15,7 +15,3 @@ backups/
 data/shots/
 server/adyge.db
 data/*.backup-*.db
-
-# Локальные HTTPS-сертификаты mkcert (pnpm certs) — приватные ключи не в git
-certs/*.pem
-certs/.hosts

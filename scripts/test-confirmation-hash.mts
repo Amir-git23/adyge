@@ -13,7 +13,6 @@ fs.rmSync(TMP, { recursive: true, force: true });
 fs.mkdirSync(TMP, { recursive: true });
 process.env.DATA_DIR = TMP;
 process.env.DB_PATH = path.join(TMP, 'adyge.db');
-process.env.HTTPS = 'false';
 
 const { payloadHash, requestConfirmation, consumeConfirmation } = await import('../server/src/confirmation/codes.ts');
 const { db } = await import('../server/src/db/db.ts');

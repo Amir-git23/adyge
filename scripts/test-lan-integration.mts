@@ -64,7 +64,7 @@ function startServer(): Promise<void> {
       env: {
         ...process.env,
         PORT: String(PORT),
-        HOST: '0.0.0.0', HTTPS: 'false',
+        HOST: '0.0.0.0',
         DATA_DIR: path.join(TMP, 'data'),
         DB_PATH: path.join(TMP, 'data', 'adyge.db'),
         GAMES_DIR: path.join(ROOT, 'games'),

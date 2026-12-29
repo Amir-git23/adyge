@@ -1,6 +1,5 @@
 import express from 'express';
 import http from 'node:http';
-import https from 'node:https';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
@@ -35,11 +34,6 @@ import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActi
 import { buildLiveBoard } from './tv/live-board.ts';
 
 async function main() {
-  if (config.https.forced && !config.https.certsExist) {
-    console.error(`[server] HTTPS=true, но сертификаты не найдены:\n  ${config.https.certFile}\n  ${config.https.keyFile}\nВыпусти их командой:  pnpm certs`);
-    process.exit(1);
-  }
-
   ensureDefaultSettings();
   ensureDefaultRules();
   ensureAchievementsSeed();
@@ -109,37 +103,6 @@ async function main() {
 
   app.get('/api/tv/live-board', (_req, res) => res.json(buildLiveBoard()));
 
-  // Корневой сертификат mkcert для телефонов — по нему браузер телефона доверяет https
-  // с LAN-адреса. Страница с подсказкой + сам файл.
-  if (config.https.enabled && fs.existsSync(config.https.rootCaFile)) {
-    const ca = fs.readFileSync(config.https.rootCaFile);
-    app.get(['/root-ca', '/root-ca/', '/root-ca/adyge-rootCA.crt'], (_req, res) => {
-      const isFile = _req.path.endsWith('.crt');
-      if (isFile) {
-        res.setHeader('Content-Type', 'application/x-x509-ca-cert');
-        res.setHeader('Content-Disposition', 'attachment; filename="adyge-rootCA.crt"');
-        return res.send(ca);
-      }
-      res.type('html').send(`<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Адыгэ — сертификат</title>
-<style>body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;margin:0;padding:24px;background:#0b0d12;color:#e8e6e1;line-height:1.5}
-h1{font-size:22px;margin:0 0 12px}a.btn{display:block;text-align:center;padding:16px;border-radius:14px;background:#0B6B3A;color:#fff;text-decoration:none;font-weight:600;font-size:17px;margin:16px 0}
-.box{background:#141926;border:1px solid #263048;border-radius:14px;padding:14px 16px;margin:12px 0}.box b{color:#F2C437}ol{padding-left:20px;margin:6px 0}li{margin:4px 0}</style></head>
-<body><h1>🔐 Сертификат «Адыгэ» для этого телефона</h1>
-<p>Один раз установите корневой сертификат — тогда браузер доверяет адресу <b>https://</b> ноутбука, и приложение можно поставить на главный экран.</p>
-<a class="btn" href="/root-ca/adyge-rootCA.crt">⬇ Скачать сертификат</a>
-<div class="box"><b>Android</b><ol><li>Нажмите кнопку выше — файл скачается.</li>
-<li>Настройки → Безопасность → Шифрование и учётные данные → «Установка сертификата» → «Сертификат ЦС» → выберите <b>adyge-rootCA.crt</b>.</li>
-<li>Подтвердите установку. Готово — откройте <a href="/play">/play</a>.</li></ol>
-(На некоторых прошивках пункт называется «Установка сертификата» или находится в Поиске настроек.)</div>
-<div class="box"><b>iPhone / iPad</b><ol><li>Нажмите кнопку выше → «Разрешить» → скачан профиль.</li>
-<li>Настройки → Основные → VPN и управление устройством → профиль «mkcert» → «Установить».</li>
-<li>Настройки → Основные → Об этом устройстве → Доверие корневым сертификатам → включите <b>mkcert</b>.</li></ol></div>
-<p style="color:#8b93a7;font-size:13px">Сертификат создан утилитой mkcert на ноутбуке ведущего и работает только в вашей локальной сети.</p>
-</body></html>`);
-    });
-  }
-
   const clientsDir = path.resolve(process.cwd(), '../clients');
   for (const [prefix, dir] of [
     ['/tv', path.join(clientsDir, 'tv', 'dist')],
@@ -178,45 +141,25 @@ h1{font-size:22px;margin:0 0 12px}a.btn{display:block;text-align:center;padding:
     res.status(500).json({ error: { code: 'INTERNAL', message: 'Внутренняя ошибка сервера' } });
   });
 
-  const tls = config.https.enabled
-    ? { key: fs.readFileSync(config.https.keyFile), cert: fs.readFileSync(config.https.certFile) }
-    : null;
-  const server = tls
-    ? https.createServer({ ...tls, minVersion: 'TLSv1.2' }, app)
-    : http.createServer(app);
+  const server = http.createServer(app);
   const io = setupWS(server);
   (globalThis as any).__io = io;
 
   server.listen(config.port, config.host, () => {
     const ips = getLanIps();
-    const scheme = tls ? 'https' : 'http';
-    const base = `${scheme}://localhost:${config.port}`;
-    console.log(`\n▶ Adyge server: ${base}  (${scheme.toUpperCase()}${tls ? ', сертификат mkcert' : ''})`);
+    const base = `http://localhost:${config.port}`;
+    console.log(`\n▶ Adyge server: ${base}`);
     console.log(`  DB: ${config.dbPath}`);
     console.log(`  Games dir: ${config.gamesDir}`);
     console.log(`  Uploads dir: ${config.uploadsDir}`);
     if (ips.length > 0) {
       console.log('  ---- Подключение с телефонов (та же Wi-Fi сеть) ----');
       for (const ip of ips) {
-        console.log(`  Игроки:  ${scheme}://${ip}:${config.port}/play`);
-        console.log(`  ТВ:      ${scheme}://${ip}:${config.port}/tv`);
-        console.log(`  Админка: ${scheme}://${ip}:${config.port}/admin`);
-        if (tls && fs.existsSync(config.https.rootCaFile)) {
-          console.log(`  📱 Сертификат для телефона (1 раз): ${scheme}://${ip}:${config.port}/root-ca`);
-        }
+        console.log(`  Игроки:  ${base.replace('localhost', ip)}/play`);
+        console.log(`  ТВ:      ${base.replace('localhost', ip)}/tv`);
+        console.log(`  Админка: ${base.replace('localhost', ip)}/admin`);
       }
       console.log('  -----------------------------------------------------');
-      if (tls) {
-        // Сертификат выпускается под конкретные IP — если ноутбук сменил сеть,
-        // телефоны получат предупреждение. Подсказываем перегенерировать.
-        let stored: string[] = [];
-        try { stored = fs.readFileSync(path.join(path.dirname(config.https.certFile), '.hosts'), 'utf8').split('\n'); } catch { /* нет файла */ }
-        const missing = ips.filter(ip => !stored.includes(ip));
-        if (stored.length && missing.length) {
-          console.log(`  ⚠ В сертификате нет текущего IP (${missing.join(', ')}) — ноутбуки сменили сеть?`);
-          console.log('    Выполни:  pnpm certs   и перезапусти сервер и клиенты.');
-        }
-      }
       console.log('  Если телефон не открывает адрес:');
       console.log('   1) телефон и ноутбук должны быть в ОДНОЙ Wi-Fi сети (не гостевой);');
       console.log('   2) проверь, что Wi-Fi роутер не включает «изоляцию клиентов» (AP isolation);');
@@ -225,10 +168,7 @@ h1{font-size:22px;margin:0 0 12px}a.btn{display:block;text-align:center;padding:
       console.log('  LAN IPs: не найдено — проверь сетевые подключения');
     }
     if (apkAvailable && ips.length) {
-      console.log(`  📱 Приложение Android: ${scheme}://${ips[0]}:${config.port}/download/adyge.apk`);
-    }
-    if (!tls) {
-      console.log('  ℹ HTTPS выключен (нет certs/adyge-local.pem). Включить: pnpm certs — см. README, раздел «HTTPS (mkcert)».');
+      console.log(`  📱 Приложение Android: ${base.replace('localhost', ips[0])}/download/adyge.apk`);
     }
     console.log('');
   });

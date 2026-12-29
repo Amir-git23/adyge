@@ -15,7 +15,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lanIps } from './certs.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -24,6 +23,11 @@ const OUT_DIR = path.join(ROOT, 'download');
 const OUT = path.join(OUT_DIR, 'adyge.apk');
 const isWin = process.platform === 'win32';
 
+function lanIps() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces())) for (const ni of list || []) if (ni.family === 'IPv4' && !ni.internal) out.push(ni.address);
+  return Array.from(new Set(out));
+}
 function fail(msg) { console.error('\n✗ ' + msg + '\n'); process.exit(1); }
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: ANDROID, shell: isWin, ...opts });

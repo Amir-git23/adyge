@@ -7,7 +7,6 @@
     "dev:tv": "pnpm --filter tv dev",
     "dev:play": "pnpm --filter play dev",
     "dev:admin": "pnpm --filter admin dev",
-    "certs": "node scripts/mkcert.mjs",
     "apk:build": "node scripts/build-apk.mjs",
     "start": "pnpm --filter server start",
     "serve": "pnpm build && pnpm start",

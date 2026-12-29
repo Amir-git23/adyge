@@ -53,9 +53,8 @@ import javax.net.ssl.X509TrustManager;
  *  2. Адрес проверяется по /api/health (сначала https, затем http), запоминается.
  *  3. Далее всё открывается из браузера сервера — тот же интерфейс, что и веб-версия.
  *
- * Сертификат: сервер обычно работает с сертификатом mkcert, которого нет в системе.
- * При первом подключении приложение показывает отпечаток и просит подтвердить
- * («это ваш ноутбук?»), после чего доверяет этому серверу. Отпечаток сохраняется.
+ * Сервер работает по обычному http. Если он вдруг отвечает по https с сертификатом, которого
+ * нет в системе, приложение покажет отпечаток и спросит «Доверять?» — и запомнит ответ.
  */
 public class MainActivity extends AppCompatActivity {
     private static final String PREFS = "adyge";
@@ -249,14 +248,14 @@ public class MainActivity extends AppCompatActivity {
         connect(host, parseIntOr(portInput.getText().toString(), 3000), null);
     }
 
-    /** Проверяем /api/health (сначала https, затем http); для https — подтверждение сертификата; открываем сервер. */
+    /** Проверяем /api/health (сервер работает по http; https — запасной вариант); открываем сервер. */
     private void connect(final String host, final int port, final String code) {
         show(setupPanel); hide(web); hide(errorPanel);
         connectButton.setEnabled(false);
         setupStatus.setText(R.string.setup_testing);
         new Thread(() -> {
             String found = null, fp = null;
-            for (String scheme : new String[]{"https", "http"}) {
+            for (String scheme : new String[]{"http", "https"}) {
                 try {
                     String base = scheme + "://" + host + ":" + port;
                     HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/health").openConnection();
