@@ -2,13 +2,13 @@
 <resources>
     <string name="app_name">Адыгэ</string>
     <string name="setup_title">Подключение к серверу</string>
-    <string name="setup_hint">Введите адрес ноутбука ведущего — он показан на ТВ и в адресе страницы игры (например, 192.168.1.42).</string>
+    <string name="setup_hint">Введите адрес ноутбука ведущего — тот же, что в адресе страницы игры на ТВ или в браузере. Порт: 3000 — если игра открывается по адресу вида 192.168.1.42:3000, или 5174 — если по адресу вида 192.168.1.42:5174.</string>
     <string name="setup_host">IP ноутбука</string>
     <string name="setup_port">Порт</string>
     <string name="setup_connect">Подключиться</string>
     <string name="setup_deeplink">Или откройте страницу игры в браузере и нажмите «Открыть в приложении» — адрес подставится сам.</string>
     <string name="setup_testing">Проверяем подключение…</string>
-    <string name="setup_failed">Не удалось подключиться. Проверьте, что ноутбук и телефон в одной Wi-Fi сети и сервер запущен.</string>
+    <string name="setup_failed">Не удалось подключиться. Проверьте, что ноутбук и телефон в одной Wi-Fi сети, сервер запущен, а порт совпадает с адресом страницы игры (3000 или 5174).</string>
     <string name="err_title">Нет связи с сервером</string>
     <string name="err_retry">Повторить</string>
     <string name="err_change">Сменить сервер</string>

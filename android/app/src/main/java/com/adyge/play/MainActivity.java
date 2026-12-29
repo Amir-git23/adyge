@@ -254,31 +254,16 @@ public class MainActivity extends AppCompatActivity {
         connectButton.setEnabled(false);
         setupStatus.setText(R.string.setup_testing);
         new Thread(() -> {
-            String found = null, fp = null;
+            String found = null;
             for (String scheme : new String[]{"http", "https"}) {
-                try {
-                    String base = scheme + "://" + host + ":" + port;
-                    HttpURLConnection conn = (HttpURLConnection) new URL(base + "/api/health").openConnection();
-                    conn.setConnectTimeout(4000);
-                    conn.setReadTimeout(4000);
-                    if (conn instanceof HttpsURLConnection) {
-                        // Проверка подключения не опирается на хранилище доверия: листовой сертификат
-                        // запоминаем и показываем пользователю (см. askToTrust)
-                        final RecordingTrust tm = new RecordingTrust();
-                        SSLContext ctx = SSLContext.getInstance("TLS");
-                        ctx.init(null, new TrustManager[]{tm}, new java.security.SecureRandom());
-                        ((HttpsURLConnection) conn).setSSLSocketFactory(ctx.getSocketFactory());
-                        ((HttpsURLConnection) conn).setHostnameVerifier((h, session) -> true);
-                    }
-                    int status = conn.getResponseCode();
-                    InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-                    if (in != null) in.close();
-                    conn.disconnect();
-                    if (status == 200) {
-                        found = base;
-                        break;
-                    }
-                } catch (Exception ignored) { }
+                String base = scheme + "://" + host + ":" + port;
+                // 1) /api/health — сервер целиком (порт 3000): API и страница игры на одном порту;
+                // 2) /play/ — отдельный клиент для разработки (порты 5173–5175): страница есть,
+                //    а API клиент найдёт сам на порту 3000.
+                if (httpStatus(base + "/api/health") == 200 || httpStatus(base + "/play/") == 200) {
+                    found = base;
+                    break;
+                }
             }
             final String result = found;
             runOnUiThread(() -> {
@@ -287,6 +272,32 @@ public class MainActivity extends AppCompatActivity {
                 finishConnect(result, code);
             });
         }, "adyge-probe").start();
+    }
+
+    /** Код ответа HTTP для проверки подключения (−1 — сервер недоступен). */
+    private static int httpStatus(String url) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(4000);
+            if (conn instanceof HttpsURLConnection) {
+                // Проверка подключения не опирается на хранилище доверия: сам сертификат
+                // пользователь подтверждает при открытии страницы (см. onReceivedSslError)
+                SSLContext ctx = SSLContext.getInstance("TLS");
+                ctx.init(null, new TrustManager[]{new RecordingTrust()}, new java.security.SecureRandom());
+                ((HttpsURLConnection) conn).setSSLSocketFactory(ctx.getSocketFactory());
+                ((HttpsURLConnection) conn).setHostnameVerifier((h, session) -> true);
+            }
+            int status = conn.getResponseCode();
+            InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            if (in != null) in.close();
+            return status;
+        } catch (Exception e) {
+            return -1;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private void finishConnect(final String base, final String code) {
