@@ -56,7 +56,7 @@ async function main() {
   // Приложение для Android (download/adyge.apk) — собирается командой pnpm apk:build
   const apkPath = path.resolve(process.cwd(), '../download/adyge.apk');
   const apkAvailable = fs.existsSync(apkPath);
-  app.get('/api/network', (_req, res) => res.json({ ips: getLanIps(), port: config.port, apk: apkAvailable }));
+  app.get('/api/network', (_req, res) => res.json({ ips: getLanIps(), port: config.port }));
   app.get('/download/adyge.apk', (_req, res) => {
     if (!apkAvailable) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'APK не собран: pnpm apk:build' } });
     res.setHeader('Content-Type', 'application/vnd.android.package-archive');
@@ -104,6 +104,9 @@ async function main() {
   app.get('/api/tv/live-board', (_req, res) => res.json(buildLiveBoard()));
 
   const clientsDir = path.resolve(process.cwd(), '../clients');
+  // Корень сайта ведёт на страницу игры: адрес, введённый без пути, открывает «Адыгэ»,
+  // а не ошибку «Cannot GET /»
+  app.get('/', (_req, res) => res.redirect(302, '/play/'));
   for (const [prefix, dir] of [
     ['/tv', path.join(clientsDir, 'tv', 'dist')],
     ['/play', path.join(clientsDir, 'play', 'dist')],

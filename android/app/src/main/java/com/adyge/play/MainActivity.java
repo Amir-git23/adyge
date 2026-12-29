@@ -213,12 +213,12 @@ public class MainActivity extends AppCompatActivity {
 
     private String currentUrl() {
         String here = web.getUrl();
-        return here != null && here.startsWith(baseUrl == null ? "\u0000" : baseUrl) ? here : baseUrl + "/play";
+        return here != null && here.startsWith(baseUrl == null ? "\u0000" : baseUrl) ? here : baseUrl + "/play/";
     }
 
     private void openServer(String code) {
         hide(setupPanel); hide(errorPanel); show(web);
-        String url = baseUrl + "/play" + (code != null && !code.isEmpty() ? "?code=" + Uri.encode(code) : "");
+        String url = baseUrl + "/play/" + (code != null && !code.isEmpty() ? "?code=" + Uri.encode(code) : "");
         String here = web.getUrl();
         if (here == null || !here.startsWith(baseUrl)) web.loadUrl(url);
     }
