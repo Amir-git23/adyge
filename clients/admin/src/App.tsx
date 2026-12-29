@@ -24,6 +24,7 @@ import {
 } from './components/icons';
 import { ToastHost, toast } from './components/Toast';
 import { BrandMark } from './components/Brand';
+import { BrandIntro } from './components/BrandIntro';
 import './styles/shell.css';
 import { dataColor } from './components/tint';
 
@@ -346,10 +347,7 @@ function LoginScreen({ onLogin }: any) {
     }}>
       <form onSubmit={e => { e.preventDefault(); submit(); }} style={{ ...cardStyle, width: 400, padding: 32, margin: 16 }}>
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
-          <div style={{ width: 64, height: 64, margin: '0 auto 12px', filter: 'drop-shadow(0 6px 14px rgba(11,107,58,0.3))' }}>
-            <BrandMark size={64} />
-          </div>
-          <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, letterSpacing: 3 }}>АДЫГЭ</div>
+          <BrandIntro variant="compact" mode="inline" style={{ width: 220, height: 220, margin: '-14px auto 2px' }} />
           <div style={{ fontSize: 12, color: 'var(--text-muted)', letterSpacing: 2, marginTop: 4 }}>ПАНЕЛЬ ВЕДУЩЕГО</div>
         </div>
         <label style={{ fontSize: 12, color: 'var(--text-muted)' }}>Ник</label>

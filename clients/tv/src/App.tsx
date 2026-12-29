@@ -17,11 +17,13 @@ import {
   pickEntryAnim, resetAnimPools, shopAnimToStyle, TV_GLOBAL_CSS,
 } from './tvAnims';
 import { Icon, RoleIcon } from './icons';
-import { BrandMark } from './components/Brand';
+import { BrandMark, BrandLockup } from './components/Brand';
+import { BrandIntro } from './components/BrandIntro';
+import { brandSfx } from '../../../shared/src/brand/intro';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; left: number; drift: number; dur: number; size: number; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
-interface PlayLink { ip: string; url: string; label: string; }
+interface PlayLink { ip: string; url: string; label: string; loopback: boolean; }
 interface AchPopup {
   id: number; nickname: string; name: string;
   rarityName: string; rarityColor: string; icon: string | null; currency: number;
@@ -65,21 +67,26 @@ const CARD_STYLE: CSSProperties = {
   boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
 };
 
+/** Адрес страницы игры для телефонов — со слешем в конце: он одинаково открывается и с сервера
+ *  (порт 3000), и с Vite в режиме разработки (5174), без лишних перенаправлений. */
 function buildPlayUrls(ips: string[], code?: string): PlayLink[] {
   const loc = window.location;
   const proto = loc.protocol;
   const tvPort = loc.port;
   const host = loc.hostname;
   const isViteDev = tvPort === '5173' || tvPort === '5174' || tvPort === '5175';
+  const isLoopback = (h: string) => h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
   const list = ips.length ? ips : [host];
+  const port = isViteDev ? '5174' : tvPort;
   return list.map(ip => {
-    const base = !isViteDev
-      ? `${proto}//${ip}${tvPort ? ':' + tvPort : ''}/play`
-      : `${proto}//${ip}:5174/play`;
-    const url = code ? `${base}?code=${code}` : base;
+    // IPv6-адрес в URL пишется в квадратных скобках
+    const hostPart = ip.includes(':') && !ip.startsWith('[') ? `[${ip}]` : ip;
+    const origin = `${proto}//${hostPart}${port ? ':' + port : ''}`;
+    const base = `${origin}/play/`;
     return {
-      ip, url,
-      label: isViteDev ? `${ip}:5174` : `${ip}${tvPort ? ':' + tvPort : ''}`,
+      ip, url: code ? `${base}?code=${code}` : base,
+      label: `${origin}/play`,
+      loopback: isLoopback(ip),
     };
   });
 }
@@ -246,6 +253,24 @@ function App() {
   // Правая панель «ЖИВОЕ ТАБЛО» — можно убрать, состояние сохраняется
   const [sideOpen, setSideOpen] = useState<boolean>(() => loadSideOpen());
   const toggleSide = () => setSideOpen(v => { saveSideOpen(!v); return !v; });
+  // Заставка при входе: играет при каждой загрузке ТВ. Если матч уже идёт (ТВ перезагрузили
+  // посреди игры) — не закрываем игру, показываем сразу экран. #nointro — для проверок.
+  const [intro, setIntro] = useState<'wait' | 'play' | 'done'>(() =>
+    window.location.hash === '#nointro' ? 'done' : 'wait');
+  // «Штамп» эмблемы в момент старта матча
+  const [bumperKey, setBumperKey] = useState(0);
+  const prevStatusRef = useRef<string | null>(null);
+  // Звуки заставки: включение/выключение запоминается на ТВ
+  const [sfxMuted, setSfxMuted] = useState<boolean>(() => {
+    try { return localStorage.getItem('adyge_tv_sfx_muted') === '1'; } catch { return false; }
+  });
+  useEffect(() => { brandSfx.setMuted(sfxMuted); }, [sfxMuted]);
+  function toggleSfx() {
+    setSfxMuted(m => {
+      try { localStorage.setItem('adyge_tv_sfx_muted', m ? '0' : '1'); } catch { /* приватный режим */ }
+      return !m;
+    });
+  }
   const socketRef = useRef<Socket | null>(null);
   const roomRef = useRef<any>(null);
   const prevPlayersRef = useRef<number>(0);
@@ -478,6 +503,23 @@ function App() {
     if (lanIps[i]) savePreferredIp(lanIps[i]);
   }
 
+  // Даём 350 мс на первый ответ сервера: если матч уже идёт — заставку не показываем
+  useEffect(() => {
+    if (intro !== 'wait') return;
+    const t = window.setTimeout(() => {
+      setIntro(roomRef.current?.status === 'playing' ? 'done' : 'play');
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [intro]);
+
+  // Лобби → игра: эмблема «выштамповывается» на ТВ со звуком
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    const cur = room?.status ?? null;
+    prevStatusRef.current = cur;
+    if (prev === 'lobby' && cur === 'playing') setBumperKey(k => k + 1);
+  }, [room?.status]);
+
   const playLink = room
     ? buildPlayUrls(lanIps, room.joinCode)[Math.min(ipIdx, Math.max(0, lanIps.length - 1))]
     : buildPlayUrls(lanIps)[Math.min(ipIdx, Math.max(0, lanIps.length - 1))] || null;
@@ -509,6 +551,11 @@ function App() {
     }}>
       <style>{TV_GLOBAL_CSS}</style>
       <ThemeFxBackground theme={theme} />
+      {/* Заставка входа: пока решаем, показывать ли её, экран уже закрыт фирменным фоном */}
+      {intro === 'wait' && <div style={{ position: 'fixed', inset: 0, zIndex: 100000, background: 'radial-gradient(circle at 50% 42%, #0f5e33 0%, #0a4525 48%, #052815 100%)' }} />}
+      {/* После заставки экран ждёт, пока она растворится, и только тогда снимается */}
+      {intro === 'play' && <BrandIntro variant="full" sound={!sfxMuted} onDone={() => window.setTimeout(() => setIntro('done'), 950)} />}
+      {bumperKey > 0 && <BrandIntro key={bumperKey} variant="burst" caption="Матч начинается" sound={!sfxMuted} />}
 
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', zIndex: 1 }}>
         {emotes.length > 0 && emotes.map(e => (
@@ -718,7 +765,7 @@ function App() {
             <div style={{ background: '#fff', padding: 10, borderRadius: 12, display: 'inline-block' }}>
               <QRCodeCanvas value={playLink.url} size={200} />
             </div>
-            <div style={{ fontSize: 28, color: 'var(--tv-accent)', marginTop: 12, fontWeight: 700 }}>{playLink.label}</div>
+            <div style={{ fontSize: 20, color: 'var(--tv-accent)', marginTop: 12, fontWeight: 700, wordBreak: 'break-all' }}>{playLink.label}</div>
             {room && (
               <div style={{ fontSize: 26, opacity: 0.85, marginTop: 6 }}>
                 Код: <b style={{ color: '#facc15', letterSpacing: 4 }}>{room.joinCode}</b>
@@ -774,6 +821,8 @@ function App() {
       {voicePanelOpen && (
         <VoiceSettingsPanel
           roomVoice={roomVoice}
+          sfxMuted={sfxMuted}
+          onToggleSfx={toggleSfx}
           onClose={() => setVoicePanelOpen(false)}
         />
       )}
@@ -850,12 +899,10 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       height: '100vh', boxSizing: 'border-box', padding: v(48), gap: v(40), position: 'relative', overflow: 'hidden',
     }}>
-      {/* Знак «Адыгэ»: 12 звёзд и три стрелы (флаг Адыгеи) */}
-      <BrandMark size={vpx(220)} />
-      <h1 className="tv-anim" style={{
-        fontFamily: FONT_DISPLAY, fontSize: v(96), margin: 0, letterSpacing: v(14),
-        fontWeight: 700, lineHeight: 1.1, color: 'var(--tv-text)',
-      }}>АДЫГЭ</h1>
+      {/* Знак «Адыгэ» с надписью: 12 звёзд и три стрелы (флаг Адыгеи) */}
+      <div className="tv-anim">
+        <BrandLockup size={vpx(260)} title />
+      </div>
       <div className="tv-anim" style={{ fontSize: v(36), opacity: 0.85, animationDelay: '0.25s' }}>
         Нет активной комнаты
       </div>
@@ -1112,9 +1159,14 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
             <div style={{ background: '#fff', padding: 14, borderRadius: 20, display: 'inline-block' }}>
               <QRCodeCanvas value={links[ipIdx]?.url || links[0]?.url || ''} size={vpx(220)} />
             </div>
-            <div style={{ fontSize: v(48), marginTop: v(16), fontWeight: 700, color: 'var(--tv-accent)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
+            <div style={{ fontSize: v(32), marginTop: v(16), fontWeight: 700, color: 'var(--tv-accent)', fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 }}>
               {links[ipIdx]?.label || links[0]?.label}
             </div>
+            {(links[ipIdx]?.loopback ?? true) && (
+              <div style={{ fontSize: v(22), marginTop: v(8), color: '#fbbf24', lineHeight: 1.35 }}>
+                LAN-адрес не найден: с телефона этот код не сработает. Проверьте Wi-Fi ноутбука.
+              </div>
+            )}
             <div style={{ fontSize: v(32), opacity: 0.9, marginTop: v(4) }}>
               или введите код
             </div>
@@ -1377,7 +1429,7 @@ function ThemeRow({ t, selected, onChoose }: { t: TvTheme; selected: boolean; on
 
 /* ==================== Панель настроек озвучки (ТВ) ==================== */
 
-function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: () => void }) {
+function VoiceSettingsPanel({ roomVoice, sfxMuted, onToggleSfx, onClose }: { roomVoice: any; sfxMuted: boolean; onToggleSfx: () => void; onClose: () => void }) {
   const [cfg, setCfg] = useState<VoiceConfig>(() => getEffectiveVoiceConfig());
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => listVoices());
   const [hasOverride, setHasOverride] = useState(() => hasLocalOverride());
@@ -1453,6 +1505,22 @@ function VoiceSettingsPanel({ roomVoice, onClose }: { roomVoice: any; onClose: (
             {cfg.muted ? '🔇 Озвучка выключена — включить' : '🔊 Озвучка включена — выключить'}
           </button>
           <span style={{ fontSize: 22, opacity: 0.75 }}>Горячий переключатель ведущего</span>
+        </div>
+
+        {/* Звуки заставки (вход на ТВ и старт матча) — отдельно от озвучки */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+          <button
+            onClick={onToggleSfx}
+            style={{
+              padding: '12px 28px', fontSize: 26, fontWeight: 700, borderRadius: 12,
+              border: 'none', cursor: 'pointer',
+              background: sfxMuted ? '#7f1d1d' : '#14532d',
+              color: '#fff',
+            }}
+          >
+            {sfxMuted ? '🔇 Звуки заставки выключены — включить' : '🔔 Звуки заставки включены — выключить'}
+          </button>
+          <span style={{ fontSize: 22, opacity: 0.75 }}>Стрелы, звёзды и надпись при входе и старте матча</span>
         </div>
 
         {/* Выбор голоса */}

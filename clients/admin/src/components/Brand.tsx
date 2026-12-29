@@ -1,37 +1,133 @@
-// Сгенерировано scripts/make-logo.py — не править руками.
-// Геометрия флага Адыгеи: 12 звёзд дугой и три скрещённые стрелы.
-// Точка пересечения стрел = (0,0); значок — круг радиуса 330 в кадре 720×720.
-export const LOGO_GREEN = '#0B6B3A';
-export const LOGO_GOLD = '#F2C437';
-export const LOGO_STARS_D = 'M0.0,-219.6 L-5.0,-207.9 L-17.7,-206.7 L-8.1,-198.4 L-10.9,-186.0 L-0.0,-192.4 L10.9,-186.0 L8.1,-198.4 L17.7,-206.7 L5.0,-207.9 ZM-86.5,-205.6 L-91.5,-193.9 L-104.2,-192.7 L-94.6,-184.4 L-97.4,-172.0 L-86.5,-178.4 L-75.6,-172.0 L-78.4,-184.4 L-68.8,-192.7 L-81.5,-193.9 ZM86.5,-205.6 L81.5,-193.9 L68.8,-192.7 L78.4,-184.4 L75.6,-172.0 L86.5,-178.4 L97.4,-172.0 L94.6,-184.4 L104.2,-192.7 L91.5,-193.9 ZM0.0,-148.6 L-5.0,-136.9 L-17.7,-135.7 L-8.1,-127.4 L-10.9,-115.0 L-0.0,-121.4 L10.9,-115.0 L8.1,-127.4 L17.7,-135.7 L5.0,-136.9 ZM-85.6,-148.6 L-90.6,-136.9 L-103.3,-135.7 L-93.7,-127.4 L-96.5,-115.0 L-85.6,-121.4 L-74.7,-115.0 L-77.5,-127.4 L-67.9,-135.7 L-80.6,-136.9 ZM85.6,-148.6 L80.6,-136.9 L67.9,-135.7 L77.5,-127.4 L74.7,-115.0 L85.6,-121.4 L96.5,-115.0 L93.7,-127.4 L103.3,-135.7 L90.6,-136.9 ZM-164.4,-165.3 L-169.4,-153.6 L-182.1,-152.4 L-172.5,-144.1 L-175.3,-131.7 L-164.4,-138.1 L-153.5,-131.7 L-156.3,-144.1 L-146.7,-152.4 L-159.4,-153.6 ZM164.4,-165.3 L159.4,-153.6 L146.7,-152.4 L156.3,-144.1 L153.5,-131.7 L164.4,-138.1 L175.3,-131.7 L172.5,-144.1 L182.1,-152.4 L169.4,-153.6 ZM-223.2,-102.7 L-228.2,-91.0 L-240.9,-89.8 L-231.3,-81.5 L-234.1,-69.1 L-223.2,-75.5 L-212.3,-69.1 L-215.1,-81.5 L-205.5,-89.8 L-218.2,-91.0 ZM223.2,-102.7 L218.2,-91.0 L205.5,-89.8 L215.1,-81.5 L212.3,-69.1 L223.2,-75.5 L234.1,-69.1 L231.3,-81.5 L240.9,-89.8 L228.2,-91.0 ZM-262.5,-26.4 L-267.5,-14.7 L-280.2,-13.5 L-270.6,-5.2 L-273.4,7.2 L-262.5,0.8 L-251.6,7.2 L-254.4,-5.2 L-244.8,-13.5 L-257.5,-14.7 ZM262.5,-26.4 L257.5,-14.7 L244.8,-13.5 L254.4,-5.2 L251.6,7.2 L262.5,0.8 L273.4,7.2 L270.6,-5.2 L280.2,-13.5 L267.5,-14.7 Z';
-export const LOGO_ARROWS: Array<{ angle: number; d: string }> = [{"angle": 0, "d": "M0.0,-82.0 L16.5,-36.0 L5.2,-36.0 L5.2,64.0 L6.1,76.0 L13.5,90.0 L13.5,110.0 L0.0,102.0 L-13.5,110.0 L-13.5,90.0 L-6.1,76.0 L-5.2,64.0 L-5.2,-36.0 L-16.5,-36.0 Z"}, {"angle": 40, "d": "M0.0,-98.0 L16.5,-52.0 L5.2,-52.0 L5.2,60.0 L6.1,72.0 L13.5,86.0 L13.5,106.0 L0.0,98.0 L-13.5,106.0 L-13.5,86.0 L-6.1,72.0 L-5.2,60.0 L-5.2,-52.0 L-16.5,-52.0 Z"}, {"angle": -40, "d": "M0.0,-98.0 L16.5,-52.0 L5.2,-52.0 L5.2,60.0 L6.1,72.0 L13.5,86.0 L13.5,106.0 L0.0,98.0 L-13.5,106.0 L-13.5,86.0 L-6.1,72.0 L-5.2,60.0 L-5.2,-52.0 L-16.5,-52.0 Z"}];
-export const LOGO_EMBLEM_SHIFT = 62;
-export const LOGO_BADGE_R = 330;
+// Логотип «Адыгэ» для React: значок (BrandMark), эмблема одним цветом (BrandEmblem),
+// надпись «АДЫГЭ» (BrandWordmark) и локап — знак с надписью (BrandLockup).
+// Одинаковые копии лежат в clients/tv, clients/play и clients/admin — править все три.
+// Геометрия — shared/src/brand/logo.ts (генерируется design/logo/make-logo.py).
+import { useId, type CSSProperties } from 'react';
+import {
+  LOGO_GREEN, LOGO_GOLD, LOGO_VIEWBOX, LOGO_BADGE_R, LOGO_RIM_R, LOGO_EMBLEM_SHIFT,
+  LOGO_GOLD_STOPS, LOGO_GREEN_STOPS, LOGO_EMBLEM_D, LOGO_EMBLEM_DARK_D, LOGO_EMBLEM_LIGHT_D,
+  WORDMARK_LETTERS, WORDMARK_WIDTH, WORDMARK_CAP, EMBLEM_TOP, EMBLEM_BOTTOM,
+} from '../../../../shared/src/brand/logo';
 
-type BrandProps = { size?: number; green?: string; gold?: string; ring?: boolean; title?: boolean };
+// Надпись: свисание «Д» ниже базовой линии ≈ 30 единиц при высоте заглавных 100
+const WORD_DESCENDER = 30;
+const WORD_VIEW_W = WORDMARK_WIDTH + 8;
+const WORD_VIEW_H = WORDMARK_CAP + WORD_DESCENDER + 8;
+const EMBLEM_VIEW = `-300 ${EMBLEM_TOP - 10} 600 ${EMBLEM_BOTTOM - EMBLEM_TOP + 20}`;
 
-/** Круглый значок «Адыгэ»: зелёный диск, тонкое кольцо, золотые звёзды и стрелы */
-export function BrandMark({ size = 36, green = LOGO_GREEN, gold = LOGO_GOLD, ring = true, title = false }: BrandProps) {
+function Stops({ list }: { list: Array<[number, string]> }) {
+  return <>{list.map(([o, c]) => <stop key={o} offset={o} stopColor={c} />)}</>;
+}
+
+/** Градиенты знака; id уникален для каждого экземпляра, чтобы несколько знаков на странице не конфликтовали */
+function Gradients({ id }: { id: string }) {
   return (
-    <svg width={size} height={size} viewBox="-360 -360 720 720" role={title ? 'img' : 'presentation'} aria-label={title ? 'Адыгэ' : undefined}>
-      <circle r="360" fill={green} />
-      {ring && <circle r={LOGO_BADGE_R - 22} fill="none" stroke={gold} stroke-width="6" opacity="0.55" />}
-      <g transform={`translate(0,${LOGO_EMBLEM_SHIFT})`} fill={gold}>
-        <path d={LOGO_STARS_D} />
-        {LOGO_ARROWS.map(({ angle, d }, i) => <path key={i} d={d} transform={`rotate(${angle})`} />)}
+    <defs>
+      <linearGradient id={`${id}g`} x1="0" y1={EMBLEM_TOP + LOGO_EMBLEM_SHIFT} x2="0" y2={EMBLEM_BOTTOM + LOGO_EMBLEM_SHIFT} gradientUnits="userSpaceOnUse">
+        <Stops list={LOGO_GOLD_STOPS} />
+      </linearGradient>
+      <radialGradient id={`${id}d`} cx="50%" cy="36%" r="72%">
+        <Stops list={LOGO_GREEN_STOPS} />
+      </radialGradient>
+      <linearGradient id={`${id}r`} x1="0" y1={-LOGO_RIM_R} x2="0" y2={LOGO_RIM_R} gradientUnits="userSpaceOnUse">
+        <stop offset="0" stopColor="#FFE98A" /><stop offset="0.5" stopColor={LOGO_GOLD} /><stop offset="1" stopColor="#B57A05" />
+      </linearGradient>
+      <linearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#fff" stopOpacity={0.16} /><stop offset="1" stopColor="#fff" stopOpacity={0} />
+      </linearGradient>
+      <linearGradient id={`${id}w`} x1="0" y1={-WORDMARK_CAP - 4} x2="0" y2={WORD_DESCENDER} gradientUnits="userSpaceOnUse">
+        <Stops list={LOGO_GOLD_STOPS} />
+      </linearGradient>
+    </defs>
+  );
+}
+
+/** Эмблема: базовый контур + тёмные и светлые грани (свет сверху справа) */
+function Emblem({ fill }: { fill: string }) {
+  return (
+    <g transform={`translate(0 ${LOGO_EMBLEM_SHIFT})`} fill={fill}>
+      <path d={LOGO_EMBLEM_D} />
+      <g fill="#000" opacity={0.17}><path d={LOGO_EMBLEM_DARK_D} /></g>
+      <g fill="#fff" opacity={0.3}><path d={LOGO_EMBLEM_LIGHT_D} /></g>
+    </g>
+  );
+}
+
+type MarkProps = {
+  size?: number;
+  /** Плоские цвета темы (без градиентов). Если не заданы — фирменные градиенты */
+  green?: string;
+  gold?: string;
+  /** Золотой ободок (по умолчанию есть) */
+  ring?: boolean;
+  title?: boolean;
+  style?: CSSProperties;
+  className?: string;
+};
+
+/** Круглый значок «Адыгэ»: зелёный диск, золотой ободок, 12 звёзд и три стрелы */
+export function BrandMark({ size = 36, green, gold, ring = true, title = false, style, className }: MarkProps) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const flat = green !== undefined || gold !== undefined;
+  return (
+    <svg width={size} height={size} viewBox={LOGO_VIEWBOX} role={title ? 'img' : 'presentation'}
+      aria-label={title ? 'Адыгэ' : undefined} className={className} style={{ display: 'block', flexShrink: 0, ...style }}>
+      {!flat && <Gradients id={id} />}
+      <circle r={LOGO_BADGE_R} fill={flat ? green ?? LOGO_GREEN : `url(#${id}d)`} />
+      {!flat && <ellipse cx={0} cy={-175} rx={250} ry={165} fill={`url(#${id}s)`} opacity={0.6} />}
+      {ring && <circle r={LOGO_RIM_R} fill="none" stroke={flat ? gold : `url(#${id}r)`} strokeWidth={6} />}
+      {ring && <circle r={LOGO_RIM_R - 8} fill="none" stroke="#032" strokeOpacity={0.18} strokeWidth={2} />}
+      <Emblem fill={flat ? gold ?? LOGO_GOLD : `url(#${id}g)`} />
+    </svg>
+  );
+}
+
+/** Эмблема одним цветом без диска — для шапок, печати, светлых и тёмных фонов */
+export function BrandEmblem({ size = 28, color = LOGO_GOLD, title = false, style, className }: {
+  size?: number; color?: string; title?: boolean; style?: CSSProperties; className?: string;
+}) {
+  const [x, y, w, h] = EMBLEM_VIEW.split(' ').map(Number);
+  return (
+    <svg width={(size * w) / h} height={size} viewBox={EMBLEM_VIEW} role={title ? 'img' : 'presentation'}
+      aria-label={title ? 'Адыгэ' : undefined} className={className} style={{ display: 'block', flexShrink: 0, ...style }}>
+      <Emblem fill={color} />
+    </svg>
+  );
+}
+
+/** Надпись «АДЫГЭ» контурами (без шрифтов): золотым градиентом или одним цветом */
+export function BrandWordmark({ height = 24, color, title = false, style, className }: {
+  height?: number; color?: string; title?: boolean; style?: CSSProperties; className?: string;
+}) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
+  const fill = color || `url(#${id}w)`;
+  return (
+    <svg width={(height * WORD_VIEW_W) / WORD_VIEW_H} height={height}
+      viewBox={`${-WORD_VIEW_W / 2} ${-WORDMARK_CAP - 4} ${WORD_VIEW_W} ${WORD_VIEW_H}`}
+      role={title ? 'img' : 'presentation'} aria-label={title ? 'Адыгэ' : undefined}
+      className={className} style={{ display: 'block', flexShrink: 0, ...style }}>
+      {!color && <defs>
+        <linearGradient id={`${id}w`} x1="0" y1={-WORDMARK_CAP - 4} x2="0" y2={WORD_DESCENDER} gradientUnits="userSpaceOnUse">
+          <Stops list={LOGO_GOLD_STOPS} />
+        </linearGradient>
+      </defs>}
+      <g fill={fill}>
+        {WORDMARK_LETTERS.map(l => <path key={l.ch} d={l.d} />)}
       </g>
     </svg>
   );
 }
 
-/** Эмблема одним цветом без диска — для шапок и светлых фонов */
-export function BrandEmblem({ size = 28, color = LOGO_GOLD }: { size?: number; color?: string }) {
+/** Локап: знак и под ним надпись «АДЫГЭ» */
+export function BrandLockup({ size = 120, wordColor, gap, align = 'center', ...mark }: MarkProps & {
+  wordColor?: string; gap?: number | string; align?: 'center' | 'left' | 'right';
+}) {
   return (
-    <svg width={size} height={size} viewBox="-360 -360 720 720" aria-hidden="true">
-      <g transform={`translate(0,${LOGO_EMBLEM_SHIFT})`} fill={color}>
-        <path d={LOGO_STARS_D} />
-        {LOGO_ARROWS.map(({ angle, d }, i) => <path key={i} d={d} transform={`rotate(${angle})`} />)}
-      </g>
-    </svg>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: align, gap: gap ?? size * 0.07 }}>
+      <BrandMark size={size} {...mark} />
+      <BrandWordmark height={size * 0.17} color={wordColor} />
+    </div>
   );
 }
+
+export { LOGO_GREEN, LOGO_GOLD };

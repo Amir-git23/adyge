@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useCallback, useMemo, type CSSProperties }
 import { io, type Socket } from 'socket.io-client';
 import { api, getDeviceId, WS_URL, SERVER_URL, resolveAssetUrl } from './api';
 import { InventoryScreen } from './screens/InventoryScreen';
-import { BrandMark } from './components/Brand';
+import { BrandIntro } from './components/BrandIntro';
 import { ToastHost, confirmDialog } from './components/Toast';
 import { ShopScreen } from './screens/ShopScreen';
 import { TournamentScreen } from './screens/TournamentScreen';
@@ -1289,10 +1289,8 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
 
   return (
     <div style={{ maxWidth: 420, margin: '0 auto', padding: 24, minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-        <BrandMark size={84} />
-        <h1 style={{ fontSize: 34, textAlign: 'center', margin: 0, letterSpacing: 4, fontWeight: 700 }}>АДЫГЭ</h1>
-      </div>
+      {/* Логотип собирается из стрел и звёзд; готовый знак с надписью остаётся на месте */}
+      <BrandIntro variant="compact" mode="inline" style={{ width: 260, height: 260, margin: '0 auto 4px' }} />
       <div style={{ display: 'flex', marginBottom: 24, borderRadius: 12, overflow: 'hidden', background: 'var(--card-bg)' }}>
         <button onClick={() => { setMode('login'); setErr(''); }} style={tabStyle(mode === 'login')}>Вход</button>
         <button onClick={() => { setMode('register'); setErr(''); }} style={tabStyle(mode === 'register')}>Регистрация</button>
@@ -1306,41 +1304,6 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
         style={{ ...btn('primary'), marginTop: 22, width: '100%', padding: 15, fontSize: 16, opacity: (!nickname || pin.length < 4) ? 0.5 : 1 }}>
         {loading ? '…' : mode === 'login' ? 'Войти' : 'Создать аккаунт'}
       </button>
-      <AndroidAppBanner />
-    </div>
-  );
-}
-
-/**
- * Баннер Android-приложения: скачать APK (файл отдаёт сервер, см. pnpm apk:build)
- * и, если страница открыта на Android, — сразу передать приложению адрес сервера
- * по ссылке adyge://connect (приложение уже должно быть установлено).
- */
-function AndroidAppBanner() {
-  const [apk, setApk] = useState(false);
-  useEffect(() => {
-    fetch(`${SERVER_URL}/api/network`).then(r => r.json()).then(d => setApk(!!d.apk)).catch(() => {});
-  }, []);
-  if (!apk) return null;
-  const isAndroid = /android/i.test(navigator.userAgent);
-  const page = new URL(window.location.href);
-  const server = new URL(SERVER_URL);
-  const deep = `adyge://connect?host=${encodeURIComponent(server.hostname)}&port=${server.port || '3000'}&code=${encodeURIComponent(page.searchParams.get('code') || '')}`;
-  const link = (primary: boolean): React.CSSProperties => ({
-    flex: '1 1 140px', padding: '11px 12px', borderRadius: 12, textAlign: 'center', textDecoration: 'none',
-    fontSize: 13, fontWeight: 700, color: primary ? '#0b0d12' : '#22d3ee',
-    background: primary ? 'linear-gradient(90deg, #22d3ee, #8b5cf6)' : 'rgba(34,211,238,0.08)',
-    border: primary ? 'none' : '1px solid rgba(34,211,238,0.4)',
-  });
-  return (
-    <div style={{ marginTop: 18, padding: '12px 14px', borderRadius: 14, background: 'rgba(34,211,238,0.07)', border: '1px solid rgba(34,211,238,0.3)', fontSize: 13, lineHeight: 1.45 }}>
-      <div style={{ fontWeight: 700, marginBottom: 4 }}>📱 Приложение «Адыгэ» для Android</div>
-      <div style={{ opacity: 0.72, marginBottom: 10 }}>Ставится один раз и открывается без браузера. Адрес сервера подставится сам.</div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <a href={`${SERVER_URL}/download/adyge.apk`} download="adyge.apk" style={link(true)}>Скачать APK</a>
-        {isAndroid && <a href={deep} style={link(false)}>Открыть в приложении</a>}
-      </div>
-      {isAndroid && <div style={{ opacity: 0.55, marginTop: 8, fontSize: 12 }}>Сначала скачайте и установите приложение, затем нажмите «Открыть в приложении».</div>}
     </div>
   );
 }
