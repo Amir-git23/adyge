@@ -91,6 +91,6 @@ const buf = fs.readFileSync(OUT);
 const sha = crypto.createHash('sha256').update(buf).digest('hex');
 console.log(`\n✓ APK: download/adyge.apk (${(buf.length / 1024 / 1024).toFixed(2)} МБ)`);
 console.log(`  SHA-256: ${sha}`);
-console.log('\nСервер раздаёт файл по адресу /download/adyge.apk — кнопка «Скачать APK» появляется на экране входа телефона.');
+console.log('\nСервер отдаёт файл по адресу /download/adyge.apk — этот адрес ведущий использует сам.');
 for (const ip of lanIps()) console.log(`  http://${ip}:3000/download/adyge.apk`);
 console.log('\nПереустановил приложение с новым ключом подписи (удалил android/*.jks)? Старую версию на телефоне нужно удалить.');

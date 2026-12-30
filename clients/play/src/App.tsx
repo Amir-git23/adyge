@@ -100,6 +100,25 @@ export default function App() {
     return DEFAULT_EMOTES;
   }, [user]);
 
+  // Кнопка «Назад» Android-приложения: страница сама решает, есть ли куда возвращаться.
+  // Приложение вызывает window.adygeBack() и получает true, если возврат выполнен внутри игры
+  // (магазин → профиль → главный), или false — тогда оно сворачивается, не выкидывая
+  // на экран настройки сервера.
+  const navRef = useRef({ screen, tab });
+  navRef.current = { screen, tab };
+  useEffect(() => {
+    (window as any).adygeBack = (): boolean => {
+      const { screen: s, tab: t } = navRef.current;
+      if (s === 'chronicle' || s === 'player' || s === 'guides') {
+        setScreen(prevScreenRef.current && prevScreenRef.current !== s ? prevScreenRef.current : 'main');
+        return true;
+      }
+      if (s === 'main' && t !== 'home') { setTab('home'); return true; }
+      return false;
+    };
+    return () => { delete (window as any).adygeBack; };
+  }, []);
+
   const addToast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     const id = Date.now() + Math.random();
     setToasts(t => [...t, { id, text, kind }]);

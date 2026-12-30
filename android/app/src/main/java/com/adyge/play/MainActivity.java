@@ -98,15 +98,16 @@ public class MainActivity extends AppCompatActivity {
         });
         findViewById(R.id.change_button).setOnClickListener(v -> showSetup());
 
+        // «Назад»: сначала страница игры возвращает на предыдущий экран внутри игры
+        // (магазин → профиль → главный). Если возвращаться некуда — приложение сворачивается
+        // по второму нажатию; экран настройки сервера открывается только с экрана ошибки связи.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (setupPanel.getVisibility() == View.VISIBLE) { finish(); return; }
-                if (web.canGoBack()) { web.goBack(); return; }
-                new AlertDialog.Builder(MainActivity.this)
-                    .setTitle(R.string.back_title)
-                    .setItems(new String[]{getString(R.string.back_change), getString(R.string.back_exit)}, (d, which) -> {
-                        if (which == 0) showSetup(); else finish();
-                    }).show();
+                if (web.getVisibility() != View.VISIBLE) { finish(); return; }
+                web.evaluateJavascript(
+                    "(function(){ try { return !!(window.adygeBack && window.adygeBack()); } catch (e) { return false; } })()",
+                    value -> { if (!"true".equals(value)) exitPressed(); });
             }
         });
 
@@ -174,6 +175,8 @@ public class MainActivity extends AppCompatActivity {
 
             @Override public void onPageFinished(WebView view, String url) {
                 hide(progress);
+                // Игра — одностраничное приложение: история WebView не нужна
+                if (url != null && url.startsWith(baseUrl == null ? "\u0000" : baseUrl)) web.clearHistory();
                 if (url != null && url.startsWith(baseUrl == null ? "\u0000" : baseUrl)) hide(errorPanel);
             }
 
@@ -193,6 +196,24 @@ public class MainActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    private long lastBackAt = 0;
+    private android.widget.Toast backToast;
+
+    /** «Назад» на главном экране: первое нажатие — подсказка, второе за 2 секунды — свернуть приложение */
+    private void exitPressed() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackAt < 2000) {
+            if (backToast != null) backToast.cancel();
+            moveTaskToBack(true);
+            lastBackAt = 0;
+            return;
+        }
+        lastBackAt = now;
+        if (backToast != null) backToast.cancel();
+        backToast = android.widget.Toast.makeText(this, R.string.back_again, android.widget.Toast.LENGTH_SHORT);
+        backToast.show();
     }
 
     private boolean isSameServer(Uri u) {
