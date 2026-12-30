@@ -32,6 +32,12 @@ jobs:
       - name: Сценарные тесты «Горного аула»
         run: pnpm test:aul
 
+      - name: Сценарные тесты шахмат (правила ФИДЕ, perft)
+        run: pnpm test:chess
+
+      - name: Сценарные тесты турниров
+        run: pnpm test:tournaments
+
       - name: Полный прогон платформы
         run: pnpm test:platform
 

@@ -45,11 +45,33 @@ export function roleLabel(role?: string | null): string {
 
 export const GAME_LABELS: Record<string, string> = {
   mountain_aul: 'Горный аул',
+  chess: 'Шахматы',
 };
 
 export function gameLabel(id?: string | null): string {
   if (!id) return '—';
   return GAME_LABELS[id] || id;
+}
+
+/**
+ * Очки/счёт матча: с шахмат они могут быть дробными (½ за ничью).
+ * Целые — как есть (2), половина — «½», полтора — «1½»; без хвоста нулей.
+ */
+export function fmtPoints(n: number | null | undefined): string {
+  if (n == null || !isFinite(Number(n))) return '—';
+  const v = Math.round(Number(n) * 10) / 10;
+  const sign = v < 0 ? '−' : '';
+  const abs = Math.abs(v);
+  const intPart = Math.floor(abs);
+  const frac = Math.round((abs - intPart) * 10) / 10;
+  if (frac === 0.5) return `${sign}${intPart > 0 ? intPart : ''}½`;
+  if (frac === 0) return `${sign}${intPart}`;
+  return `${sign}${abs}`;
+}
+
+/** Очки с подписью: «1½ очк.» */
+export function fmtPointsLabel(n: number | null | undefined): string {
+  return `${fmtPoints(n)} очк.`;
 }
 
 export const RARITY_COLORS: Record<string, string> = {

@@ -18,6 +18,21 @@ if ('serviceWorker' in navigator) {
   if ('caches' in window) caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><App /></React.StrictMode>,
-);
+const root = ReactDOM.createRoot(document.getElementById('root')!);
+
+// Дев-макет шахматной доски (только в режиме разработки): /play/#chess-mock.
+// Динамический импорт внутри DEV-условия — в боевую сборку макет не попадает.
+async function bootstrap() {
+  if ((import.meta as any).env?.DEV) {
+    const hash = window.location.hash;
+    if (hash === '#chess-mock' || hash === '#tournament-mock' || hash === '#lobby-mock') {
+      const m = await import('./chessMock');
+      const view = hash === '#chess-mock' ? <m.ChessMockHarness /> : hash === '#tournament-mock' ? <m.TournamentMockHarness /> : <m.LobbyMockHarness />;
+      root.render(<React.StrictMode>{view}</React.StrictMode>);
+      return;
+    }
+  }
+  root.render(<React.StrictMode><App /></React.StrictMode>);
+}
+
+void bootstrap();

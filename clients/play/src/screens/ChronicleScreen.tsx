@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../api';
-import { backBtnCss, cardCss, Chip, gameLabel, PlayerLink, relativeTime, fmtDate } from './ui';
+import { backBtnCss, cardCss, Chip, fmtPoints, gameLabel, PlayerLink, relativeTime, fmtDate } from './ui';
 
 type RangeKey = 'today' | '7d' | '30d' | 'all';
 type CatKey = 'all' | 'match' | 'achievement' | 'tournament';
@@ -254,7 +254,7 @@ function EventDetails({ e, onOpenPlayer }: { e: any; onOpenPlayer?: (userId: num
               {p.winners.map((w: any) => (
                 <div key={w.userId} style={{ display: 'flex', justifyContent: 'space-between', color: '#f59e0b', fontWeight: 700 }}>
                   <PlayerLink userId={w.userId} nickname={w.nickname} onOpen={onOpenPlayer} />
-                  <span>{w.score} очк.</span>
+                  <span>{fmtPoints(w.score)} очк.</span>
                 </div>
               ))}
             </>
@@ -265,7 +265,7 @@ function EventDetails({ e, onOpenPlayer }: { e: any; onOpenPlayer?: (userId: num
               {p.topScores.map((t: any) => (
                 <div key={t.userId} style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <PlayerLink userId={t.userId} nickname={t.nickname} onOpen={onOpenPlayer} />
-                  <span style={{ opacity: 0.75 }}>{t.score} очк.</span>
+                  <span style={{ opacity: 0.75 }}>{fmtPoints(t.score)} очк.</span>
                 </div>
               ))}
             </>

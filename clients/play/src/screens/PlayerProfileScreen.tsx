@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api, resolveAssetUrl } from '../api';
-import { backBtnCss, cardCss, fmtDate, gameLabel, PLACE_COLORS, PlayerLink, RARITY_COLORS, relativeTime, roleLabel, ROLE_META, SectionTitle, StatTile } from './ui';
+import { backBtnCss, cardCss, fmtDate, fmtPoints, gameLabel, PLACE_COLORS, PlayerLink, RARITY_COLORS, relativeTime, roleLabel, ROLE_META, SectionTitle, StatTile } from './ui';
 
 const ONLINE_WINDOW_MS = 5 * 60 * 1000;
 
@@ -202,7 +202,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
                         {m.roomCode ? ` · комната ${m.roomCode}` : ''}
                       </div>
                     </div>
-                    <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--accent, #22d3ee)' }}>{m.score} очк.</div>
+                    <div style={{ fontSize: 15, fontWeight: 900, color: 'var(--accent, #22d3ee)' }}>{fmtPoints(m.score)} очк.</div>
                   </div>
                   {others.length > 0 && (
                     <div style={{ fontSize: 11, opacity: 0.65, marginTop: 7, lineHeight: 1.5 }}>

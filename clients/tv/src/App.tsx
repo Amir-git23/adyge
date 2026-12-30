@@ -3,6 +3,11 @@ import { io, type Socket } from 'socket.io-client';
 import { QRCodeCanvas } from 'qrcode.react';
 import { SERVER_URL, WS_URL, resolveAssetUrl } from './api';
 import { MountainAulGameScreen } from './MountainAul';
+import { ChessTvScreen, type ChessTvEvent } from './Chess';
+import {
+  chessMockVariant, chessMockState, chessMockEvents, chessMockGame, chessMockRoom,
+  MOCK_TOURNAMENT_BOARDS, MOCK_RESULT_MATE, type ChessMockVariant,
+} from './chessMock';
 import {
   speak, initSpeech, stopSpeaking, getEffectiveVoiceConfig, saveLocalVoiceConfig,
   resetLocalVoiceConfig, hasLocalOverride, applyRoomVoiceSettings, listVoices,
@@ -247,6 +252,14 @@ function App() {
   const [ipIdx, setIpIdx] = useState(0);
   const [liveBoard, setLiveBoard] = useState<any>(null);
   const [collectiveCase, setCollectiveCase] = useState<any>(null);
+  // Шахматы: последнее событие партии (счётчик seq различает одинаковые события),
+  // обзор досок турнира (payload «tournament:boards») и признак открытого обзора
+  const [chessEvent, setChessEvent] = useState<ChessTvEvent | null>(null);
+  const chessEventSeq = useRef(0);
+  const [tournamentBoards, setTournamentBoards] = useState<any>(null);
+  const [chessOverview, setChessOverview] = useState(false);
+  // Мок-режим шахмат (#chess-mock…): сервер не нужен, данные из chessMock.ts
+  const chessMock: ChessMockVariant | null = useMemo(() => chessMockVariant(), []);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
   const [themePanelOpen, setThemePanelOpen] = useState(false);
   const [themeChoice, setThemeChoice] = useState<string>(() => getSavedThemeChoice());
@@ -254,9 +267,10 @@ function App() {
   const [sideOpen, setSideOpen] = useState<boolean>(() => loadSideOpen());
   const toggleSide = () => setSideOpen(v => { saveSideOpen(!v); return !v; });
   // Заставка при входе: играет при каждой загрузке ТВ. Если матч уже идёт (ТВ перезагрузили
-  // посреди игры) — не закрываем игру, показываем сразу экран. #nointro — для проверок.
+  // посреди игры) — не закрываем игру, показываем сразу экран. #nointro — для проверок;
+  // мок-режимы (#…-mock) заставку тоже пропускают.
   const [intro, setIntro] = useState<'wait' | 'play' | 'done'>(() =>
-    window.location.hash === '#nointro' ? 'done' : 'wait');
+    (window.location.hash === '#nointro' || window.location.hash.includes('mock')) ? 'done' : 'wait');
   // «Штамп» эмблемы в момент старта матча
   const [bumperKey, setBumperKey] = useState(0);
   const prevStatusRef = useRef<string | null>(null);
@@ -319,6 +333,33 @@ function App() {
 
   useEffect(() => {
     initSpeech();
+
+    // Мок-режим шахмат (#chess-mock…): без сервера и сокета — комната и партия из chessMock.ts.
+    // Вариант «play» проигрывает сценарий по полуходам: снимок game:public + события game:event.
+    if (chessMock) {
+      const { room, game } = chessMockState(chessMock);
+      roomRef.current = room;
+      setRoom(room);
+      setGamePublic(game);
+      if (chessMock === 'overview') { setTournamentBoards(MOCK_TOURNAMENT_BOARDS); setChessOverview(true); }
+      if (chessMock === 'play') {
+        let step = 0;
+        // #chess-mock-play-fast — полуход каждые 0.7 с (для быстрых проверок), иначе 3.5 с
+        const period = window.location.hash.includes('fast') ? 700 : 3500;
+        const t = setInterval(() => {
+          step += 1;
+          if (step > 14) { clearInterval(t); return; }
+          setGamePublic(chessMockGame({ step, result: step >= 14 ? MOCK_RESULT_MATE : null }));
+          for (const ev of chessMockEvents(step)) {
+            chessEventSeq.current += 1;
+            setChessEvent({ type: ev.type, data: ev.data, seq: chessEventSeq.current });
+          }
+        }, period);
+        return () => clearInterval(t);
+      }
+      return;
+    }
+
     fetch(`${SERVER_URL}/api/network`)
       .then(r => r.json())
       .then(d => { if (Array.isArray(d.ips)) setLanIps(d.ips); })
@@ -363,11 +404,20 @@ function App() {
     });
 
     s.on('game:event', (ev: any) => {
+      // Шахматный экран живёт событиями: щелчок/удар, «Шах!», слайд фигуры.
+      // Счётчик seq — чтобы два одинаковых события подряд сработали оба.
+      if (roomRef.current?.gameModuleId === 'chess') {
+        chessEventSeq.current += 1;
+        setChessEvent({ type: ev?.type, data: ev?.data, seq: chessEventSeq.current });
+      }
       if (ev.type === 'paused') pushBanner('Матч на паузе');
       else if (ev.type === 'resumed') pushBanner('Матч продолжен');
       else if (ev.type === 'timer_extended') pushBanner(`Таймер +${ev.data?.seconds} сек`);
       else if (ev.type === 'finished') pushBanner('Матч завершён!', 'finish', 4000);
     });
+
+    // Все доски текущего тура турнира — ответ на tv:tournament { tournamentId }
+    s.on('tournament:boards', (p: any) => setTournamentBoards(p));
 
     s.on('collective-case:update', (cc: any) => setCollectiveCase(cc));
     s.on('collective-case:opened', (cc: any) => {
@@ -541,6 +591,35 @@ function App() {
     setThemeChoice(id);
   }
 
+  // ===== Шахматы: обзор всех досок турнира =====
+  // Открытие/закрытие обзора эмитит tv:tournament { tournamentId | null }; выбор доски —
+  // tv:subscribe { roomId }: сервер сам пришлёт room:state + game:public этой доски.
+  function changeChessOverview(open: boolean) {
+    setChessOverview(open);
+    const tournamentId = roomRef.current?.settings?.tournamentId ?? null;
+    socketRef.current?.emit('tv:tournament', { tournamentId: open ? tournamentId : null });
+    if (chessMock && open) setTournamentBoards(MOCK_TOURNAMENT_BOARDS);
+  }
+  function selectChessBoard(roomId: number) {
+    socketRef.current?.emit('tv:subscribe', { roomId });
+    if (chessMock) {
+      // без сервера: показываем мок-снимок выбранной доски
+      const b = MOCK_TOURNAMENT_BOARDS.boards.find((x: any) => x.roomId === roomId);
+      if (b?.public) {
+        const r = chessMockRoom(b.public, { id: roomId, joinCode: `T${roomId}` });
+        roomRef.current = r;
+        setRoom(r);
+        setGamePublic(b.public);
+      }
+    }
+  }
+  // Комната сменилась или шахматный экран ушёл — обзор закрываем и отпускаем подписку
+  useEffect(() => {
+    if (!chessOverview || room?.gameModuleId === 'chess') return;
+    setChessOverview(false);
+    socketRef.current?.emit('tv:tournament', { tournamentId: null });
+  }, [chessOverview, room?.gameModuleId]);
+
   return (
     <div style={{
       display: 'flex', height: '100vh', overflow: 'hidden', position: 'relative',
@@ -604,9 +683,18 @@ function App() {
 
         {!room ? (
           <WaitingScreen playUrl={playLink?.url} />
-        ) : (room.status === 'playing' || gamePublic?.winner) && gamePublic ? (
+        ) : (room.status === 'playing' || gamePublic?.winner
+             // шахматы: финальный оверлей остаётся на экране, пока комната не сменится
+             || (room.gameModuleId === 'chess' && gamePublic?.status === 'finished')) && gamePublic ? (
           room.gameModuleId === 'mountain_aul'
             ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchMvp={matchMvp} sidebarOpen={sideOpen} />
+            : room.gameModuleId === 'chess'
+            ? <ChessTvScreen
+                room={room} game={gamePublic} lastEvent={chessEvent} sidebarOpen={sideOpen}
+                boards={tournamentBoards} overviewOpen={chessOverview}
+                onOverviewChange={changeChessOverview} onSelectBoard={selectChessBoard}
+                sfxMuted={sfxMuted}
+              />
             : <GameScreen room={room} game={gamePublic} />
         ) : (
           <LobbyScreen room={room} lanIps={lanIps} collectiveCase={collectiveCase} playUrl={playLink?.url} ipIdx={ipIdx} onChooseIp={chooseIp} />

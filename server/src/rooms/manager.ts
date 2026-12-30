@@ -8,6 +8,7 @@ import { checkAchievements, type UnlockedAchievement } from '../achievements/che
 import { evaluateMatchAchievements, type MatchAchievementUnlock } from '../achievements/match.ts';
 import { getBalance } from '../economy/wallet.ts';
 import { handleRoomFinished } from '../tournaments/hooks.ts';
+import { emitTournamentBoardsForRoom } from '../tournaments/manager.ts';
 import { recordMatchStarted, recordMatchFinished, recordChronicleEvent } from '../chronicle/index.ts';
 import { computeAutoAwards, settleMvp, type AutoAward } from '../awards/index.ts';
 import { settleBets } from '../bets/index.ts';
@@ -279,7 +280,18 @@ export function setRoomReady(roomId: number, userId: number, ready: boolean): vo
   db.prepare('UPDATE room_players SET ready = ? WHERE room_id = ? AND user_id = ?').run(ready ? 1 : 0, roomId, userId);
 }
 
+/** Комната, которая была «на ТВ» в момент закрытия: ТВ может перейти в комнату-замену (тай-брейк турнира) */
+let lastActiveClosedRoomId: number | null = null;
+
+/** Была ли комната активной на ТВ до закрытия; ответ сбрасывается после первого чтения */
+export function takeActiveClosedRoom(roomId: number): boolean {
+  if (lastActiveClosedRoomId !== roomId) return false;
+  lastActiveClosedRoomId = null;
+  return true;
+}
+
 export function closeRoom(roomId: number, _reason: string): void {
+  if (getRoomById(roomId)?.is_active === 1) lastActiveClosedRoomId = roomId;
   const ts = now();
   db.prepare("UPDATE rooms SET status = 'closed', closed_at = ?, is_active = 0 WHERE id = ?").run(ts, roomId);
   db.prepare('UPDATE room_players SET left_at = ? WHERE room_id = ? AND left_at IS NULL').run(ts, roomId);
@@ -325,6 +337,12 @@ export function restartRoom(roomId: number): void {
   const room = getRoomById(roomId);
   if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', 404);
   if (room.status !== 'finished') throw new AppError('ROOM_STATUS_INVALID', 'Комната не завершена', 409);
+  // Турнирный стол нельзя «перегенерировать» реваншем: следующие партии создаёт менеджер турнира
+  let isTournamentTable = false;
+  try { isTournamentTable = room.settings_json ? JSON.parse(room.settings_json)?.tournamentId != null : false; } catch { /* битый JSON — не турнирный */ }
+  if (isTournamentTable) {
+    throw new AppError('CONFLICT', 'Это стол турнира — следующую партию запускает менеджер турнира', 409);
+  }
 
   db.prepare("UPDATE rooms SET status = 'lobby', started_at = NULL, finished_at = NULL WHERE id = ?").run(roomId);
   activeMatches.delete(roomId);
@@ -376,6 +394,15 @@ export function startMatch(roomId: number): void {
 
   db.prepare("UPDATE rooms SET status = 'playing', started_at = ? WHERE id = ?").run(ts, roomId);
   activeMatches.set(roomId, { moduleId: room.game_module_id, state, matchId, paused: false });
+
+  // Первое состояние партии — сразу всем в комнате (ТВ + телефоны). Раньше его отправлял только
+  // админ-роут старта, а турнирные столы стартовали «молча»: телефон оставался без доски до первого хода.
+  const io = (globalThis as any).__io;
+  if (io) {
+    const roomState = getRoomPublicState(roomId);
+    if (roomState) io.to(`room:${roomId}`).emit('room:state', roomState);
+    broadcastGameState(roomId, io);
+  }
 }
 
 export function handleGameAction(
@@ -526,6 +553,7 @@ export function finishMatch(
       for (const it of rw.breakdown || []) {
         const label = it.reason === 'match_play' ? 'За участие в матче'
           : it.reason === 'match_win' ? 'За победу'
+          : it.reason === 'match_draw' ? 'За ничью'
           : it.reason;
         rowOf(rw.userId).items.push({ label, amount: it.amount });
       }
@@ -631,6 +659,8 @@ export function broadcastMatchUpdate(
   state: any,
   events: any[],
   ended?: MatchEndInfo,
+  /** Кто совершил действие — ему уходят события `error` (остальным — только публичные события) */
+  actorUserId?: number,
 ): void {
   const io = (globalThis as any).__io;
   if (!io) return;
@@ -656,8 +686,14 @@ export function broadcastMatchUpdate(
     io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(state, p.user_id));
   }
 
+  // ТВ-обзор турнира: комната — стол текущего тура → обновить сводку досок для всех ТВ этого турнира
+  try { emitTournamentBoardsForRoom(roomId); } catch (e) { console.error('[tournament-tv]', e); }
+
   for (const ev of events || []) {
-    io.to(`room:${roomId}`).emit('game:event', ev);
+    // Ошибка действия (неверный ход и т. п.) адресована тому, кто его совершил:
+    // сопернику и ТВ она не нужна, иначе у обоих всплывает чужой тост
+    if (ev?.type === 'error' && actorUserId != null) io.to(`user:${actorUserId}`).emit('game:event', ev);
+    else io.to(`room:${roomId}`).emit('game:event', ev);
   }
 
   if (ended) {
@@ -704,7 +740,10 @@ export function broadcastMatchUpdate(
       io.to(`user:${rw.userId}`).emit('balance:update', { balance });
       if (rw.currency > 0) {
         const labelOf = (reason: string): string =>
-          reason === 'match_play' ? 'за участие' : reason === 'match_win' ? 'за победу' : reason;
+          reason === 'match_play' ? 'за участие'
+            : reason === 'match_win' ? 'за победу'
+            : reason === 'match_draw' ? 'за ничью'
+            : reason;
         io.to(`user:${rw.userId}`).emit('notification', {
           type: 'reward', amount: rw.currency,
           text: `+${rw.currency} жьгъе за матч`,

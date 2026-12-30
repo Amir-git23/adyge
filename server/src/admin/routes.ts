@@ -11,7 +11,7 @@ import {
 import { requireAdmin } from '../auth/middleware.ts';
 import {
   listRooms, createRoom, closeRoom, setActiveRoom, getRoomPublicState,
-  startMatch, broadcastGameState, restartRoom, updateRoomSettings,
+  startMatch, restartRoom, updateRoomSettings,
 } from '../rooms/manager.ts';
 import { getBalance, credit, debit } from '../economy/wallet.ts';
 import { AppError } from '../utils/errors.ts';
@@ -320,14 +320,9 @@ adminRouter.post('/rooms', requireAdmin, (req, res, next) => {
 adminRouter.post('/rooms/:id/start', requireAdmin, (req, res, next) => {
   try {
     const id = Number(req.params.id);
+    // Первое состояние партии (room:state + game:public + game:private) рассылает сам startMatch
     startMatch(id);
-    const room = getRoomPublicState(id);
-    const io = (globalThis as any).__io;
-    if (io && room) {
-      io.to(`room:${id}`).emit('room:state', room);
-      broadcastGameState(id, io);
-    }
-    res.json({ ok: true, room });
+    res.json({ ok: true, room: getRoomPublicState(id) });
   } catch (e) { next(e); }
 });
 

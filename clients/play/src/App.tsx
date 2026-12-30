@@ -13,10 +13,11 @@ import { CollectiveCaseBar } from './components/CollectiveCaseBar';
 import { CollectiveCeremonyModal } from './components/CollectiveCeremonyModal';
 import { AreaChart, MiniBarChart, Sparkline } from './components/charts';
 import { MountainAulPhone } from './MountainAul';
+import { ChessPhone, ChessLobbyCard, chessSoundForEvent } from './Chess';
 import { GuidesScreen } from './screens/GuidesScreen';
 import { MatchAwardsModal } from './components/MatchAwards';
 import { Icon } from './icons';
-import { roleLabel } from './screens/ui';
+import { roleLabel, fmtPoints } from './screens/ui';
 
 type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished' | 'chronicle' | 'player' | 'guides';
 type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments' | 'guides';
@@ -99,6 +100,14 @@ function AppInner() {
       ? 'guides' : 'home');
   const [room, setRoom] = useState<any>(null);
   const [gamePrivate, setGamePrivate] = useState<any>(null);
+  // Публичное состояние игры (game:public): для шахмат — доска, часы, история
+  const [gamePublic, setGamePublic] = useState<any>(null);
+  // Последнее событие игры (game:event); _seq растёт с каждым событием, чтобы
+  // компонент отреагировал даже на два подряд одинаковых события (звук, «Шах!»)
+  const [lastGameEvent, setLastGameEvent] = useState<any>(null);
+  const eventSeqRef = useRef(0);
+  const roomRef = useRef<any>(null);
+  roomRef.current = room;
   const [results, setResults] = useState<any>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [achUnlock, setAchUnlock] = useState<any>(null);
@@ -189,6 +198,8 @@ function AppInner() {
 
     s.on('room:state', (st: any) => {
       setRoom(st);
+      // Реванш: комната вернулась в лобби — события и доска прошлой партии больше не нужны
+      if (st?.status === 'lobby') { setGamePublic(null); setLastGameEvent(null); }
       if (st?.status === 'playing') setScreen('game');
       else if (st?.status === 'lobby') setScreen('lobby');
       else if (st?.status === 'finished') setScreen('finished');
@@ -200,10 +211,11 @@ function AppInner() {
     });
     s.on('connect_error', () => setConnLost(true));
     s.on('game:private', (gp: any) => setGamePrivate(gp));
+    s.on('game:public', (gp: any) => setGamePublic(gp));
     s.on('game:finished', ({ results }: any) => { setResults(results); setScreen('finished'); });
-    s.on('room:closed', () => { setRoom(null); setGamePrivate(null); setResults(null); setScreen('main'); setTab('home'); });
+    s.on('room:closed', () => { setRoom(null); setGamePrivate(null); setGamePublic(null); setLastGameEvent(null); setResults(null); setScreen('main'); setTab('home'); });
     s.on('session:end-all', () => { socketRef.current?.disconnect(); socketRef.current = null; setUser(null); setScreen('auth'); });
-    s.on('player:kicked', () => { addToast('Вас кикнули из комнаты', 'error'); setRoom(null); setGamePrivate(null); setScreen('main'); setTab('home'); });
+    s.on('player:kicked', () => { addToast('Вас кикнули из комнаты', 'error'); setRoom(null); setGamePrivate(null); setGamePublic(null); setLastGameEvent(null); setScreen('main'); setTab('home'); });
     s.on('balance:update', ({ balance }: any) => setBalance(balance));
     s.on('equipped:changed', () => {
       api('/api/me').then(me => { setUser(me.user); setBalance(me.user.balance || 0); }).catch(() => {});
@@ -226,6 +238,15 @@ function AppInner() {
       if (userRef.current && a.userId === userRef.current.id) setAchUnlock(a);
     });
     s.on('game:event', (ev: any) => {
+      // Шахматы: событие уходит в ChessPhone (звуки, «Шах!», ошибки). Звук играем и здесь,
+      // сразу: вслед за последним событием приходит game:finished и экран шахмат закрывается,
+      // не успев отреагировать; chessSoundForEvent не даёт одному событию прозвучать дважды.
+      if (roomRef.current?.gameModuleId === 'chess' && ev && typeof ev === 'object') {
+        const stored = { ...ev, _seq: ++eventSeqRef.current };
+        setLastGameEvent(stored);
+        chessSoundForEvent(stored);
+        return;
+      }
       if (ev.type === 'paused') addToast('Матч на паузе', 'info');
       else if (ev.type === 'resumed') addToast('Матч продолжен', 'info');
       else if (ev.type === 'timer_extended') addToast(`Таймер +${ev.data?.seconds} сек`, 'info');
@@ -327,7 +348,7 @@ function AppInner() {
     try { await api('/api/auth/logout', { method: 'POST', body: JSON.stringify({ deviceId: getDeviceId() }) }); } catch {}
     localStorage.removeItem('adyge_remember');
     socketRef.current?.disconnect(); socketRef.current = null;
-    setUser(null); setRoom(null); setGamePrivate(null);
+    setUser(null); setRoom(null); setGamePrivate(null); setGamePublic(null); setLastGameEvent(null);
     setScreen('auth'); setTab('home');
   }
 
@@ -466,6 +487,7 @@ function AppInner() {
         {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
       <GameScreen room={room} priv={gamePrivate} myUserId={user.id} emojis={emojis}
+        pub={gamePublic} lastEvent={lastGameEvent}
         onAction={(action: string, data: any) => {
           socketRef.current?.emit('game:action', { action, data }, (res: any) => {
             if (!res?.ok) addToast(res?.error?.message || 'Ошибка хода', 'error');
@@ -559,7 +581,27 @@ function AppInner() {
         {tab === 'shop' && <ShopScreen />}
         {tab === 'achievements' && <AchievementsTab />}
         {tab === 'profile' && <ProfileTab user={user} balance={balance} avatar={avatar} theme={theme} onLogout={logout} refreshBalance={refreshMe} onOpenChronicle={openChronicle} />}
-        {tab === 'tournaments' && <TournamentScreen onBack={() => setTab('home')} onOpenPlayer={openPlayerProfile} myUserId={user.id} />}
+        {tab === 'tournaments' && (
+          <TournamentScreen onBack={() => setTab('home')} onOpenPlayer={openPlayerProfile} myUserId={user.id}
+            currentRoomId={room?.id ?? null}
+            onJoinRoom={async (code: string) => {
+              // «За доску» в карточке матча: room:join через основной сокет приложения,
+              // чтобы именно он попал в socket-комнату (game:public приходит в комнату)
+              const s = socketRef.current;
+              if (!s) { addToast('Нет связи с сервером', 'error'); return false; }
+              return new Promise<boolean>((resolve) => {
+                s.emit('room:join', { code }, (res: any) => {
+                  if (!res?.ok) { addToast(res?.error?.message || 'Не удалось войти за стол', 'error'); resolve(false); return; }
+                  const st = res.room;
+                  if (st) {
+                    setRoom(st);
+                    setScreen(st.status === 'playing' ? 'game' : st.status === 'finished' ? 'finished' : 'lobby');
+                  }
+                  resolve(true);
+                });
+              });
+            }} />
+        )}
         {tab === 'guides' && <GuidesScreen myRole={gamePrivate?.myRole || null} />}
       </div>
       <BottomNav tab={tab} setTab={setTab} accent={theme.accent} />
@@ -1537,6 +1579,9 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
         );
       })()}
 
+      {/* Шахматы: контроль времени, вариант, игроки и цвета */}
+      {room.gameModuleId === 'chess' && <ChessLobbyCard room={room} />}
+
       <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игроки ({room.players.length})</div>
         {room.players.map((p: any) => (
@@ -1585,9 +1630,13 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
   );
 }
 
-function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, onBet, onPredict, balance }: any) {
+function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, onBet, onPredict, balance, pub, lastEvent }: any) {
   if (room.gameModuleId === 'mountain_aul') {
     return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} onPredict={onPredict} balance={balance} />;
+  }
+  // Шахматы: доска, часы и история — в публичном состоянии (pub), мои права — в priv
+  if (room.gameModuleId === 'chess') {
+    return <ChessPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} lastEvent={lastEvent} pub={pub} />;
   }
 
   const [showMod, setShowMod] = useState(false);
@@ -1665,18 +1714,39 @@ function FinishedScreen({ results, room, onBack, onRematch }: any) {
     return p?.nickname || `Игрок ${userId}`;
   };
   const rows = [...(results || [])].sort((a: any, b: any) => (a.place || 99) - (b.place || 99));
+  // Ничья: сервер помечает результаты флагом draw (обоим place = 1); на старый сервер
+  // ориентируемся по совпадению первого места у двух игроков
+  const isDraw = rows.some((r: any) => r?.draw === true) || (rows.length === 2 && rows.every((r: any) => r?.place === 1));
+  const isChess = room?.gameModuleId === 'chess';
+  const reasonText = isChess ? (rows.find((r: any) => r?.stats?.reasonText)?.stats?.reasonText ?? null) : null;
   return (
     <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <h1 style={{ fontSize: 26, textAlign: 'center', fontWeight: 800 }}>Матч завершён</h1>
+      <h1 style={{ fontSize: 26, textAlign: 'center', fontWeight: 800, marginBottom: 0 }}>
+        {isDraw && rows.length <= 2 ? 'Ничья' : 'Матч завершён'}
+      </h1>
+      {reasonText && (
+        <div style={{ textAlign: 'center', fontSize: 15, opacity: 0.75, marginTop: -8 }}>
+          {isDraw ? 'Партия завершилась вничью' : 'Партия завершилась'} · {reasonText}
+        </div>
+      )}
       <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         {rows.map((r: any, i: number) => (
           <div key={r.userId} style={{
             display: 'flex', alignItems: 'center', gap: 10,
             padding: '9px 0', borderBottom: i < rows.length - 1 ? '1px solid var(--card-border)' : 'none',
           }}>
-            <span style={{ fontWeight: 900, minWidth: 30, color: r.place === 1 ? 'var(--accent)' : undefined }}>#{r.place}</span>
+            <span style={{ fontWeight: 900, minWidth: isDraw ? 56 : 30, color: r.place === 1 && !isDraw ? 'var(--accent)' : isDraw ? '#fbbf24' : undefined }}>
+              {isDraw ? 'Ничья' : `#${r.place}`}
+            </span>
+            {isChess && (r.stats?.color === 'w' || r.stats?.color === 'b') && (
+              <span aria-label={r.stats.color === 'w' ? 'белые' : 'чёрные'} style={{
+                width: 14, height: 14, borderRadius: 3, flexShrink: 0, display: 'inline-block',
+                background: r.stats.color === 'w' ? '#f3e9d2' : '#1f2937',
+                border: `1px solid ${r.stats.color === 'w' ? '#9c8358' : '#000'}`,
+              }} />
+            )}
             <span style={{ flex: 1, fontWeight: 700 }}>{nickOf(r.userId)}</span>
-            <span style={{ color: 'var(--accent)' }}>{r.score}</span>
+            <span style={{ color: 'var(--accent)' }}>{fmtPoints(r.score)}</span>
           </div>
         ))}
       </div>
