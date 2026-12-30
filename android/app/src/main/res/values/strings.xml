@@ -16,7 +16,6 @@
     <string name="ssl_message">Сервер %1$s использует сертификат, которого нет в системе. Если это ноутбук ведущего из вашей сети — нажмите «Доверять». Другие устройства этого не увидят.</string>
     <string name="ssl_trust">Доверять</string>
     <string name="ssl_cancel">Отмена</string>
-    <string name="back_exit">Выйти</string>
-    <string name="back_change">Сменить сервер</string>
+    <string name="back_again">Нажмите «Назад» ещё раз, чтобы свернуть</string>
     <string name="back_title">Адыгэ</string>
 </resources>

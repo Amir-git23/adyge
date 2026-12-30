@@ -32,23 +32,27 @@ GREEN_STOPS = [(0.00, '#1A9A56'), (0.55, '#0E7A40'), (1.00, '#064F27')]
 GOLD_STOPS = [(0.00, '#FFF3B0'), (0.38, '#FFD84A'), (0.72, '#F0B41A'), (1.00, '#D38E08')]
 
 # ── Геометрия эмблемы ─────────────────────────────────────────────────────────
+# Всё симметрично относительно вертикальной оси: стрелы — два диагональных зеркала и одна
+# вертикальная; каждая стрела симметрична относительно точки пересечения (остриё и древко
+# равноудалены от неё). Свет — сверху (градиент и грани), поэтому левая и правая половины
+# знака совпадают зеркально.
 STAR_RO, STAR_RI = 19.5, 8.2          # звезда: внешний и внутренний радиус
-ARC_CY = 100.0                          # центр дуг звёзд (чуть ниже пересечения стрел)
-OUTER_R, OUTER_A0, OUTER_N = 300.0, 27.0, 9    # внешняя дуга: 9 звёзд, от 24° до 156°
-INNER_R, INNER_STEP = 240.0, 24.0              # внутренняя дуга: 3 звезды (90° и 90°±24°)
-ARROW_TIP, ARROW_TAIL = -96.0, 142.0   # стрела: остриё и конец древка
-ARROW_ANGLES = (40.0, -40.0, 0.0)      # две диагональные и вертикальная
-EMBLEM_SHIFT = 40.0                    # сдвиг эмблемы вниз, чтобы она стояла в центре диска
-BADGE_R = 330.0                        # радиус диска
-RIM_R = 321.0                          # золотой ободок
+ARC_CY = 100.0                        # центр дуг звёзд (ниже пересечения стрел)
+OUTER_R, OUTER_A0 = 310.0, 28.0               # внешняя дуга: 9 звёзд, от 28° до 152°
+INNER_R, INNER_STEP = 250.0, 24.0              # внутренняя дуга: 3 звезды (90° и 90°±24°)
+ARROW_HALF = 112.0                    # стрела: от острия (0, −108) до конца древка (0, +108)
+ARROW_TIP, ARROW_TAIL = -ARROW_HALF, ARROW_HALF
+ARROW_ANGLES = (40.0, -40.0, 0.0)     # две диагональные и вертикальная
+BADGE_R = 330.0                       # радиус диска
+RIM_R = 321.0                         # золотой ободок
 
 TIP = (0.0, ARROW_TIP)
-BARB = (17.0, -61.0)
-BASE = (5.2, -70.0)
-SHAFT_HW = 2.9                         # половина ширины древка
-FLETCH = [                              # оперение: (y корня, y кончика пера, вылет пера)
-    (70.0, 90.5, 14.0),
-    (99.0, 122.0, 15.0),
+BARB = (17.0, -75.0)                  # края наконечника
+BASE = (5.4, -83.0)                   # основание наконечника (у древка)
+SHAFT_HW = 3.3                        # половина ширины древка
+FLETCH = [                             # оперение: (y корня, y кончика пера, вылет пера)
+    (66.0, 83.5, 15.0),
+    (89.0, 108.0, 16.0),
 ]
 
 
@@ -59,6 +63,10 @@ def fmt(v: float) -> str:
 
 def poly(points) -> str:
     return 'M' + ' L'.join(f'{fmt(x)} {fmt(y)}' for x, y in points) + ' Z'
+
+
+def mirror_x(points):
+    return [(-x, y) for x, y in points]
 
 
 def rot(x: float, y: float, deg: float):
@@ -76,15 +84,13 @@ def star_points(cx: float, cy: float, ro=STAR_RO, ri=STAR_RI):
     return pts
 
 
-def star_half(cx: float, cy: float, side: int, ro=STAR_RO, ri=STAR_RI):
-    """Половина звезды по оси симметрии: side = 1 правая, -1 левая (свет справа)."""
-    pts = [(cx, cy - ro)]
-    for deg in (54, 18, -18, -54):
-        r = ri if deg in (54, -18) else ro
-        a = math.radians(deg)
-        pts.append((cx + side * r * math.cos(a), cy - r * math.sin(a)))
-    pts.append((cx, cy))
-    return pts
+def star_kite(cx: float, cy: float, deg: float, ro=STAR_RO, ri=STAR_RI):
+    """«Воздушный змей» одного луча звезды: вершина луча, два соседних внутренних угла и центр."""
+    a0, a1, a2 = (math.radians(d) for d in (deg, deg + 36, deg - 36))
+    return poly([(cx + ro * math.cos(a0), cy - ro * math.sin(a0)),
+                 (cx + ri * math.cos(a1), cy - ri * math.sin(a1)),
+                 (cx, cy),
+                 (cx + ri * math.cos(a2), cy - ri * math.sin(a2))])
 
 
 # Положение звёзд: сначала внутренние 3, затем внешние 9 слева направо
@@ -92,28 +98,28 @@ STARS = []
 for deg in (90 + INNER_STEP, 90, 90 - INNER_STEP):
     a = math.radians(deg)
     STARS.append((INNER_R * math.cos(a), ARC_CY - INNER_R * math.sin(a)))
-for i in range(OUTER_N):
-    deg = OUTER_A0 + (180 - 2 * OUTER_A0) * i / (OUTER_N - 1)
+for i in range(9):
+    deg = OUTER_A0 + (180 - 2 * OUTER_A0) * i / 8
     a = math.radians(deg)
     STARS.append((OUTER_R * math.cos(a), ARC_CY - OUTER_R * math.sin(a)))
 
 # ── Стрела в локальных координатах (остриё вверх, пересечение в 0,0) ─────────
-#_parts: base (вся стрела), dark (левые грани), light (правые грани)
-ARROW_BASE = [poly([TIP, BARB, BASE, (-BASE[0], BASE[1]), (-BARB[0], BARB[1])]),
-              poly([(-SHAFT_HW, BASE[1]), (SHAFT_HW, BASE[1]), (SHAFT_HW, ARROW_TAIL), (-SHAFT_HW, ARROW_TAIL)])]
-ARROW_DARK = [poly([TIP, (-BARB[0], BARB[1]), (-BASE[0], BASE[1]), (0, BASE[1])])]
-ARROW_LIGHT = [poly([TIP, BARB, BASE, (0, BASE[1])]),
-               poly([(0.7, BASE[1]), (SHAFT_HW, BASE[1]), (SHAFT_HW, ARROW_TAIL), (0.7, ARROW_TAIL)])]
-ARROW_DARK.append(poly([(-SHAFT_HW, BASE[1]), (-1.5, BASE[1]), (-1.5, ARROW_TAIL), (-SHAFT_HW, ARROW_TAIL)]))
+# base — вся стрела; dark — что темнее (оперение); light — что светлее (ось стрелы)
+head = poly([TIP, BARB, BASE, (-BASE[0], BASE[1]), (-BARB[0], BARB[1])])
+shaft = poly([(-SHAFT_HW, BASE[1]), (SHAFT_HW, BASE[1]), (SHAFT_HW, ARROW_TAIL), (-SHAFT_HW, ARROW_TAIL)])
+barbs = []
 for y0, y1, out in FLETCH:
-    ARROW_BASE.append(poly([(-SHAFT_HW, y0), (-out, y1 - 3.5), (-out * 0.62, y1), (-SHAFT_HW, y1 - 5.5)]))
-    ARROW_BASE.append(poly([(SHAFT_HW, y0), (out, y1 - 3.5), (out * 0.62, y1), (SHAFT_HW, y1 - 5.5)]))
-    ARROW_DARK.append(poly([(-SHAFT_HW, y0), (-out, y1 - 3.5), (-out * 0.62, y1), (-SHAFT_HW, y1 - 5.5)]))
-    ARROW_LIGHT.append(poly([(SHAFT_HW, y0), (out, y1 - 3.5), (out * 0.62, y1), (SHAFT_HW, y1 - 5.5)]))
-# Узел на пересечении стрел — маленький ромб
+    right = [(SHAFT_HW, y0), (out, y1 - 3.5), (out * 0.6, y1), (SHAFT_HW, y1 - 5.5)]
+    barbs.append(poly(right))
+    barbs.append(poly(mirror_x(right)))
+ARROW_BASE = [head, shaft] + barbs
+ARROW_DARK = list(barbs)
+ARROW_LIGHT = [poly([(0, ARROW_TIP), (1.9, BASE[1] + 1), (-1.9, BASE[1] + 1)]),
+               poly([(-1.05, BASE[1]), (1.05, BASE[1]), (1.05, ARROW_TAIL), (-1.05, ARROW_TAIL)])]
+# Узел на пересечении стрел — ромб: верх светлый, низ темнее
 KNOT_D = poly([(0, -8.5), (8.5, 0), (0, 8.5), (-8.5, 0)])
-KNOT_DARK = poly([(0, -8.5), (-8.5, 0), (0, 0), (0, 8.5)])
-KNOT_LIGHT = poly([(0, -8.5), (8.5, 0), (0, 0)])
+KNOT_DARK = poly([(-8.5, 0), (8.5, 0), (0, 8.5)])
+KNOT_LIGHT = poly([(-8.5, 0), (8.5, 0), (0, -8.5)])
 
 
 def bake(parts, deg: float):
@@ -130,11 +136,14 @@ ARROWS_BAKED = {fmt(a): bake(ARROW_BASE, a) for a in ARROW_ANGLES}
 ARROWS_DARK = {fmt(a): bake(ARROW_DARK, a) for a in ARROW_ANGLES}
 ARROWS_LIGHT = {fmt(a): bake(ARROW_LIGHT, a) for a in ARROW_ANGLES}
 STAR_BASE_D = ''.join(poly(star_points(x, y)) for x, y in STARS)
-STAR_DARK_D = ''.join(poly(star_half(x, y, -1)) for x, y in STARS)
-STAR_LIGHT_D = ''.join(poly(star_half(x, y, 1)) for x, y in STARS)
+# Звёзды: верхний луч светлее, два нижних — темнее (свет сверху)
+STAR_DARK_D = ''.join(star_kite(x, y, -54) + star_kite(x, y, 234) for x, y in STARS)
+STAR_LIGHT_D = ''.join(star_kite(x, y, 90) for x, y in STARS)
 
+# Эмблема центрируется в диске по своему габариту: верх — внешняя звезда, низ — конец древка
 EMBLEM_TOP = min(y for x, y in STARS) - STAR_RO
 EMBLEM_BOTTOM = ARROW_TAIL
+EMBLEM_SHIFT = -(EMBLEM_TOP + EMBLEM_BOTTOM) / 2
 GOLD_Y0, GOLD_Y1 = EMBLEM_TOP, EMBLEM_BOTTOM
 
 
@@ -300,7 +309,7 @@ def logo_ts(wm):
     stars = ',\n'.join(
         '  { x: %s, y: %s, d: %s, dark: %s, light: %s }' % (
             fmt(x), fmt(y), json.dumps(poly(star_points(x, y))),
-            json.dumps(poly(star_half(x, y, -1))), json.dumps(poly(star_half(x, y, 1))))
+            json.dumps(star_kite(x, y, -54) + star_kite(x, y, 234)), json.dumps(star_kite(x, y, 90)))
         for x, y in STARS)
     arrows = ', '.join(
         '{ angle: %d, d: %s, dark: %s, light: %s }' % (
@@ -337,8 +346,8 @@ export const STAR_RO = {fmt(STAR_RO)};
 export const STAR_RI = {fmt(STAR_RI)};
 /** Звезда с центром (0,0), остриём вверх */
 export const STAR_LOCAL_D = {J(poly(star_points(0, 0)))};
-export const STAR_LOCAL_DARK_D = {J(poly(star_half(0, 0, -1)))};
-export const STAR_LOCAL_LIGHT_D = {J(poly(star_half(0, 0, 1)))};
+export const STAR_LOCAL_DARK_D = {J(star_kite(0, 0, -54) + star_kite(0, 0, 234))};
+export const STAR_LOCAL_LIGHT_D = {J(star_kite(0, 0, 90))};
 
 /** 12 звёзд: 3 внутренних и 9 по внешней дуге (слева направо); контуры — в координатах эмблемы */
 export const LOGO_STARS: Array<{{ x: number; y: number; d: string; dark: string; light: string }}> = [
