@@ -159,6 +159,23 @@ function AppInner() {
         setTapShield(true);
         setScreen('main');
       } catch {
+        // Куки могли не сохраниться в приложении — входим по токену запомненного устройства
+        const saved = localStorage.getItem('adyge_remember');
+        if (saved) {
+          try {
+            await api('/api/auth/remember', { method: 'POST', body: JSON.stringify({ token: saved, deviceId: getDeviceId() }) });
+            const me = await api('/api/me');
+            setUser(me.user);
+            setBalance(me.user.balance || 0);
+            if (me.user.mustChangePin) { setScreen('change-pin'); return; }
+            await connectWS();
+            setTapShield(true);
+            setScreen('main');
+            return;
+          } catch {
+            localStorage.removeItem('adyge_remember');
+          }
+        }
         setScreen('auth');
       }
     })();
@@ -307,7 +324,8 @@ function AppInner() {
   }
 
   async function logout() {
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+    try { await api('/api/auth/logout', { method: 'POST', body: JSON.stringify({ deviceId: getDeviceId() }) }); } catch {}
+    localStorage.removeItem('adyge_remember');
     socketRef.current?.disconnect(); socketRef.current = null;
     setUser(null); setRoom(null); setGamePrivate(null);
     setScreen('auth'); setTab('home');
@@ -1366,13 +1384,27 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
+  // Секретная комбинация ведущего: 5 быстрых нажатий на логотип открывают экран подключения
+  // к серверу — если адрес ноутбука изменился, а вход ещё не выполнен
+  const logoTaps = useRef<number[]>([]);
+  const onLogoTap = () => {
+    const now = Date.now();
+    logoTaps.current = logoTaps.current.filter(t => now - t < 2500);
+    logoTaps.current.push(now);
+    if (logoTaps.current.length >= 5) {
+      logoTaps.current = [];
+      (window as any).AdygeNative?.showSetup?.();
+    }
+  };
 
   async function submit() {
     setErr(''); setLoading(true);
     try {
       const deviceId = getDeviceId();
       const path = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
-      await api(path, { method: 'POST', body: JSON.stringify({ nickname, pin, deviceId }) });
+      const r = await api(path, { method: 'POST', body: JSON.stringify({ nickname, pin, deviceId }) });
+      // Запоминаем устройство: в следующий раз приложение откроется сразу, без ника и ПИНа
+      if (r?.remember) localStorage.setItem('adyge_remember', r.remember);
       const me = await api('/api/me');
       onAuth(me.user);
     } catch (e: any) { setErr(e.message || 'Ошибка'); }
@@ -1381,7 +1413,9 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
 
   return (
     <div style={{ maxWidth: 420, margin: '0 auto', padding: 24, minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      <BrandLockup size={150} style={{ margin: '0 auto' }} />
+      <div onClick={onLogoTap} style={{ width: 150, margin: '0 auto', cursor: 'default' }}>
+        <BrandLockup size={150} />
+      </div>
       <div style={{ display: 'flex', marginBottom: 24, borderRadius: 12, overflow: 'hidden', background: 'var(--card-bg)' }}>
         <button onClick={() => { setMode('login'); setErr(''); }} style={tabStyle(mode === 'login')}>Вход</button>
         <button onClick={() => { setMode('register'); setErr(''); }} style={tabStyle(mode === 'register')}>Регистрация</button>
