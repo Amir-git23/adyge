@@ -635,16 +635,26 @@ const PREVIEW_NOTES: Record<ItemCategory, string> = {
   title: 'Титул — цветная надпись под именем игрока: на ТВ и в профиле.',
   cosmetic_emote: 'Сетка — как в карточке инвентаря (видно первые 6). Во время партии — кнопки эмоций, до 8.',
   cosmetic_animation: 'Плитка — так анимация выглядит в инвентаре. Карточка ниже — карточка игрока на ТВ с этой анимацией.',
-  cosmetic_theme: 'Шапка, карточки и нижняя навигация раскрашены полями темы; в «Партии шахмат» видно, как тема красит доску, часы и кнопки.',
+  cosmetic_theme: 'Шапка, карточки и нижняя навигация раскрашены полями темы; второй экран превью — партия выбранной игры: доска цветами темы (шахматы и шашки), экран дня в «ауле», часы и кнопки.',
   key: 'Ключ показывается цветом кейса, к которому он привязан.',
   other: 'Игрок видит иконку 📦; эмодзи и картинка — для будущих типов и для наглядности в админке.',
 };
 
 /** Живое превью справа: контекст категории + карточка «как в инвентаре» */
+/** Какой экран партии показывать в превью темы: игра из привязки (appliesTo);
+ *  общая тема без привязки показывает шахматы — витрина раскраски доски */
+function themePreviewGame(appliesTo: string | undefined): string {
+  return appliesTo && appliesTo !== 'global' ? appliesTo : 'chess';
+}
+const GAME_VIEW_LABEL: Record<string, string> = {
+  chess: '♞ Партия шахмат', checkers: '◉ Партия шашек', mountain_aul: '🏔 Партия аула',
+};
+
 function PreviewColumn({ s, rarities, modules = [] }: { s: EditorState; rarities: any[]; modules?: any[] }) {
-  // Тема: показываем главный экран телефона или партию шахмат (доска красится цветами темы)
-  const [view, setView] = useState<'home' | 'chess'>(s.previewConfig?.appliesTo === 'chess' ? 'chess' : 'home');
-  useEffect(() => { setView(s.previewConfig?.appliesTo === 'chess' ? 'chess' : 'home'); }, [s.previewConfig?.appliesTo, s.category]);
+  // Тема: показываем главный экран телефона или партию той игры, к которой привязана тема
+  const gamePreview = themePreviewGame(s.previewConfig?.appliesTo);
+  const [view, setView] = useState<'home' | 'game'>(s.previewConfig?.appliesTo && s.previewConfig.appliesTo !== 'global' ? 'game' : 'home');
+  useEffect(() => { setView(s.previewConfig?.appliesTo && s.previewConfig.appliesTo !== 'global' ? 'game' : 'home'); }, [s.previewConfig?.appliesTo, s.category]);
   const meta = categoryMeta(s.category);
   const rarity = rarities.find((r: any) => String(r.id) === String(s.rarityId));
   const item = {
@@ -706,7 +716,7 @@ function PreviewColumn({ s, rarities, modules = [] }: { s: EditorState; rarities
   }
   const viewToggle = s.category === 'cosmetic_theme' ? (
     <div style={{ display: 'flex', gap: 6, marginTop: 10, justifyContent: 'center' }} role="tablist" aria-label="Экран превью">
-      {([['home', '📱 Главный экран'], ['chess', '♞ Партия шахмат']] as Array<['home' | 'chess', string]>).map(([id, label]) => (
+      {([['home', '📱 Главный экран'], ['game', GAME_VIEW_LABEL[gamePreview] || `🎮 Партия: ${modules.find((m: any) => m.id === gamePreview)?.name || gamePreview}`]] as Array<['home' | 'game', string]>).map(([id, label]) => (
         <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} style={{
           padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', borderRadius: 999,
           background: view === id ? 'var(--accent)' : 'var(--surface)', color: view === id ? 'var(--on-accent)' : 'var(--text)',
@@ -721,7 +731,7 @@ function PreviewColumn({ s, rarities, modules = [] }: { s: EditorState; rarities
       <div className="ie-preview-caption">Как увидит игрок</div>
       <div className="ie-stage">
         {s.category === 'cosmetic_theme' ? (
-          <PhonePreview cfg={cfg} view={view} />
+          <PhonePreview cfg={cfg} view={view} game={gamePreview} />
         ) : (
           // Экран телефона в стандартной теме игрока — карточка выглядит как в инвентаре
           <div className="ie-screen" style={{ background: T.bg, color: T.textColor }}>
@@ -914,7 +924,7 @@ function ThemeForm({ cfg, setCfg, setCfgEffect, setImageCfg, modules }: FormProp
       >
         <select className="ie-select" value={cfg.appliesTo || 'global'} onChange={e => setCfg('appliesTo', e.target.value)}>
           <option value="global">Везде — весь телефон</option>
-          {modules.map((m: any) => <option key={m.id} value={m.id}>Только в игре: {m.name}{m.id === 'chess' ? ' (с раскраской доски)' : ''}</option>)}
+          {modules.map((m: any) => <option key={m.id} value={m.id}>Только в игре: {m.name}{m.id === 'chess' || m.id === 'checkers' ? ' (с раскраской доски)' : ''}</option>)}
         </select>
       </Field>
 
@@ -959,11 +969,15 @@ function ThemeForm({ cfg, setCfg, setCfgEffect, setImageCfg, modules }: FormProp
         <input className="ie-input" value={cfg.font || ''} placeholder="Georgia, serif или system-ui" spellCheck={false} onChange={e => setCfg('font', e.target.value)} />
       </Field>
 
+      {/* В «ауле» доски нет — секция раскраски доски не нужна */}
+      {cfg.appliesTo !== 'mountain_aul' && (
       <Field
-        label="♞ Шахматная доска"
-        hint={cfg.appliesTo === 'chess'
-          ? 'Светлые и тёмные клетки доски в партии. Фигуры с контуром читаются на любом цвете; подсветка ходов — цветом акцента.'
-          : 'Цвета клеток доски на телефоне. Действуют и в общей теме, пока у игрока нет отдельной темы для шахмат.'}
+        label={cfg.appliesTo === 'checkers' ? '◉ Шашечная доска' : '♞ Шахматная доска'}
+        hint={cfg.appliesTo === 'checkers'
+          ? 'Светлые и тёмные клетки шашечной доски в партии (игра идёт по тёмным полям). Подсветка ходов — цветом акцента.'
+          : cfg.appliesTo === 'chess'
+            ? 'Светлые и тёмные клетки доски в партии. Фигуры с контуром читаются на любом цвете; подсветка ходов — цветом акцента.'
+            : 'Цвета клеток доски на телефоне — для шахмат и шашек. Действуют и в общей теме, пока у игрока нет отдельной темы для этой игры.'}
       >
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {BOARD_PRESETS.map(p => {
@@ -994,6 +1008,7 @@ function ThemeForm({ cfg, setCfg, setCfgEffect, setImageCfg, modules }: FormProp
         <button type="button" className="ie-mini" style={{ marginTop: 8, cursor: 'pointer' }}
           onClick={() => setCfg('board', { ...BOARD_DEFAULTS })}>Сбросить доску</button>
       </Field>
+      )}
 
       <Field label="Эффекты" hint="Зарезервировано: клиент сохраняет эти флаги, но пока не отрисовывает их.">
         <Toggle checked={!!fx.neonGlow} onChange={v => setCfgEffect('neonGlow', v)} label="Неоновое свечение шапки" />

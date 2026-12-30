@@ -2,16 +2,20 @@ import { assetUrl } from './ItemPreview';
 import { PLAYER_THEME_DEFAULTS, boardOf } from './itemForms';
 
 // Мини-превью телефона для темы (cosmetic_theme). Рамка 9:16, внутри — либо главный
-// экран игрока (шапка, карточка, нижняя навигация), либо экран партии шахмат
-// (view="chess"): доска раскрашена цветами темы (board.light / board.dark), часы,
-// список ходов и кнопки — теми же полями previewConfig, которые читает buildTheme
-// в clients/play/src/App.tsx: bg, bgImage, bgOverlay, accent, gradient, textColor,
-// cardBg, cardBorder, navBg, radius, font, effects, board.
+// экран игрока (шапка, карточка, нижняя навигация), либо экран партии той игры,
+// к которой привязана тема (view="game" + game=модуль):
+//  - шахматы/шашки: доска раскрашена цветами темы (board.light / board.dark), часы,
+//    список ходов и кнопки — теми же полями previewConfig, которые читает buildTheme
+//    в clients/play/src/App.tsx: bg, bgImage, bgOverlay, accent, gradient, textColor,
+//    cardBg, cardBorder, navBg, radius, font, effects, board;
+//  - «Тайна горного аула»: фаза дня, таймер, живые игроки и кнопки действия.
 
 interface PhonePreviewProps {
   cfg: Record<string, any>;
-  /** какой экран показывать: главный или партию шахмат */
-  view?: 'home' | 'chess';
+  /** какой экран показывать: главный или партию игры */
+  view?: 'home' | 'game';
+  /** модуль игры для экрана партии (appliesTo темы); пусто/глобально — шахматы как витрина доски */
+  game?: string | null;
 }
 
 /** Пункты нижней навигации — как BottomNav в клиенте игрока */
@@ -20,6 +24,8 @@ const NAV = [
   { label: 'Магазин', icon: '🛍' }, { label: 'Награды', icon: '🏆' }, { label: 'Профиль', icon: '👤' },
 ];
 
+// ─── Шахматы ────────────────────────────────────────────────────────────────
+
 /** Начальная расстановка (a8…h1) для превью доски */
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR'.split('/');
 const GLYPH: Record<string, string> = {
@@ -27,18 +33,70 @@ const GLYPH: Record<string, string> = {
   R: '♖', N: '♘', B: '♗', Q: '♕', K: '♔', P: '♙',
 };
 
-function ChessPreview({ cfg, accent, gradient, textColor, cardBg, cardBorder, radius, font }: {
+// ─── Шашки: демо-позиция (8 строк сверху вниз: 8-я горизонталь → 1-я; '.' — пусто,
+// w/W/b/B по контракту шашек; все шашки стоят на тёмных полях (file + rank) чётный) ──
+const CHECKERS_ROWS = [
+  '.b.b.b.b', // 8
+  'b.b.b.b.', // 7
+  '.b.b..b.', // 6  — b6, d6, f6, h6
+  '........', // 5
+  '...w....', // 4  — d4 (последний ход c3–d4)
+  '..W.....', // 3  — c3 — дамка белых
+  '.w.w.w.w', // 2
+  'W.w.w.w.', // 1  — a1 дамка
+];
+const ckAt = (sq: number): string | null => {
+  const f = sq % 8, r = Math.floor(sq / 8); // строки записаны сверху вниз: ранг 8 — верх экрана
+  const ch = CHECKERS_ROWS[r]?.[f] || '.';
+  return ch === '.' ? null : ch;
+};
+
+/** Кружок шашки (у дамки — корона) */
+function CkDisc({ piece, size }: { piece: string; size: number }) {
+  const white = piece === 'w' || piece === 'W';
+  const king = piece === 'W' || piece === 'B';
+  return (
+    <span style={{
+      width: size, height: size, borderRadius: '50%', position: 'relative', display: 'inline-flex',
+      alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box', lineHeight: 1,
+      background: white
+        ? 'radial-gradient(circle at 36% 30%, #fffdf5 0%, #f3e7c6 50%, #cbb482 100%)'
+        : 'radial-gradient(circle at 36% 30%, #5a5a68 0%, #2a2a33 50%, #101016 100%)',
+      border: `${Math.max(1, Math.round(size * 0.09))}px solid ${white ? '#7a6238' : '#c9c0ad'}`,
+      boxShadow: '0 1px 3px rgba(0,0,0,0.4)',
+    }}>
+      {king && <span style={{ fontSize: size * 0.62, lineHeight: 1, color: white ? '#5c420e' : '#fde68a' }}>♛</span>}
+    </span>
+  );
+}
+
+interface DuelShared {
   cfg: Record<string, any>; accent: string; gradient: string; textColor: string;
   cardBg: string; cardBorder: string; radius: number; font?: string;
-}) {
+}
+
+function DuelPreview({ kind, cfg, accent, gradient, textColor, cardBg, cardBorder, radius, font }: DuelShared & { kind: 'chess' | 'checkers' }) {
   const board = boardOf(cfg);
-  // цвет клетки: (file + rank) нечётный → светлая, a1 — тёмная
-  const glyphs = START.flatMap(row => row.split('').flatMap(ch => ch === '8' ? Array(8).fill(null) : [ch]));
+  const isCk = kind === 'checkers';
+  const title = isCk ? 'Шашки' : 'Шахматы';
+  // шахматы: (file + rank) нечётный → светлая, a1 — тёмная; шашки: игра по тёмным (file + rank чётный)
+  const isLight = (sq: number) => isCk ? (sq % 8 + Math.floor(sq / 8)) % 2 === 0 : (sq % 8 + Math.floor(sq / 8)) % 2 === 1;
+  const isLast = (sq: number) => isCk ? sq === 18 || sq === 27 : sq === 36; // шашки: c3→d4; шахматы: e2→e4
+  const cells = Array.from({ length: 64 }, (_, sq) => sq);
+  const chessGlyphs = START.flatMap(row => row.split('').flatMap(ch => ch === '8' ? Array(8).fill(null) : [ch]));
+  // Явный текстовый шрифт: контейнер превью наследует стек с эмодзи-шрифтами первыми,
+  // из-за них цифры часов и нотация ходов растягиваются по интервалам
+  const textFont = `${font ? `${font}, ` : ''}'Golos Text', 'Segoe UI', system-ui, sans-serif`;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, height: '100%', fontFamily: font }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, height: '100%', fontFamily: textFont }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, fontWeight: 800, color: textColor }}>
-        <span style={{ fontSize: 14 }}>♞</span> Шахматы
-        <span style={{ marginLeft: 'auto', fontSize: 7, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: `${accent}22`, border: `1px solid ${accent}66`, color: accent }}>тур · 10+5</span>
+        {isCk ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <CkDisc piece="w" size={9} /><CkDisc piece="b" size={9} />
+          </span>
+        ) : <span style={{ fontSize: 14 }}>♞</span>}
+        {title}
+        <span style={{ marginLeft: 'auto', fontSize: 7, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: `${accent}22`, border: `1px solid ${accent}66`, color: accent, whiteSpace: 'nowrap' }}>тур · 10+5</span>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
         {[
@@ -50,24 +108,29 @@ function ChessPreview({ cfg, accent, gradient, textColor, cardBg, cardBorder, ra
             background: cardBg, border: `1px solid ${p.on ? accent : cardBorder}`, color: p.on ? accent : textColor,
             order: i === 0 ? 0 : 2,
           }}>
-            <span style={{ width: 8, height: 8, borderRadius: 2, background: i === 0 ? '#1b130e' : '#f3ecd9', border: '1px solid rgba(255,255,255,0.7)' }} />
+            {isCk
+              ? <CkDisc piece={i === 0 ? 'b' : 'w'} size={9} />
+              : <span style={{ width: 8, height: 8, borderRadius: 2, background: i === 0 ? '#1b130e' : '#f3ecd9', border: '1px solid rgba(255,255,255,0.7)' }} />}
             <span style={{ flex: 1 }}>{p.name}</span>
-            <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.t}</span>
+            {isCk && <span style={{ fontSize: 7, opacity: 0.65, whiteSpace: 'nowrap' }}>взято {i === 0 ? 2 : 1}</span>}
+            <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }}>{p.t}</span>
           </div>
         ))}
         <div style={{
           display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', borderRadius: 6, overflow: 'hidden', order: 1,
           border: `2px solid ${cardBorder}`, boxShadow: '0 4px 10px rgba(0,0,0,0.35)',
         }}>
-          {glyphs.map((g, sq) => {
-            const file = sq % 8, rank = Math.floor(sq / 8);
-            const light = (file + rank) % 2 === 1;
-            const isLast = sq === 36; // e2→e4 подсветка «последний ход»
+          {cells.map(sq => {
+            const light = isLight(sq);
+            const bg = light ? board.light : board.dark;
+            const piece = isCk ? ckAt(sq) : chessGlyphs[sq];
             return (
-              <div key={sq} style={{ position: 'relative', aspectRatio: '1 / 1', background: light ? board.light : board.dark, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {isLast && <div style={{ position: 'absolute', inset: 0, background: `${accent}55` }} />}
-                {g && <span style={{ position: 'relative', fontSize: 9, lineHeight: 1, color: g === g.toUpperCase() ? '#f8f2e3' : '#231910',
-                  textShadow: g === g.toUpperCase() ? '0 0 1px #2b1d0e, 0 0 1px #2b1d0e' : '0 0 1px rgba(255,236,205,0.8)' }}>{GLYPH[g]}</span>}
+              <div key={sq} style={{ position: 'relative', aspectRatio: '1 / 1', background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {isLast(sq) && <div style={{ position: 'absolute', inset: 0, background: `${accent}55` }} />}
+                {piece && (isCk
+                  ? <span style={{ position: 'relative', display: 'inline-flex' }}><CkDisc piece={piece} size={13} /></span>
+                  : <span style={{ position: 'relative', fontSize: 9, lineHeight: 1, color: piece === piece.toUpperCase() ? '#f8f2e3' : '#231910',
+                    textShadow: piece === piece.toUpperCase() ? '0 0 1px #2b1d0e, 0 0 1px #2b1d0e' : '0 0 1px rgba(255,236,205,0.8)' }}>{GLYPH[piece]}</span>)}
               </div>
             );
           })}
@@ -76,7 +139,10 @@ function ChessPreview({ cfg, accent, gradient, textColor, cardBg, cardBorder, ra
       <div style={{ flex: 1, minHeight: 0, padding: '4px 6px', borderRadius: 8, background: cardBg, border: `1px solid ${cardBorder}`, fontSize: 7.5, color: textColor, overflow: 'hidden' }}>
         <div style={{ fontWeight: 800, opacity: 0.6, fontSize: 6.5, letterSpacing: 1, marginBottom: 2 }}>ХОДЫ</div>
         <div style={{ display: 'grid', gridTemplateColumns: '10px 1fr 1fr', gap: 1, fontVariantNumeric: 'tabular-nums' }}>
-          {[['1.', 'e4', 'e5'], ['2.', 'Nf3', 'Nc6'], ['3.', 'Bb5', 'a6']].map(r => r.map((c, i) => <span key={i} style={{ opacity: i === 0 ? 0.5 : 1 }}>{c}</span>))}
+          {(isCk
+            ? [['1.', 'c3-d4', 'b6-c5'], ['2.', 'd4:b6', 'a7:c5'], ['3.', 'e3-d4', 'c5:e3']]
+            : [['1.', 'e4', 'e5'], ['2.', 'Nf3', 'Nc6'], ['3.', 'Bb5', 'a6']]
+          ).map(r => r.map((c, i) => <span key={i} style={{ opacity: i === 0 ? 0.5 : 1 }}>{c}</span>))}
         </div>
       </div>
       <div style={{ display: 'flex', gap: 4 }}>
@@ -87,7 +153,60 @@ function ChessPreview({ cfg, accent, gradient, textColor, cardBg, cardBorder, ra
   );
 }
 
-export function PhonePreview({ cfg, view = 'home' }: PhonePreviewProps) {
+// ─── Тайна горного аула: фаза дня, таймер, живые игроки ─────────────────────
+
+function AulPreview({ accent, gradient, textColor, cardBg, cardBorder, radius, font }: Omit<DuelShared, 'cfg'>) {
+  const players = [
+    { name: 'Аслан', emoji: '🙂', me: true, out: false, speaking: true },
+    { name: 'Марина', emoji: '😎', me: false, out: false, speaking: false },
+    { name: 'Тимур', emoji: '🧐', me: false, out: false, speaking: false },
+    { name: 'Динара', emoji: '😄', me: false, out: true, speaking: false },
+    { name: 'Нарт', emoji: '🙂', me: false, out: false, speaking: false },
+  ];
+  const textFont = `${font ? `${font}, ` : ''}'Golos Text', 'Segoe UI', system-ui, sans-serif`;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, height: '100%', fontFamily: textFont }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 9, fontWeight: 800, color: textColor }}>
+        <span style={{ fontSize: 13 }}>🏔</span> Тайна горного аула
+        <span style={{ marginLeft: 'auto', fontSize: 7, fontWeight: 700, padding: '2px 6px', borderRadius: 6, background: `${accent}22`, border: `1px solid ${accent}66`, color: accent }}>день 2 · тур 1</span>
+      </div>
+      <div style={{
+        padding: '5px 7px', borderRadius: 8, background: cardBg, border: `1px solid ${cardBorder}`,
+        display: 'flex', alignItems: 'center', gap: 6, fontSize: 8, fontWeight: 800, color: textColor,
+      }}>
+        <span style={{ padding: '2px 6px', borderRadius: 6, background: `linear-gradient(90deg, ${accent}, ${gradient})`, color: '#fff', fontSize: 7.5 }}>Обсуждение</span>
+        <span style={{ flex: 1, opacity: 0.75 }}>Речи: у каждого 45 секунд</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums', color: accent }}>01:32</span>
+      </div>
+      <div style={{ height: 4, borderRadius: 3, background: cardBorder, overflow: 'hidden' }}>
+        <div style={{ width: '62%', height: '100%', background: `linear-gradient(90deg, ${accent}, ${gradient})` }} />
+      </div>
+      <div style={{ flex: 1, minHeight: 0, padding: '4px 6px', borderRadius: 8, background: cardBg, border: `1px solid ${cardBorder}`, fontSize: 8, color: textColor, overflow: 'hidden' }}>
+        <div style={{ fontWeight: 800, opacity: 0.6, fontSize: 6.5, letterSpacing: 1, marginBottom: 3 }}>АУЛ · 4/5 ЖИВЫ</div>
+        {players.map(p => (
+          <div key={p.name} style={{
+            display: 'flex', alignItems: 'center', gap: 5, padding: '3px 4px', borderRadius: 6, fontSize: 8, fontWeight: 700,
+            background: p.speaking ? `${accent}1f` : 'transparent',
+            border: `1px solid ${p.speaking ? `${accent}55` : 'transparent'}`,
+            opacity: p.out ? 0.45 : 1, marginBottom: 2,
+          }}>
+            <span style={{ fontSize: 10 }}>{p.emoji}</span>
+            <span style={{ flex: 1, textDecoration: p.out ? 'line-through' : 'none' }}>{p.name}</span>
+            {p.me && <span style={{ fontSize: 6.5, fontWeight: 800, padding: '1px 4px', borderRadius: 5, background: `${accent}2e`, border: `1px solid ${accent}66`, color: accent }}>ты</span>}
+            {p.out && <span style={{ fontSize: 6.5, opacity: 0.7 }}>выбыл</span>}
+            {p.speaking && <span style={{ color: accent }}>🗣</span>}
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 4 }}>
+        <div style={{ flex: 1, padding: '4px 4px', borderRadius: Math.max(3, radius - 6), textAlign: 'center', fontSize: 7, fontWeight: 700, background: `linear-gradient(90deg, ${accent}, ${gradient})`, color: '#fff' }}>🎙 Речь</div>
+        <div style={{ flex: 1, padding: '4px 4px', borderRadius: Math.max(3, radius - 6), textAlign: 'center', fontSize: 7, fontWeight: 700, background: cardBg, border: `1px solid ${cardBorder}`, color: textColor }}>Голосовать</div>
+      </div>
+    </div>
+  );
+}
+
+export function PhonePreview({ cfg, view = 'home', game = null }: PhonePreviewProps) {
   const T = PLAYER_THEME_DEFAULTS;
   const bg = cfg.bg || T.bg;
   const bgImage = cfg.bgImage ? assetUrl(cfg.bgImage) : null;
@@ -101,6 +220,9 @@ export function PhonePreview({ cfg, view = 'home' }: PhonePreviewProps) {
   const radius = typeof cfg.radius === 'number' ? cfg.radius : T.radius;
   const font = cfg.font || undefined;
   const fx: Record<string, any> = cfg.effects || {};
+  // экран партии: игра — из привязки темы; общая тема без привязки показывает шахматы (витрина доски)
+  const duelKind: 'chess' | 'checkers' = game === 'checkers' ? 'checkers' : 'chess';
+  const isAul = game === 'mountain_aul';
 
   return (
     <div className="ie-phone">
@@ -113,9 +235,13 @@ export function PhonePreview({ cfg, view = 'home' }: PhonePreviewProps) {
           <div style={{ position: 'absolute', inset: 0, background: `${overlay} url(${bgImage}) center/cover` }} />
         )}
 
-        {view === 'chess' ? (
+        {view === 'game' ? (
           <div style={{ position: 'relative', flex: 1, minHeight: 0, padding: 8, display: 'flex', flexDirection: 'column' }}>
-            <ChessPreview cfg={cfg} accent={accent} gradient={gradient} textColor={textColor} cardBg={cardBg} cardBorder={cardBorder} radius={radius} font={font} />
+            {isAul ? (
+              <AulPreview accent={accent} gradient={gradient} textColor={textColor} cardBg={cardBg} cardBorder={cardBorder} radius={radius} font={font} />
+            ) : (
+              <DuelPreview key={duelKind} kind={duelKind} cfg={cfg} accent={accent} gradient={gradient} textColor={textColor} cardBg={cardBg} cardBorder={cardBorder} radius={radius} font={font} />
+            )}
           </div>
         ) : (
         <div style={{ position: 'relative', flex: 1, minHeight: 0, padding: 9, display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -182,7 +308,7 @@ export function PhonePreview({ cfg, view = 'home' }: PhonePreviewProps) {
           background: navBg, backdropFilter: 'blur(12px)', borderTop: `1px solid ${cardBorder}`,
         }}>
           {NAV.map((it, i) => {
-            const active = view === 'chess' ? i === 1 : i === 0;
+            const active = view === 'game' ? i === 1 : i === 0;
             return (
               <div key={it.label} style={{
                 flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
