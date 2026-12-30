@@ -3,9 +3,21 @@ import { z } from 'zod';
 import { requireAuth } from '../auth/middleware.ts';
 import { db, now, tx } from '../db/db.ts';
 import { credit } from '../economy/wallet.ts';
+import { broadcastRoomState } from '../rooms/manager.ts';
 import { AppError } from '../utils/errors.ts';
 
 export const inventoryRouter = Router();
+
+/** После смены экипировки: владельцу — событие (телефон сразу обновляет тему, аватар, титул),
+ *  а комнате — свежее состояние (ТВ и остальные игроки сразу видят новый облик игрока) */
+function notifyEquipped(userId: number) {
+  const io = (globalThis as any).__io;
+  if (!io) return;
+  const rows = db.prepare('SELECT slot, item_id FROM user_equipped WHERE user_id = ?').all(userId) as Array<{ slot: string; item_id: number }>;
+  io.to(`user:${userId}`).emit('equipped:changed', { equipped: Object.fromEntries(rows.map(r => [r.slot, r.item_id])) });
+  const rooms = db.prepare('SELECT DISTINCT room_id FROM room_players WHERE user_id = ? AND left_at IS NULL').all(userId) as Array<{ room_id: number }>;
+  for (const r of rooms) broadcastRoomState(r.room_id);
+}
 
 function parsePreview(s: string | null): any {
   if (!s) return null;
@@ -90,6 +102,7 @@ inventoryRouter.post('/equip', requireAuth, (req, res, next) => {
 
     if (body.itemId === null) {
       db.prepare('DELETE FROM user_equipped WHERE user_id = ? AND slot = ?').run(req.user!.userId, body.slot);
+      notifyEquipped(req.user!.userId);
       return res.json({ ok: true });
     }
 
@@ -131,6 +144,7 @@ inventoryRouter.post('/equip', requireAuth, (req, res, next) => {
       ON CONFLICT(user_id, slot) DO UPDATE SET item_id = excluded.item_id, equipped_at = excluded.equipped_at`)
       .run(req.user!.userId, body.slot, body.itemId, now());
 
+    notifyEquipped(req.user!.userId);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

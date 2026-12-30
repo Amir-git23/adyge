@@ -117,6 +117,14 @@ export function emitToRoom(roomId: number, event: string, data: any): void {
   io.to(`room:${roomId}`).emit(event, data);
 }
 
+/** Разослать текущее публичное состояние комнаты всем в ней — ТВ и телефонам */
+export function broadcastRoomState(roomId: number): void {
+  const io = (globalThis as any).__io;
+  if (!io) return;
+  const state = getRoomPublicState(roomId);
+  if (state) io.to(`room:${roomId}`).emit('room:state', state);
+}
+
 export function getRoomByCode(code: string): RoomRow | undefined {
   return db.prepare('SELECT * FROM rooms WHERE join_code = ?').get(code) as RoomRow | undefined;
 }
