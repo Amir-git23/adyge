@@ -89,13 +89,13 @@ const CSS = `
 .bi-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;}
 .bi-svg{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;}
 .bi-skip{position:absolute;right:22px;bottom:20px;padding:8px 16px;border-radius:999px;border:1px solid rgba(255,225,120,.45);
-  background:rgba(6,40,22,.6);color:#ffe27a;font:600 14px/1.2 'Golos Text','Segoe UI',system-ui,sans-serif;letter-spacing:.3px;
-  cursor:pointer;opacity:0;transition:opacity .35s ease,background .2s ease,transform .15s ease;backdrop-filter:blur(6px);}
+  background:rgba(6,40,22,.72);color:#ffe27a;font:600 14px/1.2 'Golos Text','Segoe UI',system-ui,sans-serif;letter-spacing:.3px;
+  cursor:pointer;opacity:0;transition:opacity .35s ease,background .2s ease,transform .15s ease;}
 .bi-skip:hover{background:rgba(255,226,122,.18);border-color:#ffe27a;transform:translateY(-1px);}
 .bi-skip.bi-show{opacity:.85;}
 .bi-skip.bi-show:hover{opacity:1;}
 .bi-hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);padding:8px 16px;border-radius:999px;
-  border:1px solid rgba(255,225,120,.4);background:rgba(6,40,22,.6);color:#ffe9a8;font:500 14px/1.3 'Golos Text','Segoe UI',system-ui,sans-serif;
+  border:1px solid rgba(255,225,120,.4);background:rgba(6,40,22,.72);color:#ffe9a8;font:500 14px/1.3 'Golos Text','Segoe UI',system-ui,sans-serif;
   opacity:0;transition:opacity .4s ease;white-space:nowrap;cursor:pointer;}
 .bi-hint.bi-show{opacity:.9;}
 .bi-caption{position:absolute;left:0;right:0;top:86.5%;text-align:center;font-family:'Philosopher','PT Serif',Georgia,serif;
@@ -311,7 +311,7 @@ export const brandSfx = {
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; maxLife: number; size: number; stretch: number; color: string; drag: number; gravity: number; }
 interface Ring { x: number; y: number; r0: number; r1: number; life: number; maxLife: number; width: number; alpha: number; color: string; }
 interface Flash { x: number; y: number; r: number; life: number; maxLife: number; rot: number; }
-interface Trail { x: number; y: number; dx: number; dy: number; len: number; width: number; alpha: number; }
+interface Trail { x: number; y: number; dx: number; dy: number; len: number; width: number; alpha: number; plain?: boolean; }
 
 export class BrandIntro {
   private root: HTMLDivElement;
@@ -426,6 +426,7 @@ export class BrandIntro {
     defs.innerHTML = `
 <linearGradient id="bi-gold" x1="0" y1="${EMBLEM_TOP + SHIFT}" x2="0" y2="${EMBLEM_BOTTOM + SHIFT}" gradientUnits="userSpaceOnUse">${stops(LOGO_GOLD_STOPS)}</linearGradient>
 <radialGradient id="bi-disc" cx="50%" cy="36%" r="72%">${stops(LOGO_GREEN_STOPS)}</radialGradient>
+<radialGradient id="bi-dshadow" cx="50%" cy="50%" r="50%"><stop offset="0.66" stop-color="#000" stop-opacity="0.4"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
 <linearGradient id="bi-rim" x1="0" y1="${-LOGO_RIM_R}" x2="0" y2="${LOGO_RIM_R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFE98A"/><stop offset="0.5" stop-color="${LOGO_GOLD}"/><stop offset="1" stop-color="#B57A05"/></linearGradient>
 <linearGradient id="bi-sheen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
 <linearGradient id="bi-shine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.85"/><stop offset="0.55" stop-color="#fff" stop-opacity="0.85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
@@ -438,10 +439,12 @@ export class BrandIntro {
     this.badge = el('g');
     svg.appendChild(this.badge);
     this.disc = el('g');
+    // Тень под диском — заранее построенный градиент вместо CSS-фильтра drop-shadow:
+    // фильтр пересчитывается на каждый кадр анимации и был главной причиной подлагиваний
+    this.disc.appendChild(el('circle', { r: LOGO_BADGE_R + 46, fill: 'url(#bi-dshadow)' }));
     this.disc.appendChild(el('circle', { r: LOGO_BADGE_R, fill: 'url(#bi-disc)' }));
     this.disc.appendChild(el('ellipse', { cx: 0, cy: -175, rx: 250, ry: 165, fill: 'url(#bi-sheen)', opacity: 0.6 }));
     this.disc.style.opacity = '0';
-    this.disc.style.filter = 'drop-shadow(0 18px 40px rgba(0,0,0,0.5))';
     if (this.variant === 'compact') {
       // На экране входа знак стоит на фоне страницы: полупрозрачный диск виден сразу,
       // чтобы золото читалось даже на светлой теме
@@ -497,7 +500,7 @@ export class BrandIntro {
   // ── Координаты: мир → пиксели ─────────────────────────────────────────────
   private resize = () => {
     const w = this.root.clientWidth || 1, h = this.root.clientHeight || 1;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.round(w * this.dpr);
     this.canvas.height = Math.round(h * this.dpr);
     this.scale = Math.min(w / this.view.w, h / this.view.h);
@@ -588,7 +591,9 @@ export class BrandIntro {
   /** Удар в точке (x, y) эмблемы; (dx, dy) — направление подлёта */
   private hit(x: number, y: number, dx: number, dy: number, strength: number, big: boolean) {
     const hy = y + SHIFT;
-    const sparkN = big ? Math.round(34 * strength) : 9;
+    // На телефоне (compact) эффектов меньше — плавность важнее плотности искр
+    const economy = this.variant === 'compact' ? 0.6 : 1;
+    const sparkN = Math.round((big ? 34 * strength : 9) * economy);
     for (let i = 0; i < sparkN; i++) {
       const back = Math.random() < 0.7;
       const base = Math.atan2(-dy, -dx);
@@ -601,7 +606,7 @@ export class BrandIntro {
         color: roll > 0.7 ? '#ffffff' : roll > 0.3 ? '#fff59a' : '#f5c81a', drag: 0.9, gravity: 60,
       });
     }
-    const dustN = big ? 10 : 3;
+    const dustN = Math.round((big ? 10 : 3) * economy);
     for (let i = 0; i < dustN; i++) {
       const a = Math.random() * Math.PI * 2, sp = 20 + Math.random() * 70;
       this.particles.push({
@@ -642,11 +647,17 @@ export class BrandIntro {
 
     // Шлейфы летящих элементов (собираются за кадр и сразу рисуются)
     for (const t of this.trails) {
-      const g = ctx.createLinearGradient(t.x, t.y, t.x + t.dx * t.len, t.y + t.dy * t.len);
-      g.addColorStop(0, `rgba(255,250,190,${t.alpha})`);
-      g.addColorStop(0.35, `rgba(255,216,74,${t.alpha * 0.55})`);
-      g.addColorStop(1, 'rgba(255,216,74,0)');
-      ctx.strokeStyle = g; ctx.lineCap = 'round'; ctx.lineWidth = t.width;
+      if (t.plain) {
+        // звёзды: сплошной цвет — заметно дешевле градиента на каждый кадр
+        ctx.strokeStyle = `rgba(255,240,150,${t.alpha.toFixed(3)})`;
+      } else {
+        const g = ctx.createLinearGradient(t.x, t.y, t.x + t.dx * t.len, t.y + t.dy * t.len);
+        g.addColorStop(0, `rgba(255,250,190,${t.alpha})`);
+        g.addColorStop(0.35, `rgba(255,216,74,${t.alpha * 0.55})`);
+        g.addColorStop(1, 'rgba(255,216,74,0)');
+        ctx.strokeStyle = g;
+      }
+      ctx.lineCap = 'round'; ctx.lineWidth = t.width;
       ctx.beginPath(); ctx.moveTo(t.x, t.y); ctx.lineTo(t.x + t.dx * t.len, t.y + t.dy * t.len); ctx.stroke();
     }
     this.trails.length = 0;
@@ -808,7 +819,7 @@ export class BrandIntro {
         const rem = (1 - e) * 520;
         const ox = rx * rem, oy = ry * rem;
         g.setAttribute('transform', about(s.x, s.y, `rotate(${(spin * 360 * (1 - e)).toFixed(1)}) scale(${(1 + 0.18 * u).toFixed(3)})`, `translate(${ox.toFixed(2)} ${oy.toFixed(2)}) `));
-        this.trails.push({ x: s.x + ox, y: s.y + oy + SHIFT, dx: rx, dy: ry, len: 90 + u * 60, width: 7, alpha: 0.7 });
+        this.trails.push({ x: s.x + ox, y: s.y + oy + SHIFT, dx: rx, dy: ry, len: 90 + u * 60, width: 7, alpha: 0.7, plain: true });
       } else {
         const th = tf - flight;
         const over = spring(th, 10, 0.028, 18, 50);

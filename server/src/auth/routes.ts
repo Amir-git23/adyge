@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db, now, tx, getSetting } from '../db/db.ts';
 import { hashPin, verifyPin, generateTempPin } from './pin.ts';
-import { createSession, revokeSession, resolveSession } from './session.ts';
+import { consumeRememberToken, createSession, forgetRememberToken, issueRememberToken, revokeSession, resolveSession } from './session.ts';
 import {
   isLoginLocked, registerFailedLogin, registerSuccessfulLogin,
   checkDeviceAccountLimit, linkDeviceAccount,
@@ -98,6 +98,7 @@ authRouter.post('/register', async (req, res, next) => {
 
     res.json({
       ok: true,
+      remember: issueRememberToken(created, body.deviceId),
       user: { userId: created, nickname: body.nickname, roles: ['player'], status: 'active', mustChangePin: false },
     });
   } catch (e) { next(e); }
@@ -173,6 +174,7 @@ authRouter.post('/login', async (req, res, next) => {
 
     res.json({
       ok: true,
+      remember: issueRememberToken(user.id, body.deviceId),
       user: {
         userId: user.id,
         nickname: userRow.nickname,
@@ -187,8 +189,37 @@ authRouter.post('/login', async (req, res, next) => {
 authRouter.post('/logout', (req, res) => {
   const sess = resolveSession(req.headers.cookie);
   if (sess) revokeSession(sess.sessionId);
+  const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.slice(0, 64) : null;
+  if (sess) forgetRememberToken(sess.userId, deviceId);
   clearSessionCookie(res);
   res.json({ ok: true });
+});
+
+/** Автовход по токену запомненного устройства: приложение открывается сразу, без ника и ПИНа */
+authRouter.post('/remember', async (req, res, next) => {
+  try {
+    const body = z.object({
+      token: z.string().min(16).max(128),
+      deviceId: z.string().min(1).max(64),
+    }).parse(req.body);
+
+    const userId = consumeRememberToken(body.token);
+    if (!userId) throw new AppError('UNAUTHORIZED', 'Запомненный вход недействителен', 401);
+
+    registerSuccessfulLogin(userId, req.ip || null, body.deviceId, req.headers['user-agent'] || null);
+    linkDeviceAccount(body.deviceId, userId);
+    const sess = createSession(userId, body.deviceId, req.ip || null, req.headers['user-agent'] || null);
+    setSessionCookie(res, sess.token);
+
+    const row = db.prepare('SELECT nickname, must_change_pin FROM users WHERE id = ?').get(userId) as { nickname: string; must_change_pin: number };
+    const roles = (db.prepare(`
+      SELECT r.code FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = ?
+    `).all(userId) as { code: string }[]).map(r => r.code);
+    res.json({
+      ok: true,
+      user: { userId, nickname: row.nickname, roles, status: 'active', mustChangePin: !!row.must_change_pin },
+    });
+  } catch (e) { next(e); }
 });
 
 authRouter.get('/me', requireAuth, (req, res) => {

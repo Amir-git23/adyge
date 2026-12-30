@@ -78,6 +78,13 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id, revoked_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_token ON user_sessions(token_hash);
 
+CREATE TABLE IF NOT EXISTS user_remember (
+  device_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  token_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (device_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS admin_sessions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id),

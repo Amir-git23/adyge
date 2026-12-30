@@ -62,6 +62,31 @@ export function revokeAllUserSessions(userId: number): number {
   return info.changes;
 }
 
+// ---- Запоминание устройства: приложение входит без ника и ПИНа ----
+
+export function issueRememberToken(userId: number, deviceId: string): string {
+  const token = generateToken(32);
+  db.prepare(`
+    INSERT INTO user_remember (device_id, user_id, token_hash, created_at) VALUES (?,?,?,?)
+    ON CONFLICT(device_id, user_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at
+  `).run(deviceId, userId, sha256(token), now());
+  return token;
+}
+
+export function consumeRememberToken(token: string): number | null {
+  const row = db.prepare(`
+    SELECT ur.user_id, u.status FROM user_remember ur JOIN users u ON u.id = ur.user_id
+    WHERE ur.token_hash = ?
+  `).get(sha256(token)) as { user_id: number; status: string } | undefined;
+  if (!row || row.status !== 'active') return null;
+  return row.user_id;
+}
+
+export function forgetRememberToken(userId: number, deviceId: string | null): void {
+  if (!deviceId) return;
+  db.prepare('DELETE FROM user_remember WHERE user_id = ? AND device_id = ?').run(userId, deviceId);
+}
+
 // ---- Admin sessions ----
 
 export function createAdminSession(userId: number, ip: string | null): { token: string; sessionId: number } {

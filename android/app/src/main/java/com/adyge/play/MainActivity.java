@@ -220,6 +220,8 @@ public class MainActivity extends AppCompatActivity {
 
             @Override public void onPageFinished(WebView view, String url) {
                 hide(progress);
+                // Куки сессии нужно сбросить на диск, чтобы вход сохранялся между запусками
+                CookieManager.getInstance().flush();
                 // Игра — одностраничное приложение: история WebView не нужна
                 if (url != null && url.startsWith(baseUrl == null ? "\u0000" : baseUrl)) web.clearHistory();
                 if (url != null && url.startsWith(baseUrl == null ? "\u0000" : baseUrl)) hide(errorPanel);
@@ -437,7 +439,12 @@ public class MainActivity extends AppCompatActivity {
     private static void show(View v) { v.setVisibility(View.VISIBLE); }
     private static void hide(View v) { v.setVisibility(View.GONE); }
 
-    @Override protected void onPause() { if (web != null) web.onPause(); super.onPause(); }
+    @Override protected void onPause() {
+        // Перед тем как приложение уйдёт в фон (или будет закрыто системой), сохраняем куки:
+        // тогда сессия игрока переживает перезапуск приложения и вход не спрашивается заново
+        CookieManager.getInstance().flush();
+        if (web != null) web.onPause(); super.onPause();
+    }
     @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
     @Override protected void onDestroy() { if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
 }
