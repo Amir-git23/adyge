@@ -30,7 +30,7 @@ export function BrandIntro({ variant = 'full', caption, sound = true, holdMs, on
     const host = hostRef.current;
     if (!host) return;
     const engine = new IntroEngine(host, {
-      variant, caption, sound,
+      variant, caption, sound, overlay: mode === 'overlay',
       onDone: () => {
         onDone?.(false);
         if (mode === 'inline') return;

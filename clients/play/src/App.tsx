@@ -3,6 +3,7 @@ import { io, type Socket } from 'socket.io-client';
 import { api, getDeviceId, WS_URL, SERVER_URL, resolveAssetUrl } from './api';
 import { InventoryScreen } from './screens/InventoryScreen';
 import { BrandIntro } from './components/BrandIntro';
+import { BrandLockup } from './components/Brand';
 import { ToastHost, confirmDialog } from './components/Toast';
 import { ShopScreen } from './screens/ShopScreen';
 import { TournamentScreen } from './screens/TournamentScreen';
@@ -64,7 +65,21 @@ function previewAulRoles(n: number, s: any = {}) {
   return { mafia, doctor, commissar, mistress, civilians };
 }
 
+// Заставка при каждом открытии страницы игры: знак собирается, затем растворяется,
+// открывая приложение. На телефоне это запуск приложения, по QR — вход в игру.
+// Нажатие пропускает заставку; #nointro открывает страницу без неё (для проверок).
 export default function App() {
+  const [intro, setIntro] = useState<'play' | 'done'>(() =>
+    typeof window !== 'undefined' && window.location.hash === '#nointro' ? 'done' : 'play');
+  return (
+    <>
+      <AppInner />
+      {intro === 'play' && <BrandIntro variant="compact" mode="overlay" onDone={() => window.setTimeout(() => setIntro('done'), 950)} />}
+    </>
+  );
+}
+
+function AppInner() {
   const [user, setUser] = useState<any>(null);
   const userRef = useRef<any>(null);
   userRef.current = user;
@@ -168,6 +183,13 @@ export default function App() {
       api('/api/me').then(me => { setUser(me.user); setBalance(me.user.balance || 0); }).catch(() => {});
     });
     s.on('notification', (n: any) => {
+      if (n.type === 'nickname_approved' || n.type === 'nickname_rejected') {
+        // Ведущий рассмотрел заявку на ник — обновляем профиль и статус заявки
+        addToast(n.text, n.type === 'nickname_approved' ? 'reward' : 'info');
+        refreshMe();
+        (window as any).dispatchEvent(new CustomEvent('adyge:nickname-reviewed'));
+        return;
+      }
       if (n.type === 'reward' || n.type === 'admin_currency') addToast(n.text, 'reward');
       else if (n.type === 'achievement') addToast(n.text, 'achievement');
       else if (n.type === 'blocked') addToast(n.text || 'Аккаунт заблокирован', 'error');
@@ -1042,6 +1064,12 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
   const [txs, setTxs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showChangePin, setShowChangePin] = useState(false);
+  // Заявка на смену ника: последняя заявка игрока (pending / approved / rejected) или null
+  const [nickReq, setNickReq] = useState<any>(undefined);
+  const [showNick, setShowNick] = useState(false);
+  const loadNickReq = () => api('/api/me/nickname/request').then(d => setNickReq(d.request || null)).catch(() => setNickReq(null));
+  // Внутри Android-приложения: смена сервера из профиля (мост AdygeNative)
+  const native = (window as any).AdygeNative;
 
   async function loadAll() {
     setLoading(true);
@@ -1051,7 +1079,12 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
       setTxs(t.transactions || []);
     } finally { setLoading(false); }
   }
-  useEffect(() => { loadAll(); }, []);
+  useEffect(() => { loadAll(); loadNickReq(); }, []);
+  useEffect(() => {
+    const h = () => loadNickReq();
+    window.addEventListener('adyge:nickname-reviewed', h);
+    return () => window.removeEventListener('adyge:nickname-reviewed', h);
+  }, []);
 
   if (showChangePin) {
     return <ChangePinScreen onDone={() => setShowChangePin(false)} onCancel={() => setShowChangePin(false)} />;
@@ -1084,13 +1117,34 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
           <div>
             <div style={{ fontSize: 12, opacity: 0.6 }}>Профиль</div>
             <div style={{ fontSize: 22, fontWeight: 800 }}>{user.nickname}</div>
+            {nickReq && (nickReq.status !== 'approved' || Date.now() - nickReq.reviewedAt < 7 * 24 * 3600 * 1000) && (
+              <div style={{ fontSize: 12, marginTop: 2, color: nickReq.status === 'pending' ? 'var(--accent)' : nickReq.status === 'rejected' ? '#f87171' : '#4ade80' }}>
+                {nickReq.status === 'pending' && <>Заявка на «{nickReq.newNickname}» на рассмотрении</>}
+                {nickReq.status === 'approved' && <>Ник изменён: «{nickReq.oldNickname}» → «{nickReq.newNickname}»</>}
+                {nickReq.status === 'rejected' && <>Заявка на «{nickReq.newNickname}» отклонена{nickReq.rejectReason ? `: ${nickReq.rejectReason}` : ''}</>}
+              </div>
+            )}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <button onClick={() => setShowNick(true)} style={btn('ghost')} title="Отправить ведущему заявку на новый ник">Сменить ник</button>
           <button onClick={() => setShowChangePin(true)} style={btn('ghost')}>ПИН</button>
           <button onClick={onLogout} style={btn('ghost')}>Выйти</button>
         </div>
       </div>
+
+      {showNick && <NicknameChangeModal current={user.nickname} onClose={() => setShowNick(false)} onSent={() => { setShowNick(false); loadNickReq(); }} />}
+
+      {native && typeof native.showSetup === 'function' && (
+        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 12, opacity: 0.6 }}>Сервер</div>
+            <div style={{ fontSize: 14, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{native.getServerUrl ? native.getServerUrl() : ''}</div>
+            <div style={{ fontSize: 12, opacity: 0.6, marginTop: 2 }}>Если адрес ноутбука ведущего изменился</div>
+          </div>
+          <button onClick={() => native.showSetup()} style={{ ...btn('ghost'), flexShrink: 0 }}>Сменить сервер</button>
+        </div>
+      )}
 
       <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 12, opacity: 0.6 }}>Баланс</div>
@@ -1308,8 +1362,7 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
 
   return (
     <div style={{ maxWidth: 420, margin: '0 auto', padding: 24, minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      {/* Логотип собирается из стрел и звёзд; готовый знак с надписью остаётся на месте */}
-      <BrandIntro variant="compact" mode="inline" style={{ width: 260, height: 260, margin: '0 auto 4px' }} />
+      <BrandLockup size={150} style={{ margin: '0 auto' }} />
       <div style={{ display: 'flex', marginBottom: 24, borderRadius: 12, overflow: 'hidden', background: 'var(--card-bg)' }}>
         <button onClick={() => { setMode('login'); setErr(''); }} style={tabStyle(mode === 'login')}>Вход</button>
         <button onClick={() => { setMode('register'); setErr(''); }} style={tabStyle(mode === 'register')}>Регистрация</button>
@@ -1323,6 +1376,45 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
         style={{ ...btn('primary'), marginTop: 22, width: '100%', padding: 15, fontSize: 16, opacity: (!nickname || pin.length < 4) ? 0.5 : 1 }}>
         {loading ? '…' : mode === 'login' ? 'Войти' : 'Создать аккаунт'}
       </button>
+    </div>
+  );
+}
+
+/** Заявка на смену ника: игрок вводит новый ник, ведущий рассматривает её в админке */
+function NicknameChangeModal({ current, onClose, onSent }: { current: string; onClose: () => void; onSent: () => void }) {
+  const [value, setValue] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const inputStyle: React.CSSProperties = {
+    width: '100%', padding: '12px 14px', borderRadius: 12, fontSize: 16, boxSizing: 'border-box',
+    background: 'rgba(0,0,0,0.25)', border: '1px solid var(--card-border)', color: 'var(--text)', outline: 'none',
+  };
+  const valid = /^[\p{L}\p{N}_]+$/u.test(value.trim()) && value.trim().length >= 3 && value.trim().length <= 16;
+
+  async function submit() {
+    setErr(''); setBusy(true);
+    try {
+      await api('/api/me/nickname/request', { method: 'POST', body: JSON.stringify({ newNickname: value.trim() }) });
+      onSent();
+    } catch (e: any) { setErr(e.message || 'Не удалось отправить заявку'); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 50000, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 380, padding: 22, borderRadius: 18, background: 'var(--card-bg)', border: '1px solid var(--card-border)', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}>
+        <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 4 }}>Сменить ник</div>
+        <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 16 }}>Сейчас: <b>{current}</b>. Новый ник рассмотрит ведущий — обычно это занимает пару минут.</div>
+        <label style={{ fontSize: 13, opacity: 0.7 }}>Новый ник (3–16 символов: буквы, цифры, _)</label>
+        <input value={value} onChange={e => { setValue(e.target.value); setErr(''); }} maxLength={16} autoCapitalize="off" autoCorrect="off" placeholder="например: Аслан" style={{ ...inputStyle, marginTop: 6 }} />
+        {err && <div role="alert" style={{ color: '#f87171', marginTop: 10, fontSize: 13 }}>{err}</div>}
+        <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
+          <button onClick={onClose} style={{ ...btn('ghost'), flex: 1, padding: '12px 14px', fontSize: 14 }}>Отмена</button>
+          <button onClick={submit} disabled={!valid || busy} style={{ ...btn('primary'), flex: 1, opacity: !valid || busy ? 0.5 : 1 }}>
+            {busy ? '…' : 'Отправить заявку'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
