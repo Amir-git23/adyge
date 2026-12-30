@@ -508,13 +508,13 @@ export class BrandIntro {
   // ── Управление ─────────────────────────────────────────────────────────────
   play() {
     if (this.running || this.finished) return;
-    if (prefersReducedMotion()) { this.showFinal(); this.caption(true); this.finish(true); return; }
     this.running = true;
     this.t0 = 0; this.prev = 0;
     if (this.variant === 'burst') this.root.classList.add('bi-veil-on');
-    if (this.variant === 'full') this.skipBtn.classList.add('bi-show');
-    // Нажатие по экранной заставке — пропуск (кнопка звука не считается)
-    if (this.overlay) this.root.addEventListener('pointerdown', this.onTap);
+    // Пропуск — только явной кнопкой; случайное касание (например, при включении звука)
+    // заставку не обрывает. На ТВ, где ведущий щёлкает мышью, работает и клик по экрану.
+    if (this.overlay && this.variant !== 'burst') this.skipBtn.classList.add('bi-show');
+    if (this.variant === 'full') this.root.addEventListener('pointerdown', this.onTap);
     window.addEventListener('keydown', this.onKey);
     if (this.opts.sound) {
       sound.unlock();
@@ -700,8 +700,10 @@ export class BrandIntro {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  /** Дрожание «камеры»: затухающее, с толчком от ударов */
+  /** Дрожание «камеры»: затухающее, с толчком от ударов.
+   *  При системной настройке «убрать анимации» экран не трясётся — сама заставка играет целиком */
   private shake(dt: number) {
+    if (prefersReducedMotion()) { this.stage.style.transform = ''; this.trauma = 0; return; }
     this.trauma = Math.max(0, this.trauma - dt * 2.6);
     const decay = Math.pow(0.0008, dt);
     this.kickX *= decay; this.kickY *= decay; this.kickR *= decay;

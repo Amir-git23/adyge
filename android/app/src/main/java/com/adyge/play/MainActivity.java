@@ -125,22 +125,57 @@ public class MainActivity extends AppCompatActivity {
         handleIntent(intent, true);
     }
 
-    /** adyge://connect?host=…&port=…&code=… или adyge://setup. Возвращает true, если ссылка обработана. */
+    /** adyge://connect?host=…&port=…&code=… или adyge://setup. Возвращает true, если ссылка обработана.
+     *  Случайное нажатие на такую ссылку в игре не должно выбрасывать на экран настройки адреса:
+     *  если приложение уже подключено к этому же серверу — просто открываем игру; к другому —
+     *  сначала переспрашиваем. */
     private boolean handleIntent(Intent intent, boolean fromRuntime) {
         if (intent == null || intent.getData() == null) return false;
         Uri data = intent.getData();
         if (!"adyge".equals(data.getScheme())) return false;
-        if ("setup".equals(data.getHost())) { showSetup(); return true; }
+        if ("setup".equals(data.getHost())) {
+            if (baseUrl != null) confirmChangeServer(null, null, null);
+            else showSetup();
+            return true;
+        }
         if (!"connect".equals(data.getHost())) return false;
         String host = data.getQueryParameter("host");
         String port = data.getQueryParameter("port");
         String code = data.getQueryParameter("code");
         if (host == null || host.trim().isEmpty()) return false;
-        hostInput.setText(host.trim());
-        portInput.setText(port == null || port.trim().isEmpty() ? "3000" : port.trim());
-        if (fromRuntime || setupPanel.getVisibility() != View.VISIBLE) showSetup();
-        connect(host.trim(), port == null ? 3000 : parseIntOr(port, 3000), code);
+        int portNum = port == null || port.trim().isEmpty() ? 3000 : parseIntOr(port, 3000);
+        Uri saved = baseUrl == null ? null : Uri.parse(baseUrl);
+        boolean sameServer = saved != null && saved.getHost() != null
+            && saved.getHost().equalsIgnoreCase(host.trim()) && portOf(saved) == portNum;
+        if (sameServer) { openServer(code); return true; }
+        if (baseUrl != null) { confirmChangeServer(host.trim(), portNum, code); return true; }
+        applySetupInputs(host.trim(), portNum);
+        connect(host.trim(), portNum, code);
         return true;
+    }
+
+    private void applySetupInputs(String host, int port) {
+        hostInput.setText(host);
+        portInput.setText(String.valueOf(port));
+        if (setupPanel.getVisibility() != View.VISIBLE) showSetup();
+    }
+
+    /** «Сменить сервер?» — только с подтверждения; данные игрока хранятся на сервере и не теряются */
+    private void confirmChangeServer(String host, Integer port, String code) {
+        String current = baseUrl == null ? "" : baseUrl;
+        new AlertDialog.Builder(this)
+            .setTitle(R.string.change_title)
+            .setMessage(getString(R.string.change_message, current))
+            .setPositiveButton(R.string.change_yes, (d, which) -> {
+                showSetup();
+                if (host != null) {
+                    applySetupInputs(host, port == null ? 3000 : port);
+                    connect(host, port == null ? 3000 : port, code);
+                }
+            })
+            .setNegativeButton(R.string.change_no, null)
+            .setCancelable(true)
+            .show();
     }
 
     // ---------------------------------------------------------------- WebView
@@ -163,7 +198,9 @@ public class MainActivity extends AppCompatActivity {
         // Мост для страницы игры: в профиле есть «Сменить сервер» — если адрес ноутбука
         // ведущего изменился, игрок меняет его сам, не дожидаясь ошибки связи
         web.addJavascriptInterface(new Object() {
-            @JavascriptInterface public void showSetup() { runOnUiThread(() -> showSetup()); }
+            @JavascriptInterface public void showSetup() {
+                runOnUiThread(() -> { if (baseUrl != null) confirmChangeServer(null, null, null); else showSetup(); });
+            }
             @JavascriptInterface public String getServerUrl() { return baseUrl == null ? "" : baseUrl; }
         }, "AdygeNative");
 

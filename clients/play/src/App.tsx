@@ -81,6 +81,14 @@ export default function App() {
 
 function AppInner() {
   const [user, setUser] = useState<any>(null);
+  // Сразу после входа или регистрации экран меняется: на мгновение закрываем его от нажатий,
+  // чтобы «хвост» быстрых касаний кнопки не попал в элементы главного экрана
+  const [tapShield, setTapShield] = useState(false);
+  useEffect(() => {
+    if (!tapShield) return;
+    const t = window.setTimeout(() => setTapShield(false), 700);
+    return () => window.clearTimeout(t);
+  }, [tapShield]);
   const userRef = useRef<any>(null);
   userRef.current = user;
   const [balance, setBalance] = useState(0);
@@ -148,6 +156,7 @@ function AppInner() {
         setBalance(me.user.balance || 0);
         if (me.user.mustChangePin) { setScreen('change-pin'); return; }
         await connectWS();
+        setTapShield(true);
         setScreen('main');
       } catch {
         setScreen('auth');
@@ -388,6 +397,7 @@ function AppInner() {
     return (
       <div style={rootStyle}>
         {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
         <ChangePinScreen forced
           onDone={async () => {
             const me = await api('/api/me');
@@ -404,10 +414,12 @@ function AppInner() {
     return (
       <div style={rootStyle}>
         {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
         <AuthScreen onAuth={async (u) => {
           setUser(u); setBalance(u.balance || 0);
           if (u.mustChangePin) { setScreen('change-pin'); return; }
           await connectWS();
+          setTapShield(true);
           setScreen('main');
         }} />
       </div>
@@ -417,6 +429,7 @@ function AppInner() {
   if (screen === 'lobby' && room) return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
       <LobbyScreen room={room} emojis={emojis}
         onLeave={async () => {
@@ -432,6 +445,7 @@ function AppInner() {
   if (screen === 'game' && room) return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
       <GameScreen room={room} priv={gamePrivate} myUserId={user.id} emojis={emojis}
         onAction={(action: string, data: any) => {
@@ -453,6 +467,7 @@ function AppInner() {
   if (screen === 'finished') return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
       <FinishedScreen results={results} room={room} onBack={() => { setRoom(null); setResults(null); setScreen('main'); }}
         onRematch={() => {
@@ -466,6 +481,7 @@ function AppInner() {
   if (screen === 'chronicle') return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       <ChronicleScreen
         myUserId={user.id}
         onBack={() => setScreen(prevScreenRef.current)}
@@ -476,6 +492,7 @@ function AppInner() {
   if (screen === 'player' && playerProfileId !== null) return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
       <PlayerProfileScreen
         userId={playerProfileId}
@@ -487,6 +504,7 @@ function AppInner() {
   if (screen === 'guides') return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
       <GuidesScreen
         onBack={() => setScreen(prevScreenRef.current || 'lobby')}
@@ -497,6 +515,7 @@ function AppInner() {
   return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
+        {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
       {achUnlock && (
         <AchievementUnlockOverlay a={achUnlock} onClose={() => setAchUnlock(null)} />
