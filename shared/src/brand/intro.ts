@@ -22,6 +22,9 @@ export interface IntroOptions {
   sound?: boolean;
   /** Подпись под эмблемой (для 'burst') */
   caption?: string;
+  /** Во весь экран поверх приложения (по умолчанию: всё, кроме 'compact'):
+   *  непрозрачный фирменный фон и пропуск нажатием. Встроенная заставка фона не имеет */
+  overlay?: boolean;
   /** Вызывается один раз: принудительно завершена (skipped) или дошла до конца */
   onDone?: (skipped: boolean) => void;
 }
@@ -317,6 +320,7 @@ export class BrandIntro {
   private ctx: CanvasRenderingContext2D;
   private opts: Required<IntroOptions>;
   private variant: IntroVariant;
+  private overlay: boolean;
   private T: Timing;
   private view: { x: number; y: number; w: number; h: number };
 
@@ -361,15 +365,17 @@ export class BrandIntro {
       variant: opts.variant || 'full',
       sound: opts.sound !== false,
       caption: opts.caption || '',
+      overlay: opts.overlay ?? ((opts.variant || 'full') !== 'compact'),
       onDone: opts.onDone || (() => {}),
     };
     this.variant = this.opts.variant;
+    this.overlay = this.opts.overlay;
     this.T = TIMING[this.variant];
     this.view = this.variant === 'burst' ? VIEW_BURST : VIEW_FULL;
 
     this.root = div('bi-root');
     // Фон входа непрозрачен с первого кадра — экран под ним не просвечивает
-    if (this.variant === 'full') this.root.classList.add('bi-bg-on');
+    if (this.overlay && this.variant !== 'burst') this.root.classList.add('bi-bg-on');
     this.root.appendChild(div('bi-bg'));
     this.root.appendChild(div('bi-veil'));
     const style = document.createElement('style');
@@ -507,8 +513,8 @@ export class BrandIntro {
     this.t0 = 0; this.prev = 0;
     if (this.variant === 'burst') this.root.classList.add('bi-veil-on');
     if (this.variant === 'full') this.skipBtn.classList.add('bi-show');
-    // Клик по заставке — пропуск (кнопка звука не считается)
-    this.root.addEventListener('pointerdown', this.onTap);
+    // Нажатие по экранной заставке — пропуск (кнопка звука не считается)
+    if (this.overlay) this.root.addEventListener('pointerdown', this.onTap);
     window.addEventListener('keydown', this.onKey);
     if (this.opts.sound) {
       sound.unlock();

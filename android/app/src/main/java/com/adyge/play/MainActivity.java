@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -158,6 +159,13 @@ public class MainActivity extends AppCompatActivity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptCookie(true);
         WebView.setWebContentsDebuggingEnabled(false);
+
+        // Мост для страницы игры: в профиле есть «Сменить сервер» — если адрес ноутбука
+        // ведущего изменился, игрок меняет его сам, не дожидаясь ошибки связи
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void showSetup() { runOnUiThread(() -> showSetup()); }
+            @JavascriptInterface public String getServerUrl() { return baseUrl == null ? "" : baseUrl; }
+        }, "AdygeNative");
 
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView view, int newProgress) {
