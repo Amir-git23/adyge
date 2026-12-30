@@ -26,6 +26,9 @@ interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achieveme
 
 // Базовые реакции — бесплатны у всех (совпадает с FREE_EMOTES на сервере)
 const DEFAULT_EMOTES = ['😀', '😂', '😢', '🔥', '👍', '❤️', '😱', '👏'];
+// Имена игр для списка турниров: /api/tournaments отдаёт только id модуля
+const GAME_NAMES: Record<string, string> = { chess: 'Шахматы', mountain_aul: 'Тайна горного аула' };
+const gameNameOf = (id: string, fallback?: string) => fallback || GAME_NAMES[id] || id;
 
 function buildTheme(ed: Record<string, any>, gameId?: string) {
   const pick = (gameId && ed['theme:' + gameId]) || ed.theme;
@@ -44,6 +47,11 @@ function buildTheme(ed: Record<string, any>, gameId?: string) {
     font: raw.font || undefined,
     effects: raw.effects || {},
     appliesTo: raw.appliesTo || 'global',
+    // Раскраска шахматной доски (тема «для шахмат» или общая); фигуры с контуром читаются на любом цвете
+    board: {
+      light: raw.board?.light || '#f0d9b5',
+      dark: raw.board?.dark || '#b58863',
+    },
   };
 }
 
@@ -121,6 +129,32 @@ function AppInner() {
   const [collectiveCeremony, setCollectiveCeremony] = useState<any>(null);
   const prevScreenRef = useRef<Screen>('main');
   const socketRef = useRef<Socket | null>(null);
+  // Турниры: живой список (событие tournament:update) и счётчик новых, о которых игрок ещё не посмотрел.
+  // null — список ещё не загружен; тогда событие не «анонсирует» турнир как новый.
+  const [tournaments, setTournaments] = useState<any[] | null>(null);
+  const tournamentsRef = useRef<any[] | null>(null);
+  tournamentsRef.current = tournaments;
+  // новый турнир считается «непросмотренным», только если список турниров сейчас не открыт
+  const tabRef = useRef<Tab>('home');
+  tabRef.current = tab;
+  const [tournamentsUnread, setTournamentsUnread] = useState(0);
+  const [tournamentsTick, setTournamentsTick] = useState(0);
+  const upsertTournament = useCallback((t: any) => {
+    if (!t?.id) return;
+    const item = {
+      id: t.id, name: t.name, status: t.status, gameModuleId: t.gameModuleId, gameName: t.gameName,
+      format: t.format, formatLabel: t.formatLabel, roundsPlanned: t.roundsPlanned, currentRound: t.currentRound,
+      participantsCount: Array.isArray(t.participants) ? t.participants.length : (t.participantsCount ?? 0),
+      createdAt: t.createdAt, startedAt: t.startedAt,
+    };
+    setTournaments(prev => {
+      if (prev === null) return null;
+      const idx = prev.findIndex(x => x.id === item.id);
+      if (idx >= 0) { const next = [...prev]; next[idx] = { ...prev[idx], ...item }; return next; }
+      return [item, ...prev];
+    });
+    setTournamentsTick(k => k + 1);
+  }, []);
 
   const ed = user?.equippedDetails || {};
   const theme = useMemo(() => buildTheme(ed, room?.gameModuleId), [user, room]);
@@ -190,6 +224,12 @@ function AppInner() {
     })();
     return () => { socketRef.current?.disconnect(); };
   }, []);
+
+  // Список турниров грузится один раз после любого входа (вход, регистрация, смена ПИНа, автозход)
+  useEffect(() => {
+    if (!user || tournaments !== null) return;
+    api('/api/tournaments').then(d => setTournaments(d.tournaments || [])).catch(() => setTournaments([]));
+  }, [user, tournaments]);
 
   async function connectWS() {
     if (socketRef.current) return;
@@ -300,6 +340,20 @@ function AppInner() {
       }
     });
 
+    // ==================== Турниры: живой список ====================
+    // Сервер рассылает tournament:update при создании турнира, записи участников,
+    // старте туров и результатах — список на телефоне обновляется сам.
+    s.on('tournament:update', (payload: any) => {
+      const t = payload?.tournament;
+      if (!t?.id) return;
+      const known = tournamentsRef.current;
+      if (known !== null && !known.some(x => x.id === t.id)) {
+        addToast(`🏆 Новый турнир «${t.name || ''}» — набор участников`, 'info');
+        if (tabRef.current !== 'tournaments') setTournamentsUnread(u => u + 1);
+      }
+      upsertTournament(t);
+    });
+
     // ==================== Реванш ====================
     s.on('room:rematch', (d: any) => {
       const who = d?.byUserId === userRef.current?.id ? 'Реванш! Возвращаемся в лобби' : 'Кто-то предложил реванш — все вернулись в лобби';
@@ -349,6 +403,7 @@ function AppInner() {
     localStorage.removeItem('adyge_remember');
     socketRef.current?.disconnect(); socketRef.current = null;
     setUser(null); setRoom(null); setGamePrivate(null); setGamePublic(null); setLastGameEvent(null);
+    setTournaments(null); setTournamentsUnread(0);
     setScreen('auth'); setTab('home');
   }
 
@@ -391,6 +446,8 @@ function AppInner() {
     ['--radius' as any]: theme.radius + 'px',
     ['--nav-bg' as any]: theme.navBg,
     ['--bg-input' as any]: 'rgba(0,0,0,0.28)',
+    ['--ch-light' as any]: theme.board.light,
+    ['--ch-dark' as any]: theme.board.dark,
   };
 
   const ToastLayer = (
@@ -554,6 +611,7 @@ function AppInner() {
 
   return (
     <div style={rootStyle}>
+      <style>{`@keyframes home-tourney-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }`}</style>
       {ToastLayer}<ToastHost />
         {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
@@ -566,6 +624,9 @@ function AppInner() {
       <div style={{ minHeight: '100vh', paddingBottom: 84 }}>
         {tab === 'home' && (
           <HomeTab user={user} balance={balance} avatar={avatar} theme={theme}
+            tournaments={tournaments}
+            tournamentsUnread={tournamentsUnread}
+            onOpenTournaments={() => setTab('tournaments')}
             onJoin={async (code: string) => {
               try {
                 await api('/api/rooms/join', { method: 'POST', body: JSON.stringify({ code }) });
@@ -584,6 +645,9 @@ function AppInner() {
         {tab === 'tournaments' && (
           <TournamentScreen onBack={() => setTab('home')} onOpenPlayer={openPlayerProfile} myUserId={user.id}
             currentRoomId={room?.id ?? null}
+            liveList={tournaments}
+            refreshKey={tournamentsTick}
+            onSeen={() => setTournamentsUnread(0)}
             onJoinRoom={async (code: string) => {
               // «За доску» в карточке матча: room:join через основной сокет приложения,
               // чтобы именно он попал в socket-комнату (game:public приходит в комнату)
@@ -640,10 +704,20 @@ function BottomNav({ tab, setTab, accent }: { tab: Tab; setTab: (t: Tab) => void
   );
 }
 
-function HomeTab({ user, balance, avatar, theme, onJoin, setTab }: any) {
+function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, tournamentsUnread, onOpenTournaments }: any) {
   const [dash, setDash] = useState<any>(null);
   const [codeInput, setCodeInput] = useState('');
   const [nowTime, setNowTime] = useState(new Date());
+
+  // Плашка турнира: идущий важнее набирающего; обновляется сама по событию tournament:update
+  const tourney = useMemo(() => {
+    const list = Array.isArray(tournaments) ? tournaments : [];
+    return list.find((t: any) => t.status === 'active') || list.find((t: any) => t.status === 'draft') || null;
+  }, [tournaments]);
+  const tourneyStatus = !tourney ? ''
+    : tourney.status === 'active' ? `Идёт · раунд ${tourney.currentRound}/${tourney.roundsPlanned}`
+    : 'Набор участников';
+  const tourneyGameIcon = tourney?.gameModuleId === 'chess' ? '♞' : '🏔';
 
   useEffect(() => { const t = setInterval(() => setNowTime(new Date()), 30000); return () => clearInterval(t); }, []);
 
@@ -738,6 +812,32 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab }: any) {
         </div>
       </div>
 
+      {tourney && (
+        <button type="button" onClick={onOpenTournaments} style={{
+          display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', width: '100%', cursor: 'pointer',
+          padding: 14, borderRadius: 'var(--radius)', color: 'var(--text)',
+          background: `linear-gradient(90deg, ${theme.accent}22, ${theme.gradient}22)`,
+          border: `1px solid ${tourney.status === 'active' ? '#4ade8066' : `${theme.accent}66`}`,
+          animation: 'home-tourney-in 0.4s ease-out both', position: 'relative', overflow: 'hidden',
+        }}>
+          <span style={{ fontSize: 30, flexShrink: 0 }}>{tourneyGameIcon}</span>
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span style={{ display: 'block', fontSize: 10, fontWeight: 800, letterSpacing: 1, color: tourney.status === 'active' ? '#4ade80' : theme.accent }}>
+              🏆 ТУРНИР · {tourneyStatus}
+            </span>
+            <span style={{ display: 'block', fontSize: 15, fontWeight: 800, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tourney.name}</span>
+            <span style={{ display: 'block', fontSize: 11, opacity: 0.7, marginTop: 2 }}>
+              {gameNameOf(tourney.gameModuleId, tourney.gameName)} · {tourney.formatLabel} · {tourney.participantsCount} участн.
+            </span>
+          </span>
+          {tournamentsUnread > 0 && (
+            <span style={{ position: 'absolute', top: 8, right: 8, minWidth: 20, height: 20, padding: '0 6px', borderRadius: 999, fontSize: 11, fontWeight: 800,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#ef4444', color: '#fff' }}>{tournamentsUnread}</span>
+          )}
+          <span style={{ fontSize: 20, opacity: 0.7 }}>›</span>
+        </button>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
           <div style={{ fontSize: 12, fontWeight: 700 }}>Винрейт</div>
@@ -791,10 +891,14 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab }: any) {
               padding: '12px 8px', background: `${theme.accent}11`,
               border: `1px solid ${theme.accent}44`, borderRadius: 12,
               display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
-              color: 'var(--text)', cursor: 'pointer',
+              color: 'var(--text)', cursor: 'pointer', position: 'relative',
             }}>
               <span style={{ fontSize: 22 }}>{s.icon}</span>
               <span style={{ fontSize: 11, fontWeight: 600 }}>{s.label}</span>
+              {s.tab === 'tournaments' && tournamentsUnread > 0 && (
+                <span style={{ position: 'absolute', top: 6, right: 6, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, fontSize: 10, fontWeight: 800,
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#ef4444', color: '#fff' }}>{tournamentsUnread}</span>
+              )}
             </button>
           ))}
         </div>

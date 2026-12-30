@@ -1,8 +1,9 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { toast } from '../components/Toast';
-import { CHESS_DEFAULTS, chessSettingsFrom, TimeControlFields, formatTimeControl, sectionTitleStyle } from '../components/ChessSettings';
+import { chessSettingsFrom, formatTimeControl } from '../components/ChessSettings';
 import { isAdminMockHash, MOCK_MODULES, MOCK_USERS, MOCK_TOURNAMENTS, mockTournamentDetails } from '../chessMock';
+import { TournamentWizard } from '../components/TournamentWizard';
 
 export function TournamentsTab() {
   const [list, setList] = useState<any[]>([]);
@@ -38,7 +39,7 @@ export function TournamentsTab() {
         <button onClick={() => setShowNew(!showNew)} style={btn}>{showNew ? 'Отмена' : '+ Новый турнир'}</button>
       </div>
 
-      {showNew && <NewTournament modules={modules} onCreated={() => { setShowNew(false); load(); }} />}
+      {showNew && <TournamentWizard modules={modules} onCreated={() => { setShowNew(false); load(); }} onCancel={() => setShowNew(false)} />}
 
       <div style={cardStyle}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -63,133 +64,7 @@ export function TournamentsTab() {
   );
 }
 
-// ==================== СОЗДАНИЕ ТУРНИРА ====================
-
-const FORMAT_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
-  { value: 'rounds', label: 'Турнирная таблица', hint: 'классика — раунды и общая таблица очков' },
-  { value: 'swiss', label: 'Швейцарская система', hint: 'швейцарка для 50+ игроков' },
-  { value: 'single_elim', label: 'Сетка на вылет', hint: 'сетки для 1на1 и столов' },
-  { value: 'double_elim', label: 'Двойное выбывание', hint: 'проигравшие попадают в нижнюю сетку' },
-];
 const isElimFormat = (f: string) => f === 'single_elim' || f === 'double_elim';
-
-function FormatSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const opt = FORMAT_OPTIONS.find(o => o.value === value);
-  return (
-    <div>
-      <select value={value} onChange={e => onChange(e.target.value)} style={inp()}>
-        {FORMAT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
-      {opt && <div style={{ fontSize: 12, opacity: 0.55, marginTop: 5 }}>{opt.hint}</div>}
-    </div>
-  );
-}
-
-/** Флажок с подписью и подсказкой */
-function CheckField({ label, hint, checked, onChange, disabled }: {
-  label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean;
-}) {
-  return (
-    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.55 : 1 }}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)}
-        style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--accent)' }} />
-      <span>
-        <span style={{ fontSize: 14, fontWeight: 600 }}>{label}</span>
-        {hint && <span style={{ display: 'block', fontSize: 12, opacity: 0.6, marginTop: 2, lineHeight: 1.4 }}>{hint}</span>}
-      </span>
-    </label>
-  );
-}
-
-function NewTournament({ modules, onCreated }: any) {
-  const [name, setName] = useState('');
-  const [moduleId, setModuleId] = useState('');
-  const [rounds, setRounds] = useState('3');
-  const [format, setFormat] = useState('rounds');
-  // шахматные настройки — уходят в settings турнира (контракт §1 + §3: autoAdvance)
-  const [chess, setChess] = useState<any>({ ...CHESS_DEFAULTS });
-  const [autoAdvance, setAutoAdvance] = useState(true);
-  const mock = isAdminMockHash();
-
-  useEffect(() => { if (modules[0]) setModuleId(modules[0].id); }, [modules]);
-
-  const isChess = modules.find((m: any) => m.id === moduleId)?.id === 'chess';
-  const isElim = isElimFormat(format);
-  const chessForm = chessSettingsFrom(chess);
-
-  async function create() {
-    if (!name.trim() || !moduleId) return toast('Заполни поля', 'error');
-    try {
-      if (mock) { toast(`Турнир «${name.trim()}» создан (мок, без сервера)`, 'info'); onCreated(); return; }
-      const settings: any = isChess
-        ? { ...chessForm, tiebreak: isElim ? !!chessForm.tiebreak : false, autoAdvance }
-        : undefined;
-      const r = await api('/api/admin/tournaments', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: name.trim(), gameModuleId: moduleId,
-          roundsPlanned: parseInt(rounds, 10) || 3,
-          format,
-          ...(settings ? { settings } : {}),
-        }),
-      });
-      toast(`Турнир создан (#${r.id})`);
-      onCreated();
-    } catch (e: any) { toast(e.message, 'error'); }
-  }
-
-  return (
-    <div style={{ ...cardStyle, marginBottom: 20, border: '1px solid color-mix(in srgb, var(--accent) 33%, transparent)' }}>
-      <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 14 }}>Новый турнир</div>
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 2fr 1fr 1.4fr', gap: 8, alignItems: 'start' }}>
-        <input placeholder="Название (Вечерний турнир)" value={name} onChange={e => setName(e.target.value)} style={inp()} />
-        <select value={moduleId} onChange={e => setModuleId(e.target.value)} style={inp()}>
-          {modules.map((m: any) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-        <input placeholder="Раундов" type="number" value={rounds} onChange={e => setRounds(e.target.value)} style={inp()} />
-        <FormatSelect value={format} onChange={setFormat} />
-      </div>
-      {format === 'single_elim' && (
-        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 10, padding: '7px 10px', background: 'var(--bg-deep)', borderRadius: 8 }}>
-          Сетка seeding по рейтингу; байи — верхним сеяным. Размер сетки — степень двойки, победители соседних пар встречаются в следующем туре.
-        </div>
-      )}
-
-      {isChess && (
-        <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border-soft)' }}>
-          <div style={{ ...sectionTitleStyle, marginBottom: 10 }}>♞ Шахматные настройки турнира</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.7fr) minmax(240px, 1fr)', gap: 18, alignItems: 'start' }}>
-            {/* поля контроля — в одном контейнере: иначе фрагмент растянется по ячейкам сетки */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <TimeControlFields form={chessForm} set={(k, val) => setChess((f: any) => ({ ...f, [k]: val }))} />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <CheckField
-                label="Армагеддон при ничьей в сетке"
-                hint={isElim
-                  ? `Ничья в партии сетки → тай-брейк на том же столе: белые ${chessForm.armageddon.whiteMinutes} мин против ${chessForm.armageddon.blackMinutes} мин у чёрных, ничья в тай-брейке = победа чёрных.`
-                  : 'Только для сетки на вылет: в таблице и швейцарке ничья даёт по ½ очка.'}
-                checked={!!chessForm.tiebreak} disabled={!isElim}
-                onChange={v => setChess((f: any) => ({ ...f, tiebreak: v }))}
-              />
-              <CheckField
-                label="Автоматически начинать следующий тур"
-                hint={autoAdvance ? 'Следующий тур создаётся сам, когда все столы завершены.' : 'Следующий тур — только по кнопке «Следующий тур».'}
-                checked={autoAdvance} onChange={setAutoAdvance}
-              />
-              <div style={{ fontSize: 12, opacity: 0.75, padding: '7px 10px', background: 'var(--bg-deep)', borderRadius: 8 }}>
-                Партии турнира: <b>{formatTimeControl(chessForm.baseMinutes, chessForm.incrementSeconds)}</b>
-                {' · '}{chessForm.variant === '960' ? 'Шахматы-960' : 'классические шахматы'}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <button onClick={create} style={{ ...btn, marginTop: 12 }}>Создать</button>
-    </div>
-  );
-}
 
 // ==================== ДЕТАЛИ ТУРНИРА ====================
 

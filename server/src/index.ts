@@ -32,6 +32,7 @@ import { AppError } from './utils/errors.ts';
 import { isAllowedOrigin, getLanIps } from './net.ts';
 import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActiveMatches, } from './rooms/manager.ts';
 import { buildLiveBoard } from './tv/live-board.ts';
+import { getTournamentForTv } from './tournaments/manager.ts';
 
 async function main() {
   ensureDefaultSettings();
@@ -102,6 +103,14 @@ async function main() {
   });
 
   app.get('/api/tv/live-board', (_req, res) => res.json(buildLiveBoard()));
+
+  // Турнирный эфир: текущий турнир (полные данные) и сводка столов тура — без авторизации,
+  // как и остальные /api/tv/*. Доски дальше обновляются по сокету (tournament:boards).
+  app.get('/api/tv/tournament', (_req, res) => {
+    const cur = getTournamentForTv();
+    if (!cur) return res.json({ tournament: null, boards: null });
+    res.json({ tournament: cur.tournament, boards: cur.boards });
+  });
 
   const clientsDir = path.resolve(process.cwd(), '../clients');
   // Корень сайта ведёт на страницу игры: адрес, введённый без пути, открывает «Адыгэ»,

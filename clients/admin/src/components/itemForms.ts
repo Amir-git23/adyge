@@ -214,6 +214,28 @@ export const PLAYER_THEME_DEFAULTS = {
   textColor: '#e8ecf5', cardBg: '#12172e', cardBorder: '#1f2544', navBg: 'rgba(10,14,28,0.95)', radius: 14,
 };
 
+/** Раскраска шахматной доски на телефоне: светлые и тёмные клетки */
+export const BOARD_DEFAULTS = { light: '#f0d9b5', dark: '#b58863' };
+export const BOARD_PRESETS: Array<{ id: string; name: string; light: string; dark: string }> = [
+  { id: 'classic', name: 'Классика', light: '#f0d9b5', dark: '#b58863' },
+  { id: 'walnut', name: 'Орех', light: '#ead2b2', dark: '#7a5232' },
+  { id: 'marble', name: 'Мрамор', light: '#e9ecef', dark: '#6c757d' },
+  { id: 'emerald', name: 'Изумруд', light: '#d8f3dc', dark: '#2d6a4f' },
+  { id: 'ocean', name: 'Океан', light: '#dbeafe', dark: '#1d4ed8' },
+  { id: 'night', name: 'Ночь', light: '#64748b', dark: '#0f172a' },
+  { id: 'ice', name: 'Лёд', light: '#f0f9ff', dark: '#7dd3fc' },
+  { id: 'rose', name: 'Розовое дерево', light: '#ffe4e6', dark: '#be123c' },
+  { id: 'sand', name: 'Песок', light: '#fef3c7', dark: '#b45309' },
+  { id: 'graphite', name: 'Графит', light: '#f1f5f9', dark: '#1f2937' },
+];
+export function boardOf(cfg: Record<string, any>): { light: string; dark: string } {
+  const b = cfg?.board && typeof cfg.board === 'object' ? cfg.board : {};
+  return {
+    light: isHexColor(b.light) ? b.light : BOARD_DEFAULTS.light,
+    dark: isHexColor(b.dark) ? b.dark : BOARD_DEFAULTS.dark,
+  };
+}
+
 export const KEY_DEFAULT_COLOR = '#f59e0b';
 export const RADIUS_MIN = 0;
 export const RADIUS_MAX = 28;
@@ -228,6 +250,7 @@ export function defaultPreviewConfig(cat: ItemCategory, name = ''): Record<strin
         bg: T.bg, bgImage: '', bgOverlay: T.bgOverlay, accent: T.accent, gradient: T.gradient,
         textColor: T.textColor, cardBg: T.cardBg, cardBorder: T.cardBorder, navBg: T.navBg,
         radius: T.radius, font: '', appliesTo: 'global',
+        board: { ...BOARD_DEFAULTS },
         effects: { neonGlow: false, glassmorphism: false },
       };
     case 'cosmetic_emote':

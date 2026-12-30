@@ -274,8 +274,10 @@ function useChessClocks(pub: ChessPublicView | null): ClockPair {
 
 // ─── Оформление ───────────────────────────────────────────────────────────────
 
-const LIGHT_SQUARE = '#f0d9b5';
-const DARK_SQUARE = '#b58863';
+// Цвета доски — из темы игрока (--ch-light / --ch-dark задают buildTheme в App.tsx);
+// стандартная раскраска —fallback для телефонов без темы
+const LIGHT_SQUARE = 'var(--ch-light, #f0d9b5)';
+const DARK_SQUARE = 'var(--ch-dark, #b58863)';
 const ACCENT = 'var(--accent, #22d3ee)';
 const PIECE_FONT = "'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', 'FreeSerif', 'Apple Symbols', sans-serif";
 
@@ -462,6 +464,14 @@ export function ChessPhone(props: ChessPhoneProps) {
 
   const clocks = useChessClocks(pub);
 
+  // История ходов парами. Хук обязан стоять ДО раннего return (скелетон): иначе при приходе
+  // состояния партия рендерит «больше хуков, чем раньше», и экран телефона падает.
+  const pairs = useMemo(() => {
+    const out: Array<{ num: number; w?: ChessHistoryItem; b?: ChessHistoryItem }> = [];
+    for (let i = 0; i < history.length; i += 2) out.push({ num: i / 2 + 1, w: history[i], b: history[i + 1] });
+    return out;
+  }, [history]);
+
   const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = listRef.current;
@@ -550,12 +560,6 @@ export function ChessPhone(props: ChessPhoneProps) {
     if (await confirmDialog('Сдаться? Партия будет засчитана сопернику.', 'Сдаться')) onAction('resign', {});
   };
 
-  // ─── История ходов парами ───
-  const pairs = useMemo(() => {
-    const out: Array<{ num: number; w?: ChessHistoryItem; b?: ChessHistoryItem }> = [];
-    for (let i = 0; i < history.length; i += 2) out.push({ num: i / 2 + 1, w: history[i], b: history[i + 1] });
-    return out;
-  }, [history]);
   const lastIdx = history.length - 1;
 
   return (
@@ -607,8 +611,9 @@ export function ChessPhone(props: ChessPhoneProps) {
             const dFrom = origin != null ? flipIndex(origin, flipped) : null;
             const fileLabel = di >= 56 ? FILES[flipped ? 7 - (di & 7) : di & 7] : null;
             const rankLabel = (di & 7) === 0 ? String(flipped ? (di >> 3) + 1 : 8 - (di >> 3)) : null;
-            const coordColor = light ? 'rgba(74,46,20,0.8)' : 'rgba(255,244,220,0.9)';
-            const coordShadow = light ? '0 0 3px #f0d9b5, 0 0 2px #f0d9b5' : '0 0 3px #b58863, 0 0 2px #b58863';
+            // Подписи координат подбираются под цвета темы: на светлой клетке — тёмный тон, на тёмной — светлый
+            const coordColor = light ? 'color-mix(in srgb, var(--ch-dark, #b58863) 70%, black)' : 'color-mix(in srgb, var(--ch-light, #f0d9b5) 85%, white)';
+            const coordShadow = light ? '0 0 3px var(--ch-light, #f0d9b5), 0 0 2px var(--ch-light, #f0d9b5)' : '0 0 3px var(--ch-dark, #b58863), 0 0 2px var(--ch-dark, #b58863)';
             const label = `${sqName(sq)}: ${piece ? pieceLabel(piece) : 'пусто'}${isLast ? ', последний ход' : ''}${isSelected ? ', выбрано' : ''}${target ? ', можно походить' : ''}`;
             return (
               <button key={di} type="button" className="ch-square" onClick={() => tapSquare(sq)} aria-label={label}

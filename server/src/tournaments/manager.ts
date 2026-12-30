@@ -1576,11 +1576,37 @@ export function buildTournamentBoards(tournamentId: number) {
         tiebreak: isTiebreakSettings(tb.room_settings),
         white: white ? { userId: white.user_id, nickname: white.nickname } : null,
         black: black ? { userId: black.user_id, nickname: black.nickname } : null,
+        // Все игроки стола — для многомерных игр (у «аула» за столом 5–50 человек)
+        players: players.map(p => ({ userId: p.user_id, nickname: p.nickname })),
         public: publicView,
       });
     }
   }
   return { tournamentId, roundNumber, boards };
+}
+
+/**
+ * Турнир для ТВ-эфира: идущий (свежее по дате старта), а если идущего нет —
+ * последний в наборе. Только что завершённый (до 10 минут назад) турнир тоже
+ * отдаётся: на ТВ остаётся церемония награждения и итоговая таблица.
+ * ТВ показывает эфир, даже если ни один стол не выведен «на ТВ».
+ */
+export function getTournamentForTv(): { tournament: any; boards: any } | null {
+  const freshAfter = now() - 10 * 60 * 1000;
+  const row = db.prepare(`
+    SELECT id, status FROM tournaments
+    WHERE status IN ('draft', 'active') OR (status = 'finished' AND finished_at >= ?)
+    ORDER BY (CASE WHEN status = 'active' THEN 0 WHEN status = 'draft' THEN 1 ELSE 2 END),
+             CASE WHEN status = 'active' THEN started_at WHEN status = 'draft' THEN created_at ELSE finished_at END DESC
+    LIMIT 1
+  `).get(freshAfter) as { id: number; status: string } | undefined;
+  if (!row) return null;
+  const t = getTournament(row.id);
+  if (!t) return null;
+  let tournament: any = null;
+  try { tournament = getTournamentDetails(row.id); } catch { tournament = null; }
+  if (!tournament) return null;
+  return { tournament, boards: t.status === 'active' ? buildTournamentBoards(row.id) : null };
 }
 
 /** Отправить сводку досок всем ТВ, подключённым к обзору турнира (дёшево, если таких нет) */

@@ -11,7 +11,8 @@
  * Покрывает: ничьи (очки, Elo 0.5, награда match_draw), сетку на вылет с посевом (3/4/5/8),
  * тай-брейк и переигровку после ничьей, швейцарку (пары, цвета, бай), Бухгольц/Бергер,
  * autoAdvance: false, судейское решение, ТВ-обзор tournament:boards, двойное выбывание,
- * мультиплеерный модуль без сетки.
+ * мультиплеерный модуль без сетки, реальный chess; ТВ-эфир GET /api/tv/tournament и рассылку
+ * tournament:update при создании/записи/удалении участников.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -855,6 +856,54 @@ try {
     ok('chess: обычная комната — админ-старт рассылает начальное состояние (один раз)', fstart.status === 200 && fu[0].events['game:public'].length === 1
       && fu[0].events['room:state'].some((s: any) => s.id === froom.id && s.status === 'playing'), `count=${fu[0].events['game:public'].length}`);
   }
+
+  // ================= 14. ТВ-эфир и живой список =================
+  section('14. ТВ-эфир GET /api/tv/tournament и рассылка tournament:update при создании/записи');
+  // эфир выбирает идущий турнир — убираем то, что могло остаться от прошлых секций
+  const stale = (await api('/api/tv/tournament')).data?.tournament;
+  if (stale && (stale.status === 'active' || stale.status === 'draft')) {
+    await post(`/api/admin/tournaments/${stale.id}/cancel`, { reason: 'test' }, adminCk);
+  }
+  const live = await mkUsers(3, 'duel');
+  await Promise.all(live.map(connect));
+  const liveTid = await createTournament({ name: 'Живой турнир', gameModuleId: 'duel', roundsPlanned: 1, format: 'rounds' });
+  const upd = () => live[0].events['tournament:update'].filter((e: any) => e.tournament?.id === liveTid);
+  const hasCount = (n: number) => upd().some((e: any) => e.tournament.participants.length === n);
+  await waitFor(() => upd().length > 0, 3000);
+  ok('создание турнира рассылает tournament:update (draft, 0 участников)', upd().length > 0 && upd()[0].tournament.status === 'draft' && upd()[0].tournament.participants.length === 0);
+  const tvDraft = (await api('/api/tv/tournament')).data;
+  ok('GET /api/tv/tournament без авторизации: набирающий турнир, boards = null',
+    tvDraft.tournament?.id === liveTid && tvDraft.tournament.status === 'draft' && tvDraft.tournament.name === 'Живой турнир' && tvDraft.boards === null,
+    JSON.stringify(tvDraft).slice(0, 200));
+  ok('в снимке турнира для ТВ есть participants/rounds/bracket/formatLabel (как в admin details)',
+    Array.isArray(tvDraft.tournament.participants) && Array.isArray(tvDraft.tournament.rounds) && 'bracket' in tvDraft.tournament && typeof tvDraft.tournament.formatLabel === 'string');
+  const joinRes = await post(`/api/tournaments/${liveTid}/join`, {}, live[1].cookie);
+  await waitFor(() => hasCount(1), 3000);
+  ok('запись игрока (телефон) рассылает событие: 1 участник', joinRes.status === 200 && hasCount(1));
+  await addPlayers(liveTid, [live[0], live[2]]);
+  await waitFor(() => hasCount(3), 3000);
+  ok('добавление администратором рассылает событие: 3 участника', hasCount(3));
+  const delRes = await api(`/api/admin/tournaments/${liveTid}/participants/${live[2].id}`, { method: 'DELETE' }, adminCk);
+  await waitFor(() => hasCount(2), 3000);
+  ok('удаление администратором рассылает событие: 2 участника', delRes.status === 200 && hasCount(2));
+  const leaveRes = await post(`/api/tournaments/${liveTid}/leave`, {}, live[1].cookie);
+  await waitFor(() => hasCount(1), 3000);
+  ok('выход игрока из турнира рассылает событие: 1 участник', leaveRes.status === 200 && hasCount(1));
+  await addPlayers(liveTid, [live[1], live[2]]);
+  await startTournament(liveTid);
+  const tvActive = (await api('/api/tv/tournament')).data;
+  ok('после старта: эфир отдаёт active-турнир и boards тура 1',
+    tvActive.tournament?.id === liveTid && tvActive.tournament.status === 'active' && tvActive.boards?.roundNumber === 1 && tvActive.boards.boards.length >= 1,
+    JSON.stringify(tvActive.boards).slice(0, 200));
+  ok('у каждого стола boards — players[] с никами (не только white/black)',
+    tvActive.boards.boards.every((b: any) => Array.isArray(b.players) && b.players.length >= 1 && b.players.every((p: any) => typeof p.userId === 'number' && typeof p.nickname === 'string')));
+  const twoPlayerTable = tvActive.boards.boards.find((b: any) => b.players.length === 2);
+  ok('стол на двоих: white и black совпадают с players[]', !!twoPlayerTable && twoPlayerTable.players.some((p: any) => p.userId === twoPlayerTable.white?.userId)
+    && twoPlayerTable.players.some((p: any) => p.userId === twoPlayerTable.black?.userId));
+  await playCurrentRound(liveTid, live, (t: any) => ({ winner: t.players[0].userId }));
+  d = await details(liveTid, live[0].cookie);
+  ok('турнир «Живой турнир» завершился (1 тур, бай третьему)', d.status === 'finished', `status=${d.status}`);
+  ok('сервер жив после эфира', (await api('/api/health')).status === 200);
 
   console.log('\n========================================');
   console.log(`ИТОГ: пройдено ${passed}, провалено ${failed}`);

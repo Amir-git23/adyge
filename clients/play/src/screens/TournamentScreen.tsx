@@ -40,7 +40,17 @@ function sideOf(table: any, userId: number): 'w' | 'b' | null {
 const LIVE_STATUSES = ['active', 'playing', 'in_progress'];
 const isLiveStatus = (s?: string | null) => !!s && LIVE_STATUSES.includes(s);
 
-export function TournamentScreen({ onBack, onOpenPlayer, myUserId, onJoinRoom, currentRoomId, initialSelected }: {
+/** Короткая запись турнира для списка — из полного снимка события tournament:update */
+function listItemFromDetails(t: any) {
+  return {
+    id: t.id, name: t.name, status: t.status, gameModuleId: t.gameModuleId, gameName: t.gameName,
+    format: t.format, formatLabel: t.formatLabel, roundsPlanned: t.roundsPlanned, currentRound: t.currentRound,
+    participantsCount: Array.isArray(t.participants) ? t.participants.length : (t.participantsCount ?? 0),
+    createdAt: t.createdAt, startedAt: t.startedAt,
+  };
+}
+
+export function TournamentScreen({ onBack, onOpenPlayer, myUserId, onJoinRoom, currentRoomId, initialSelected, liveList, refreshKey, onSeen }: {
   onBack: () => void;
   onOpenPlayer?: (userId: number) => void;
   myUserId?: number | null;
@@ -49,19 +59,28 @@ export function TournamentScreen({ onBack, onOpenPlayer, myUserId, onJoinRoom, c
   currentRoomId?: number | null;
   /** Сразу открыть карточку турнира (глубокая ссылка). */
   initialSelected?: number | null;
+  /** Живой список из App (обновляется событием tournament:update); null — экран грузит список сам */
+  liveList?: any[] | null;
+  /** Счётчик обновлений турнира — карточка открытого турнира перечитывается и без сокета экрана */
+  refreshKey?: number;
+  /** Экран открыт — новые турниры считаются просмотренными */
+  onSeen?: () => void;
 }) {
-  const [list, setList] = useState<any[]>([]);
+  const [ownList, setOwnList] = useState<any[] | null>(null);
   const [selected, setSelected] = useState<number | null>(initialSelected ?? null);
   const [details, setDetails] = useState<any>(null);
   const socketRef = useRef<any>(null);
+  // список из App — свежий; собственная загрузка только пока его нет
+  const list: any[] = liveList ?? ownList ?? [];
 
   async function loadList() {
     try {
       const d = await api('/api/tournaments');
-      setList(d.tournaments || []);
+      setOwnList(d.tournaments || []);
     } catch {}
   }
-  useEffect(() => { loadList(); }, []);
+  useEffect(() => { if (liveList == null) loadList(); }, [liveList == null]);
+  useEffect(() => { onSeen?.(); }, []);
 
   async function loadDetails(id: number) {
     try {
@@ -74,15 +93,25 @@ export function TournamentScreen({ onBack, onOpenPlayer, myUserId, onJoinRoom, c
     const t = setInterval(() => { if (selected !== null) loadDetails(selected); }, 4000);
     return () => clearInterval(t);
   }, [selected]);
+  // после любого обновления турнира перечитываем открытую карточку (страховка при потере сокета)
+  useEffect(() => { if (selected !== null) loadDetails(selected); }, [refreshKey]);
 
-  // Живое обновление через сокет (не дожидаясь опроса раз в 4 с)
+  // Живое обновление через сокет (не дожидаясь опроса раз в 4 с): карточка — если открыт этот
+  // турнир, список — всегда (новый турнир, запись участников, старт тура видны сразу)
   useEffect(() => {
-    if (selected === null) return;
     const s = io(WS_URL, { withCredentials: true, transports: ['websocket', 'polling'] });
     socketRef.current = s;
     s.on('tournament:update', (payload: any) => {
       const t = payload?.tournament;
-      if (t && t.id === selected) setDetails(t);
+      if (!t?.id) return;
+      if (t.id === selected) setDetails(t);
+      setOwnList(prev => {
+        const cur = prev ?? [];
+        const item = listItemFromDetails(t);
+        const idx = cur.findIndex(x => x.id === item.id);
+        if (idx >= 0) { const next = [...cur]; next[idx] = { ...cur[idx], ...item }; return next; }
+        return [item, ...cur];
+      });
     });
     return () => { s.disconnect(); socketRef.current = null; };
   }, [selected]);
@@ -190,38 +219,43 @@ export function TournamentScreen({ onBack, onOpenPlayer, myUserId, onJoinRoom, c
 
   return (
     <div style={{ padding: 16 }}>
+      <style>{`@keyframes ts-live { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }`}</style>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <h1 style={{ fontSize: 22, margin: 0 }}>Турниры</h1>
         <button onClick={onBack} style={backBtnCss}>← Назад</button>
       </div>
-      {list.length === 0 && <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>Турниров пока нет</div>}
+      <div style={{ fontSize: 11, opacity: 0.5, margin: '-8px 0 12px' }}>Список обновляется сам — когда ведущий создаёт турнир, он появится здесь сразу</div>
+      {list.length === 0 && <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>Турниров пока нет — как только ведущий создаст турнир, он появится здесь сам</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {list.map(t => (
           <button key={t.id} onClick={() => setSelected(t.id)} style={{
             padding: 14, background: 'var(--card-bg)',
             borderRadius: 'var(--radius)', border: '1px solid var(--card-border)',
             textAlign: 'left', color: 'var(--text)', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: 12,
+            display: 'flex', alignItems: 'flex-start', gap: 12, width: '100%',
           }}>
             <div style={{
               width: 40, height: 40, borderRadius: 12, flexShrink: 0,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.45)',
-              color: '#f59e0b', fontWeight: 900, fontSize: 18,
-            }}>T</div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 14 }}>{t.name}</div>
-              <div style={{ fontSize: 11, opacity: 0.65, marginTop: 3 }}>
-                {t.status === 'active' ? `Раунд ${t.currentRound}/${t.roundsPlanned}` : STATUS_LABELS[t.status] || t.status}
-                {' · '}{t.participantsCount} участн.
+              background: t.status === 'active' ? 'rgba(74,222,128,0.14)' : 'rgba(245,158,11,0.14)',
+              border: `1px solid ${t.status === 'active' ? 'rgba(74,222,128,0.45)' : 'rgba(245,158,11,0.45)'}`,
+              fontSize: 20,
+            }}>{t.gameModuleId === 'chess' ? '♞' : '🏔'}</div>
+            <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.25 }}>{t.name}</div>
+              <div style={{ fontSize: 11, opacity: 0.65, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {t.status === 'active' && <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#4ade80', animation: 'ts-live 1.4s ease-in-out infinite', flexShrink: 0 }} />}
+                <span style={{ whiteSpace: 'nowrap' }}>{t.status === 'active' ? `Идёт · раунд ${t.currentRound}/${t.roundsPlanned}` : STATUS_LABELS[t.status] || t.status}</span>
+                <span style={{ whiteSpace: 'nowrap' }}>· {t.participantsCount} участн.</span>
               </div>
+              {t.formatLabel && (
+                <div style={{ fontSize: 10, fontWeight: 800, padding: '3px 8px', borderRadius: 999, alignSelf: 'flex-start',
+                  background: 'rgba(139,92,246,0.16)', border: '1px solid rgba(139,92,246,0.5)', color: '#c4b5fd' }}>
+                  {t.formatLabel}
+                </div>
+              )}
             </div>
-            {t.formatLabel && (
-              <span style={{
-                fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 999, flexShrink: 0,
-                background: 'rgba(139,92,246,0.16)', border: '1px solid rgba(139,92,246,0.5)', color: '#c4b5fd',
-              }}>{t.formatLabel}</span>
-            )}
+            <span style={{ fontSize: 20, opacity: 0.5, alignSelf: 'center' }}>›</span>
           </button>
         ))}
       </div>

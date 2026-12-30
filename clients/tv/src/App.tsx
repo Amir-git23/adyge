@@ -4,6 +4,7 @@ import { QRCodeCanvas } from 'qrcode.react';
 import { SERVER_URL, WS_URL, resolveAssetUrl } from './api';
 import { MountainAulGameScreen } from './MountainAul';
 import { ChessTvScreen, type ChessTvEvent } from './Chess';
+import { TournamentBroadcast } from './Tournament';
 import {
   chessMockVariant, chessMockState, chessMockEvents, chessMockGame, chessMockRoom,
   MOCK_TOURNAMENT_BOARDS, MOCK_RESULT_MATE, type ChessMockVariant,
@@ -53,6 +54,20 @@ function loadSideOpen(): boolean {
 }
 function saveSideOpen(open: boolean) {
   try { localStorage.setItem(SIDE_PREF_KEY, open ? 'shown' : 'hidden'); } catch { /* приватный режим */ }
+}
+
+// Турнирный эфир: 'auto' — показывается, когда идёт турнир и ни один стол не выведен на ТВ;
+// 'on' — всегда поверх всего; 'off' — выключен. Выбор ведущего запоминается.
+type TournamentView = 'auto' | 'on' | 'off';
+const TOURN_PREF_KEY = 'adyge_tv_tournament';
+function loadTournamentView(): TournamentView {
+  try {
+    const x = localStorage.getItem(TOURN_PREF_KEY);
+    return x === 'on' || x === 'off' ? x : 'auto';
+  } catch { return 'auto'; }
+}
+function saveTournamentView(v: TournamentView) {
+  try { localStorage.setItem(TOURN_PREF_KEY, v); } catch { /* приватный режим */ }
 }
 
 // vmin-масштаб: значения заданы для 1920×1080 (1vmin = 10.8px), на 1280×720 всё
@@ -258,6 +273,9 @@ function App() {
   const chessEventSeq = useRef(0);
   const [tournamentBoards, setTournamentBoards] = useState<any>(null);
   const [chessOverview, setChessOverview] = useState(false);
+  // Турнирный эфир: текущий турнир (GET /api/tv/tournament) и режим показа
+  const [tvTournament, setTvTournament] = useState<any>(null);
+  const [tournamentView, setTournamentView] = useState<TournamentView>(() => loadTournamentView());
   // Мок-режим шахмат (#chess-mock…): сервер не нужен, данные из chessMock.ts
   const chessMock: ChessMockVariant | null = useMemo(() => chessMockVariant(), []);
   const [voicePanelOpen, setVoicePanelOpen] = useState(false);
@@ -331,6 +349,16 @@ function App() {
     } catch {}
   }
 
+  // Турнирный эфир: сервер сам выбирает турнир (идущий, иначе набирающий участников)
+  async function loadTvTournament() {
+    try {
+      const res = await fetch(`${SERVER_URL}/api/tv/tournament`, { credentials: 'include' });
+      const d = await res.json();
+      setTvTournament(d?.tournament || null);
+      if (d?.boards && !chessOverview) setTournamentBoards(d.boards);
+    } catch {}
+  }
+
   useEffect(() => {
     initSpeech();
 
@@ -366,7 +394,8 @@ function App() {
       .catch(() => {});
 
     loadLiveBoard();
-    const poll = setInterval(loadLiveBoard, 10000);
+    loadTvTournament();
+    const poll = setInterval(() => { loadLiveBoard(); loadTvTournament(); }, 10000);
     // Страховка: пока комната не отображается, периодически перепроверяем активную комнату
     const activePoll = setInterval(() => { if (!roomRef.current) loadActive(); }, 15000);
 
@@ -443,7 +472,7 @@ function App() {
       speak(`Горец ${a.nickname} выбивает достижение «${a.name}»! Редкость: ${a.rarityName}.`, { interrupt: false });
     });
 
-    s.on('tournament:update', () => loadLiveBoard());
+    s.on('tournament:update', () => { loadLiveBoard(); loadTvTournament(); });
 
     // ==================== Награды партии: на ТВ остаётся только MVP ====================
     s.on('match:awards', (d: any) => {
@@ -596,8 +625,6 @@ function App() {
   // tv:subscribe { roomId }: сервер сам пришлёт room:state + game:public этой доски.
   function changeChessOverview(open: boolean) {
     setChessOverview(open);
-    const tournamentId = roomRef.current?.settings?.tournamentId ?? null;
-    socketRef.current?.emit('tv:tournament', { tournamentId: open ? tournamentId : null });
     if (chessMock && open) setTournamentBoards(MOCK_TOURNAMENT_BOARDS);
   }
   function selectChessBoard(roomId: number) {
@@ -617,8 +644,26 @@ function App() {
   useEffect(() => {
     if (!chessOverview || room?.gameModuleId === 'chess') return;
     setChessOverview(false);
-    socketRef.current?.emit('tv:tournament', { tournamentId: null });
   }, [chessOverview, room?.gameModuleId]);
+
+  // ===== Турнирный эфир =====
+  // Показывается для идущего турнира (или набирающего участников), когда ни один
+  // стол не выведен на ТВ; «Турнир» в углу переключает: авто → всегда → выкл.
+  const showBroadcast = !!tvTournament && (tournamentView === 'on' || (tournamentView === 'auto' && !room));
+  function cycleTournamentView() {
+    const next: TournamentView = tournamentView === 'auto' ? 'on' : tournamentView === 'on' ? 'off' : 'auto';
+    saveTournamentView(next);
+    setTournamentView(next);
+    pushBanner(next === 'auto' ? 'Турнирный эфир: автоматически' : next === 'on' ? 'Турнирный эфир: всегда на экране' : 'Турнирный эфир выключен');
+  }
+  // Подписка на доски турнира одна на всё: эфир или обзор досок в шахматном экране.
+  // Иначе два места по очереди входили бы и выходили из socket-комнаты турнира.
+  const wantBoardsTournamentId = (showBroadcast || chessOverview)
+    ? (roomRef.current?.settings?.tournamentId ?? tvTournament?.id ?? null)
+    : null;
+  useEffect(() => {
+    socketRef.current?.emit('tv:tournament', { tournamentId: wantBoardsTournamentId });
+  }, [wantBoardsTournamentId]);
 
   return (
     <div style={{
@@ -681,7 +726,19 @@ function App() {
           </div>
         )}
 
-        {!room ? (
+        {showBroadcast && tvTournament ? (
+          <TournamentBroadcast
+            tournament={tvTournament}
+            boards={tournamentBoards}
+            sideW={sideOpen ? 424 : 0}
+            playUrl={playLink?.url}
+            onClose={() => { saveTournamentView('off'); setTournamentView('off'); }}
+            onSelectRoom={(roomId) => {
+              saveTournamentView('auto'); setTournamentView('auto');
+              socketRef.current?.emit('tv:subscribe', { roomId });
+            }}
+          />
+        ) : !room ? (
           <WaitingScreen playUrl={playLink?.url} />
         ) : (room.status === 'playing' || gamePublic?.winner
              // шахматы: финальный оверлей остаётся на экране, пока комната не сменится
@@ -891,6 +948,20 @@ function App() {
           }}
         >
           Голос
+        </button>
+        <button
+          className="tv-ctl"
+          onClick={() => { stopSpeaking(); cycleTournamentView(); }}
+          title="Турнирный эфир: автоматически · всегда · выключить"
+          style={{
+            padding: '3px 10px', fontSize: 16, fontWeight: 500, lineHeight: 1.3,
+            background: (showBroadcast || tvTournament) ? 'rgba(10,13,26,0.8)' : 'rgba(10,13,26,0.45)',
+            color: showBroadcast ? 'var(--tv-accent)' : 'var(--tv-text)',
+            border: showBroadcast ? '1px solid color-mix(in srgb, var(--tv-accent) 55%, transparent)' : '1px solid var(--tv-border)',
+            borderRadius: 10, cursor: 'pointer', opacity: tvTournament ? 1 : 0.6,
+          }}
+        >
+          🏆 {tournamentView === 'auto' ? 'Турнир · авто' : tournamentView === 'on' ? 'Турнир · всегда' : 'Турнир · выкл'}
         </button>
         <button
           className="tv-ctl"

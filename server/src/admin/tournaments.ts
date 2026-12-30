@@ -4,7 +4,7 @@ import { requireAdmin } from '../auth/middleware.ts';
 import {
   createTournament, updateTournament, addParticipant, removeParticipant,
   startTournament, advanceTournament, cancelTournament, getTournamentDetails, listTournaments,
-  adjudicateTable,
+  adjudicateTable, broadcastTournamentUpdate,
 } from '../tournaments/manager.ts';
 import { AppError } from '../utils/errors.ts';
 
@@ -25,6 +25,8 @@ adminTournamentsRouter.post('/', (req, res, next) => {
       settings: z.any().optional(),
     }).parse(req.body);
     const r = createTournament({ ...b, createdBy: req.adminUser!.userId });
+    // новый турнир сразу появляется на телефонах и ТВ — без обновления страницы
+    broadcastTournamentUpdate(r.id);
     res.json({ ok: true, id: r.id });
   } catch (e) { next(e); }
 });
@@ -45,6 +47,7 @@ adminTournamentsRouter.patch('/:id', (req, res, next) => {
       settings: z.any().optional(),
     }).parse(req.body);
     updateTournament(Number(req.params.id), b);
+    broadcastTournamentUpdate(Number(req.params.id));
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -53,6 +56,7 @@ adminTournamentsRouter.post('/:id/participants', (req, res, next) => {
   try {
     const b = z.object({ userId: z.number().int() }).parse(req.body);
     addParticipant(Number(req.params.id), b.userId);
+    broadcastTournamentUpdate(Number(req.params.id));
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -60,6 +64,7 @@ adminTournamentsRouter.post('/:id/participants', (req, res, next) => {
 adminTournamentsRouter.delete('/:id/participants/:userId', (req, res, next) => {
   try {
     removeParticipant(Number(req.params.id), Number(req.params.userId));
+    broadcastTournamentUpdate(Number(req.params.id));
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

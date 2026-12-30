@@ -4,7 +4,7 @@ import { EMOJI_FONT, ItemPreview, assetUrl } from './ItemPreview';
 import { PhonePreview } from './PhonePreview';
 import {
   ANIMATIONS, ANIM_DURATION_MAX, ANIM_DURATION_MIN, ANIM_DURATION_STEP, AVATAR_POPULAR, CATEGORIES, CODE_RE,
-  COLOR_PALETTE, FREE_EMOTES, KEY_DEFAULT_COLOR, PLAYER_THEME_DEFAULTS, RADIUS_MAX, RADIUS_MIN, THEME_NEUTRALS,
+  BOARD_DEFAULTS, BOARD_PRESETS, boardOf, COLOR_PALETTE, FREE_EMOTES, KEY_DEFAULT_COLOR, PLAYER_THEME_DEFAULTS, RADIUS_MAX, RADIUS_MIN, THEME_NEUTRALS,
   categoryMeta, categoryOf, codeFromName, defaultPreviewConfig, isHexColor, rebuildPreviewConfig, searchEmojis,
   slotLabel, toHexInput, type ItemCategory,
 } from './itemForms';
@@ -525,7 +525,7 @@ export function ItemEditor({ initial, items, rarities, modules, onClose, onSaved
               )}
             </div>
 
-            <PreviewColumn s={s} rarities={rarities} />
+            <PreviewColumn s={s} rarities={rarities} modules={modules} />
           </div>
 
           {/* Расширенные настройки — свёрнутый блок внизу */}
@@ -635,13 +635,16 @@ const PREVIEW_NOTES: Record<ItemCategory, string> = {
   title: 'Титул — цветная надпись под именем игрока: на ТВ и в профиле.',
   cosmetic_emote: 'Сетка — как в карточке инвентаря (видно первые 6). Во время партии — кнопки эмоций, до 8.',
   cosmetic_animation: 'Плитка — так анимация выглядит в инвентаре. Карточка ниже — карточка игрока на ТВ с этой анимацией.',
-  cosmetic_theme: 'Шапка, карточка и нижняя навигация раскрашены полями темы.',
+  cosmetic_theme: 'Шапка, карточки и нижняя навигация раскрашены полями темы; в «Партии шахмат» видно, как тема красит доску, часы и кнопки.',
   key: 'Ключ показывается цветом кейса, к которому он привязан.',
   other: 'Игрок видит иконку 📦; эмодзи и картинка — для будущих типов и для наглядности в админке.',
 };
 
 /** Живое превью справа: контекст категории + карточка «как в инвентаре» */
-function PreviewColumn({ s, rarities }: { s: EditorState; rarities: any[] }) {
+function PreviewColumn({ s, rarities, modules = [] }: { s: EditorState; rarities: any[]; modules?: any[] }) {
+  // Тема: показываем главный экран телефона или партию шахмат (доска красится цветами темы)
+  const [view, setView] = useState<'home' | 'chess'>(s.previewConfig?.appliesTo === 'chess' ? 'chess' : 'home');
+  useEffect(() => { setView(s.previewConfig?.appliesTo === 'chess' ? 'chess' : 'home'); }, [s.previewConfig?.appliesTo, s.category]);
   const meta = categoryMeta(s.category);
   const rarity = rarities.find((r: any) => String(r.id) === String(s.rarityId));
   const item = {
@@ -697,16 +700,28 @@ function PreviewColumn({ s, rarities }: { s: EditorState; rarities: any[] }) {
   }
 
   if (s.category === 'cosmetic_theme') {
-    const to = cfg.appliesTo && cfg.appliesTo !== 'global' ? `только в игре «${cfg.appliesTo}»` : 'везде — весь телефон';
+    const gameName = modules.find((m: any) => m.id === cfg.appliesTo)?.name || cfg.appliesTo;
+    const to = cfg.appliesTo && cfg.appliesTo !== 'global' ? `только в игре «${gameName}»` : 'везде — весь телефон';
     extraNote = `Применяется: ${to}`;
   }
+  const viewToggle = s.category === 'cosmetic_theme' ? (
+    <div style={{ display: 'flex', gap: 6, marginTop: 10, justifyContent: 'center' }} role="tablist" aria-label="Экран превью">
+      {([['home', '📱 Главный экран'], ['chess', '♞ Партия шахмат']] as Array<['home' | 'chess', string]>).map(([id, label]) => (
+        <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} style={{
+          padding: '6px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', borderRadius: 999,
+          background: view === id ? 'var(--accent)' : 'var(--surface)', color: view === id ? 'var(--on-accent)' : 'var(--text)',
+          border: view === id ? '1px solid var(--accent)' : '1px solid var(--border)',
+        }}>{label}</button>
+      ))}
+    </div>
+  ) : null;
 
   return (
     <div className="ie-preview-col">
       <div className="ie-preview-caption">Как увидит игрок</div>
       <div className="ie-stage">
         {s.category === 'cosmetic_theme' ? (
-          <PhonePreview cfg={cfg} />
+          <PhonePreview cfg={cfg} view={view} />
         ) : (
           // Экран телефона в стандартной теме игрока — карточка выглядит как в инвентаре
           <div className="ie-screen" style={{ background: T.bg, color: T.textColor }}>
@@ -720,6 +735,7 @@ function PreviewColumn({ s, rarities }: { s: EditorState; rarities: any[] }) {
           </div>
         )}
       </div>
+      {viewToggle}
       {extraNote && <div className="ie-preview-note">{extraNote}</div>}
       <div className="ie-preview-note">{PREVIEW_NOTES[s.category]}</div>
     </div>
@@ -898,7 +914,7 @@ function ThemeForm({ cfg, setCfg, setCfgEffect, setImageCfg, modules }: FormProp
       >
         <select className="ie-select" value={cfg.appliesTo || 'global'} onChange={e => setCfg('appliesTo', e.target.value)}>
           <option value="global">Везде — весь телефон</option>
-          {modules.map((m: any) => <option key={m.id} value={m.id}>Только в игре: {m.name}</option>)}
+          {modules.map((m: any) => <option key={m.id} value={m.id}>Только в игре: {m.name}{m.id === 'chess' ? ' (с раскраской доски)' : ''}</option>)}
         </select>
       </Field>
 
@@ -941,6 +957,42 @@ function ThemeForm({ cfg, setCfg, setCfgEffect, setImageCfg, modules }: FormProp
 
       <Field label="Шрифт" hint="CSS-семейство. Пусто — стандартный шрифт телефона.">
         <input className="ie-input" value={cfg.font || ''} placeholder="Georgia, serif или system-ui" spellCheck={false} onChange={e => setCfg('font', e.target.value)} />
+      </Field>
+
+      <Field
+        label="♞ Шахматная доска"
+        hint={cfg.appliesTo === 'chess'
+          ? 'Светлые и тёмные клетки доски в партии. Фигуры с контуром читаются на любом цвете; подсветка ходов — цветом акцента.'
+          : 'Цвета клеток доски на телефоне. Действуют и в общей теме, пока у игрока нет отдельной темы для шахмат.'}
+      >
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {BOARD_PRESETS.map(p => {
+            const b = boardOf(cfg);
+            const on = b.light === p.light && b.dark === p.dark;
+            return (
+              <button key={p.id} type="button" title={p.name} aria-label={`Доска: ${p.name}`} aria-pressed={on}
+                onClick={() => setCfg('board', { light: p.light, dark: p.dark })}
+                style={{
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: 6, cursor: 'pointer',
+                  borderRadius: 12, background: 'var(--surface)', border: on ? '2px solid var(--accent)' : '2px solid var(--border)',
+                  boxShadow: on ? 'var(--glow)' : 'none', color: 'var(--text)', fontSize: 11, fontWeight: 700,
+                }}>
+                <span style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 12px)', gridTemplateRows: 'repeat(4, 12px)', borderRadius: 4, overflow: 'hidden', border: '1px solid rgba(0,0,0,0.3)' }}>
+                  {Array.from({ length: 16 }, (_, i) => (
+                    <span key={i} style={{ background: ((i % 4) + Math.floor(i / 4)) % 2 ? p.light : p.dark }} />
+                  ))}
+                </span>
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+        <div className="ie-row2" style={{ marginTop: 12 }}>
+          <ColorField label="Светлые клетки" value={boardOf(cfg).light} onChange={v => setCfg('board', { ...boardOf(cfg), light: v })} palette={BOARD_PRESETS.map(p => p.light)} />
+          <ColorField label="Тёмные клетки" value={boardOf(cfg).dark} onChange={v => setCfg('board', { ...boardOf(cfg), dark: v })} palette={BOARD_PRESETS.map(p => p.dark)} />
+        </div>
+        <button type="button" className="ie-mini" style={{ marginTop: 8, cursor: 'pointer' }}
+          onClick={() => setCfg('board', { ...BOARD_DEFAULTS })}>Сбросить доску</button>
       </Field>
 
       <Field label="Эффекты" hint="Зарезервировано: клиент сохраняет эти флаги, но пока не отрисовывает их.">

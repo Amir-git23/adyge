@@ -14,11 +14,11 @@ type Color = 'w' | 'b';
 type Tone = 'red' | 'gold' | 'blue';
 
 // vmin-масштаб: значения заданы для 1920×1080 (1vmin = 10.8px)
-const v = (px: number): string => `${(px / 10.8).toFixed(3)}vmin`;
+export const v = (px: number): string => `${(px / 10.8).toFixed(3)}vmin`;
 /** Тот же масштаб в пикселях — для мест, где нужны числа (размер глифа) */
 const vpx = (px: number): number => Math.round((px / 10.8) * Math.min(window.innerWidth || 1920, window.innerHeight || 1080) / 100);
-const FONT_DISPLAY = 'var(--tv-font-display)';
-const FONT_BODY = 'var(--tv-font-body)';
+export const FONT_DISPLAY = 'var(--tv-font-display)';
+export const FONT_BODY = 'var(--tv-font-body)';
 
 /** Монохромные фигуры Unicode: обе стороны рисуются залитым глифом, цвет задаём сами —
  *  так фигуры читаются с дивана на любом ТВ (контурные ♔♕♖ на тёмном фоне слишком тонкие). */
@@ -91,7 +91,7 @@ function pieceStyle(piece: string, size: number): CSSProperties {
 }
 
 /** mm:ss; ближе 20 с — десятые (ss.t) */
-function formatClock(ms: number): string {
+export function formatClock(ms: number): string {
   const total = Math.max(0, ms);
   if (total < 20000) {
     const t = Math.floor(total / 100);
@@ -105,7 +105,7 @@ function formatClock(ms: number): string {
 }
 
 /** Часы по формуле контракта: remaining = clocks[turn] − (serverNowAtClient − turnStartedAt) */
-function clocksAt(game: any, serverNowAtClient: number): { w: number | null; b: number | null } {
+export function clocksAt(game: any, serverNowAtClient: number): { w: number | null; b: number | null } {
   const c = game?.clocks;
   if (!c || typeof c.w !== 'number' || typeof c.b !== 'number') return { w: null, b: null };
   let w = c.w, b = c.b;
@@ -198,7 +198,7 @@ export function chessSfx(kind: ChessSfx): void {
 
 /** Серверное время «сейчас» на клиенте: смещение запоминается при получении снимка,
  *  тик 200 мс перерисовывает часы. */
-function useServerNow(game: any): number {
+export function useServerNow(game: any): number {
   const [, setTick] = useState(0);
   const syncRef = useRef<{ game: any; offset: number } | null>(null);
   if (game && syncRef.current?.game !== game) {
@@ -214,7 +214,7 @@ function useServerNow(game: any): number {
 }
 
 /** Размер контейнера (ResizeObserver) — для квадратной доски */
-function useMeasure(ref: RefObject<HTMLElement>): { width: number; height: number } {
+export function useMeasure(ref: RefObject<HTMLElement>): { width: number; height: number } {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const el = ref.current;
@@ -373,7 +373,7 @@ function ChessBoard({ board, size, flipped, lastMove, checkSquare, slides }: {
 }
 
 /** Мини-доска для обзора турнира: белые всегда снизу */
-function MiniBoard({ board, size, lastMove, checkSquare }: { board: any[] | null | undefined; size: number; lastMove?: { from: number; to: number } | null; checkSquare?: number | null }) {
+export function MiniBoard({ board, size, lastMove, checkSquare }: { board: any[] | null | undefined; size: number; lastMove?: { from: number; to: number } | null; checkSquare?: number | null }) {
   if (!size || size < 8) return null;
   const cell = size / 8;
   const fontSize = Math.round(cell * 0.84);
@@ -555,7 +555,7 @@ function MoveList({ history, turn, label, drawOffer, finished }: {
 
 // ─── Мелкие элементы ───────────────────────────────────────────────────────
 
-function Badge({ children, tone = 'accent' }: { children: any; tone?: 'accent' | 'gold' | 'red' | 'violet' | 'blue' | 'dim' }) {
+export function Badge({ children, tone = 'accent' }: { children: any; tone?: 'accent' | 'gold' | 'red' | 'violet' | 'blue' | 'dim' }) {
   const colors = {
     accent: ['color-mix(in srgb, var(--tv-accent) 18%, transparent)', 'color-mix(in srgb, var(--tv-accent) 55%, transparent)', 'var(--tv-accent)'],
     gold: ['rgba(250,204,21,0.14)', 'rgba(250,204,21,0.5)', '#fde68a'],
@@ -573,7 +573,7 @@ function Badge({ children, tone = 'accent' }: { children: any; tone?: 'accent' |
   );
 }
 
-function HeaderButton({ onClick, children, title }: { onClick: () => void; children: any; title?: string }) {
+export function HeaderButton({ onClick, children, title }: { onClick: () => void; children: any; title?: string }) {
   return (
     <button className="chess-btn" onClick={onClick} title={title} style={{
       padding: `${v(8)} ${v(18)}`, fontSize: v(24), fontWeight: 600, borderRadius: 12,
@@ -694,11 +694,11 @@ function FinalOverlay({ game, sideW }: { game: any; sideW: number }) {
 
 // ─── Обзор турнира ─────────────────────────────────────────────────────────
 
-function scoreTextOf(board: any): string {
+export function scoreTextOf(board: any): string {
   return board?.scoreText ?? board?.public?.scoreText ?? scoreOf(board?.public?.result) ?? '';
 }
 
-function BoardPlayerRow({ color, name, pub }: { color: Color; name: string | null | undefined; pub: any }) {
+export function BoardPlayerRow({ color, name, pub }: { color: Color; name: string | null | undefined; pub: any }) {
   const now = useServerNow(pub);
   const clocks = clocksAt(pub, now);
   const ms = clocks[color];
