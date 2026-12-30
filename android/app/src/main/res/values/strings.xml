@@ -6,7 +6,11 @@
     <string name="setup_host">IP ноутбука</string>
     <string name="setup_port">Порт</string>
     <string name="setup_connect">Подключиться</string>
-    <string name="setup_deeplink">Или откройте страницу игры в браузере и нажмите «Открыть в приложении» — адрес подставится сам.</string>
+    <string name="setup_deeplink">Аккаунты и прогресс игроков хранятся на сервере ведущего. Если адрес ноутбука изменился, просто введите новый адрес — данные сохранятся, потребуется снова войти в аккаунт.</string>
+    <string name="change_title">Сменить сервер?</string>
+    <string name="change_message">Приложение подключено к:\n%1$s\n\nАккаунты и прогресс хранятся на сервере и не потеряются. После подключения к другому адресу потребуется снова войти.</string>
+    <string name="change_yes">Сменить</string>
+    <string name="change_no">Отмена</string>
     <string name="setup_testing">Проверяем подключение…</string>
     <string name="setup_failed">Не удалось подключиться. Проверьте, что ноутбук и телефон в одной Wi-Fi сети, сервер запущен, а порт совпадает с адресом страницы игры (3000 или 5174).</string>
     <string name="err_title">Нет связи с сервером</string>
