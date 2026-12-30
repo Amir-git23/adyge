@@ -11,6 +11,8 @@ export interface ThemeFx {
   particles?: 'neon' | 'snow' | 'embers' | 'fireflies' | 'stars' | 'petals' | false;
   /** мягкая пульсация виньетки по краям экрана */
   vignettePulse?: boolean;
+  /** жидкое стекло панелей: перекрывает общий профиль с сервера (settings/appearance, профиль tv) */
+  glass?: Record<string, unknown>;
 }
 
 export interface TvTheme {

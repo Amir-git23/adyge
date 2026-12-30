@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { api, SERVER_URL } from '../api';
 import { EMOJI_FONT, ItemPreview, assetUrl } from './ItemPreview';
 import { PhonePreview } from './PhonePreview';
+import { GlassControls } from './GlassControls';
+import { resolveGlass, GLASS_DEFAULTS } from './LiquidGlass';
 import {
   ANIMATIONS, ANIM_DURATION_MAX, ANIM_DURATION_MIN, ANIM_DURATION_STEP, AVATAR_POPULAR, CATEGORIES, CODE_RE,
   BOARD_DEFAULTS, BOARD_PRESETS, boardOf, COLOR_PALETTE, FREE_EMOTES, KEY_DEFAULT_COLOR, PLAYER_THEME_DEFAULTS, RADIUS_MAX, RADIUS_MIN, THEME_NEUTRALS,
@@ -1010,11 +1012,23 @@ function ThemeForm({ cfg, setCfg, setCfgEffect, setImageCfg, modules }: FormProp
       </Field>
       )}
 
-      <Field label="Эффекты" hint="Зарезервировано: клиент сохраняет эти флаги, но пока не отрисовывает их.">
+      <GlassThemeSection cfg={cfg} setCfg={setCfg} setCfgEffect={setCfgEffect} />
+
+      <Field label="Эффекты" hint="Зарезервировано: клиент сохраняет флаг, но пока не отрисовывает его.">
         <Toggle checked={!!fx.neonGlow} onChange={v => setCfgEffect('neonGlow', v)} label="Неоновое свечение шапки" />
-        <Toggle checked={!!fx.glassmorphism} onChange={v => setCfgEffect('glassmorphism', v)} label="Стеклянные карточки" sub="Прозрачные карточки с размытием фона" />
       </Field>
     </>
+  );
+}
+
+/** «Жидкое стекло» темы телефона: прозрачные карточки и навигация с преломлением, бликом и рябью.
+ *  Пишется в previewConfig.glass; флаг effects.glassmorphism дублирует включение (справочно). */
+function GlassThemeSection({ cfg, setCfg, setCfgEffect }: { cfg: Record<string, any>; setCfg: (k: string, v: any) => void; setCfgEffect: (k: string, v: any) => void }) {
+  const glass = resolveGlass(cfg.glass ?? {}, GLASS_DEFAULTS);
+  return (
+    <Field label="Жидкое стекло" hint="Карточки, нижняя навигация и окна игрока становятся стеклом: фон за ними размыляется и преломляется у кромки, блик медленно плывёт. Перекрывает общую настройку из «Настройках» для этой темы.">
+      <GlassControls compact profile="play" value={glass} onChange={g => { setCfg('glass', g); setCfgEffect('glassmorphism', g.enabled); }} />
+    </Field>
   );
 }
 

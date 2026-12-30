@@ -8,7 +8,7 @@ export function ShopScreen() {
   const [tab, setTab] = useState<'items' | 'bazaar' | 'promo'>('items');
   return (
     <div style={{ padding: 16 }}>
-      <div style={{ display: 'flex', gap: 4, marginBottom: 16, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
+      <div className="lg" style={{ display: 'flex', gap: 4, marginBottom: 16, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
         <button onClick={() => setTab('items')} style={segBtn(tab === 'items')}>Витрина</button>
         <button onClick={() => setTab('bazaar')} style={segBtn(tab === 'bazaar')}>Бэзэр</button>
         <button onClick={() => setTab('promo')} style={segBtn(tab === 'promo')}>Промокод</button>
@@ -76,7 +76,7 @@ function ShopItems() {
 
   if (loading) return <div style={{ opacity: 0.6 }}>Загрузка…</div>;
   if (items.length === 0) return (
-    <div style={{ padding: 34, background: 'var(--card-bg)', borderRadius: 16, textAlign: 'center' }}>
+    <div className="lg" style={{ padding: 34, background: 'var(--card-bg)', borderRadius: 16, textAlign: 'center' }}>
       <div style={{ fontSize: 40, marginBottom: 10 }}>🏪</div>
       <div style={{ fontWeight: 700, marginBottom: 6 }}>Витрина пока пуста</div>
       <div style={{ fontSize: 12, opacity: 0.6 }}>Ведущий скоро наполнит магазин товарами — загляни чуть позже</div>
@@ -111,7 +111,7 @@ function ShopItems() {
 
       {/* Сетка товаров */}
       {visible.length === 0 ? (
-        <div style={{ padding: 22, background: 'var(--card-bg)', borderRadius: 14, opacity: 0.65, textAlign: 'center', fontSize: 13 }}>
+        <div className="lg" style={{ padding: 22, background: 'var(--card-bg)', borderRadius: 14, opacity: 0.65, textAlign: 'center', fontSize: 13 }}>
           Ничего не найдено
         </div>
       ) : (
@@ -120,7 +120,7 @@ function ShopItems() {
             const rc = it.rarityColor || '#2a3042';
             const justBought = boughtId === it.id;
             return (
-              <div key={it.id} style={{
+              <div className="lg" key={it.id} style={{
                 position: 'relative', padding: 14, background: 'var(--card-bg)',
                 borderRadius: 'var(--radius)', border: `1px solid ${rc}55`,
                 boxShadow: `0 0 16px ${rc}22, inset 0 2px 0 ${rc}66`,
@@ -179,7 +179,7 @@ function ShopItems() {
           position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.85)', zIndex: 9999,
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20,
         }}>
-          <div onClick={e => e.stopPropagation()} style={{
+          <div className="lg" onClick={e => e.stopPropagation()} style={{
             position: 'relative', padding: 26, background: 'var(--card-bg)',
             borderRadius: 22, border: `2px solid ${preview.rarityColor || 'var(--accent)'}`,
             boxShadow: `0 0 48px ${preview.rarityColor || 'var(--accent)'}66`,
@@ -231,7 +231,7 @@ function PromoRedeem() {
     } catch (e: any) { setErr(e.message || 'Ошибка'); }
   }
   return (
-    <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 14 }}>
+    <div className="lg" style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 14 }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>Активировать промокод</div>
       <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="КОД" style={{
         width: '100%', padding: 14, fontSize: 18, textAlign: 'center', letterSpacing: 4,

@@ -123,7 +123,7 @@ export function ChronicleScreen({ onBack, myUserId, onOpenPlayer }: {
       </div>
 
       {/* Фильтры */}
-      <div style={{ ...cardCss, display: 'flex', flexDirection: 'column', gap: 10, padding: 14, marginBottom: 14 }}>
+      <div className="lg" style={{ ...cardCss, display: 'flex', flexDirection: 'column', gap: 10, padding: 14, marginBottom: 14 }}>
         <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
           {RANGES.map(r => (
             <Chip key={r.key} active={range === r.key} onClick={() => setRange(r.key)}>{r.label}</Chip>
@@ -157,7 +157,7 @@ export function ChronicleScreen({ onBack, myUserId, onOpenPlayer }: {
 
       {loading && <div style={{ opacity: 0.6, fontSize: 13 }}>Загрузка…</div>}
       {!loading && events.length === 0 && (
-        <div style={{ ...cardCss, textAlign: 'center', opacity: 0.7, fontSize: 13 }}>
+        <div className="lg" style={{ ...cardCss, textAlign: 'center', opacity: 0.7, fontSize: 13 }}>
           Событий нет — попробуй изменить фильтры
         </div>
       )}

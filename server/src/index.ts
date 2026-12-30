@@ -32,6 +32,7 @@ import { AppError } from './utils/errors.ts';
 import { isAllowedOrigin, getLanIps } from './net.ts';
 import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActiveMatches, } from './rooms/manager.ts';
 import { buildLiveBoard } from './tv/live-board.ts';
+import { appearancePublic } from './admin/appearance-settings.ts';
 import { getTournamentForTv } from './tournaments/manager.ts';
 
 async function main() {
@@ -103,6 +104,9 @@ async function main() {
   });
 
   app.get('/api/tv/live-board', (_req, res) => res.json(buildLiveBoard()));
+
+  // Оформление (жидкое стекло) — публично: телефон, ТВ и админка читают одни профили
+  app.get('/api/settings/appearance', (_req, res) => res.json(appearancePublic()));
 
   // Турнирный эфир: текущий турнир (полные данные) и сводка столов тура — без авторизации,
   // как и остальные /api/tv/*. Доски дальше обновляются по сокету (tournament:boards).

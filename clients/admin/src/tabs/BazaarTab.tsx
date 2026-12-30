@@ -51,7 +51,7 @@ export function BazaarTab() {
     <div>
       <h1 style={{ fontSize: 26, marginBottom: 16 }}>Бэзэр — модерация</h1>
 
-      <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface)', borderRadius: 12, padding: 4, maxWidth: 720, flexWrap: 'wrap' }}>
+      <div className="lg lg--quiet" style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface)', borderRadius: 12, padding: 4, maxWidth: 720, flexWrap: 'wrap' }}>
         {(['pending', 'active', 'sold', 'rejected', 'cancelled', ''] as const).map(st => (
           <button key={st} onClick={() => setStatus(st)} style={seg(status === st)}>
             {st === 'pending' ? '⏳ На проверке' :
@@ -64,7 +64,7 @@ export function BazaarTab() {
       </div>
 
       {listings.length === 0 && (
-        <div style={{ padding: 20, background: 'var(--surface)', borderRadius: 12, opacity: 0.7 }}>Записей нет</div>
+        <div className="lg" style={{ padding: 20, background: 'var(--surface)', borderRadius: 12, opacity: 0.7 }}>Записей нет</div>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -117,7 +117,7 @@ export function BazaarTab() {
       </div>
 
       {rejectId !== null && (
-        <div style={{ marginTop: 16, padding: 16, background: 'var(--surface)', borderRadius: 12, border: '1px solid var(--danger)' }}>
+        <div className="lg" style={{ marginTop: 16, padding: 16, background: 'var(--surface)', borderRadius: 12, border: '1px solid var(--danger)' }}>
           <div style={{ fontSize: 14, marginBottom: 8 }}>Причина отклонения лота #{rejectId}</div>
           <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Причина" style={inp()} />
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>

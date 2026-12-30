@@ -136,7 +136,7 @@ export function ChipButton({ active, onClick, children, title }: {
   active: boolean; onClick: () => void; children: any; title?: string;
 }) {
   return (
-    <button type="button" onClick={onClick} title={title} aria-pressed={active} style={{
+    <button className="lg lg--quiet" type="button" onClick={onClick} title={title} aria-pressed={active} style={{
       padding: '7px 12px', fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
       borderRadius: 999,
       background: active ? 'var(--accent)' : 'var(--surface)',

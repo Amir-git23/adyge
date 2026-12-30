@@ -47,7 +47,7 @@ export function InventoryScreen({ onGoShop, onEquipped }: { onGoShop?: () => voi
         <h1 style={{ fontSize: 24, margin: 0, lineHeight: 1.15 }}>Инвентарь</h1>
         <span style={{ fontSize: 12, opacity: 0.6 }}>что надето и что есть</span>
       </div>
-      <div style={{ display: 'flex', gap: 4, marginBottom: 14, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
+      <div className="lg" style={{ display: 'flex', gap: 4, marginBottom: 14, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
         <button onClick={() => setSub('items')} style={segBtn(sub === 'items')}>Мои вещи</button>
         <button onClick={() => setSub('cases')} style={segBtn(sub === 'cases')}>Кейсы и ключи</button>
       </div>
@@ -135,7 +135,7 @@ function ItemsSection({ onGoShop, onEquipped }: { onGoShop?: () => void; onEquip
           {[...SLOT_ORDER, ...Object.keys(equipped).filter(s => !SLOT_ORDER.includes(s))].map(slot => {
             const it = byId.get(equipped[slot]);
             return (
-              <div key={slot} onClick={() => it && setDetailId(it.itemId)}
+              <div key={slot} className="lg" onClick={() => it && setDetailId(it.itemId)}
                 style={{
                   flex: '0 0 auto', width: 118, padding: 10, borderRadius: 16, textAlign: 'center',
                   background: 'var(--card-bg)',
@@ -224,7 +224,7 @@ function SectionTitle({ children }: { children: any }) {
 
 function EmptyState({ text, onGoShop }: { text: string; onGoShop?: () => void }) {
   return (
-    <div style={{ padding: 28, background: 'var(--card-bg)', borderRadius: 16, border: '1px dashed var(--card-border)', textAlign: 'center' }}>
+    <div className="lg" style={{ padding: 28, background: 'var(--card-bg)', borderRadius: 16, border: '1px dashed var(--card-border)', textAlign: 'center' }}>
       <div style={{ fontSize: 36, marginBottom: 8 }}>🎒</div>
       <div style={{ fontSize: 16, fontWeight: 600, fontFamily: 'var(--font-display)', marginBottom: 6 }}>Пока пусто</div>
       <div style={{ fontSize: 13, opacity: 0.7, lineHeight: 1.45 }}>{text}</div>
@@ -242,7 +242,7 @@ function ItemCard({ it, equipped, onOpen }: { it: any; equipped: boolean; onOpen
   const meta = catMeta(it);
   const slot = slotForItem(it);
   return (
-    <div onClick={onOpen} style={{
+    <div className="lg" onClick={onOpen} style={{
       position: 'relative', padding: '14px 10px 12px', borderRadius: 16, textAlign: 'center', cursor: 'pointer',
       background: 'var(--card-bg)',
       border: equipped ? '2px solid #4ade80' : `1px solid ${it.rarityColor || 'var(--card-border)'}66`,
@@ -292,7 +292,7 @@ function ItemSheet({ it, slot, equipped, busy, confirmSell, message, onClose, on
       position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', zIndex: 9999,
       display: 'flex', alignItems: 'flex-end', justifyContent: 'center',
     }}>
-      <div onClick={e => e.stopPropagation()} style={{
+      <div className="lg" onClick={e => e.stopPropagation()} style={{
         width: '100%', maxWidth: 480, padding: '10px 18px calc(18px + env(safe-area-inset-bottom, 0px))',
         background: 'var(--card-bg)', color: 'var(--text)',
         borderTopLeftRadius: 22, borderTopRightRadius: 22,
@@ -431,7 +431,7 @@ function CasesSection() {
         {detail && (
           <>
             <h3 style={{ fontSize: 14, marginTop: 22, marginBottom: 8, opacity: 0.85 }}>Шансы</h3>
-            <div style={{ background: 'var(--card-bg)', borderRadius: 14, padding: 12, border: '1px solid var(--card-border)' }}>
+            <div className="lg" style={{ background: 'var(--card-bg)', borderRadius: 14, padding: 12, border: '1px solid var(--card-border)' }}>
               {detail.items.map((it: any) => (
                 <div key={it.itemId} style={{
                   display: 'flex', alignItems: 'center', gap: 10,
@@ -469,14 +469,14 @@ function CasesSection() {
     <div>
       <h2 style={{ fontSize: 16, marginBottom: 12 }}>Кейсы и лотереи</h2>
       {cases.length === 0 && (
-        <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>Пока нет кейсов</div>
+        <div className="lg" style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>Пока нет кейсов</div>
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {cases.map(c => {
           const isLottery = (c.kind || 'box') === 'lottery';
           const cColor: string = c.color || (isLottery ? '#f59e0b' : '#22d3ee');
           return (
-            <button key={c.id} onClick={() => openDetail(c)} style={{
+            <button className="lg" key={c.id} onClick={() => openDetail(c)} style={{
               padding: 14, background: 'var(--card-bg)',
               borderRadius: 'var(--radius)', border: `1px solid ${cColor}55`,
               boxShadow: `0 0 14px ${cColor}22`,
@@ -510,11 +510,11 @@ function CasesSection() {
 
       <h2 style={{ fontSize: 14, marginTop: 22, marginBottom: 10 }}>Мои открытия</h2>
       {openings.length === 0 && (
-        <div style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7, fontSize: 12 }}>Пока ничего</div>
+        <div className="lg" style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7, fontSize: 12 }}>Пока ничего</div>
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {openings.map(o => (
-          <div key={o.id} style={{
+          <div className="lg" key={o.id} style={{
             padding: '8px 12px', background: 'var(--card-bg)', borderRadius: 10,
             borderLeft: `3px solid ${o.rarityColor}`, fontSize: 12,
             display: 'flex', justifyContent: 'space-between',

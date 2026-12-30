@@ -509,3 +509,33 @@
   .btn-ghost,
   .content button { transition: none; }
 }
+
+/* ---------- Жидкое стекло (модуль shared/src/liquid-glass) ----------
+   Класс .lg превращает панель в стекло: размытие и насыщенность фона, линза у кромки,
+   плывущий блик, зерно. Здесь — только то, что специфично для админки: живой фон под
+   стеклом (два мягких пятна цвета акцента медленно дрейфуют) и стеклянные рейки/бар. */
+.shell { position: relative; isolation: isolate; }
+
+[data-lg="on"] .shell::before {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(42% 38% at 22% 18%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(36% 34% at 80% 85%, color-mix(in srgb, var(--accent-soft) 18%, transparent), transparent 70%),
+    var(--bg-glow);
+  animation: shell-ambient 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+/* Под стеклом содержимое вкладок прозрачно — живой фон оболочки виден сквозь панели */
+[data-lg="on"] .content { background: transparent; }
+:root[data-theme="dark"] .shell::before { opacity: 0.9; }
+:root[data-theme="light"] .shell::before { opacity: 0.7; }
+@keyframes shell-ambient {
+  from { transform: translate3d(-2.5%, -1.5%, 0) scale(1); }
+  to   { transform: translate3d(2.5%, 2%, 0) scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) { [data-lg="on"] .shell::before { animation: none; } }
+

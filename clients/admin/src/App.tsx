@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { api } from './api';
+import { useAdminLiquidGlass } from './components/LiquidGlass';
 import { UsersTab } from './tabs/UsersTab';
 import { NicknameRequestsTab } from './tabs/NicknameRequestsTab';
 import { RoomsTab } from './tabs/RoomsTab';
@@ -118,6 +119,8 @@ export default function App() {
   const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [openMenu, setOpenMenu] = useState<GroupId | null>(null);
   const [theme, setTheme] = useState<Theme>(currentTheme);
+  // Жидкое стекло панели: профиль admin с сервера, живая настройка из вкладки «Настройки»
+  const { glass: adminGlass, setGlass: setAdminGlass } = useAdminLiquidGlass(theme);
   const contentRef = useRef<HTMLElement>(null);
   const menuBarRef = useRef<HTMLDivElement>(null);
 
@@ -176,7 +179,7 @@ export default function App() {
 
   return (
     <div className="shell">
-      <header className="topbar">
+      <header className="topbar lg lg--soft">
         <div className="brand">
           <span className="brand-mark"><BrandMark size={38} title /></span>
           <div className="brand-text">
@@ -217,7 +220,7 @@ export default function App() {
       <ToastHost />
 
       <div className="shell-body">
-        <nav className="rail rail--left" aria-label="Разделы «Игра» и «Люди»">
+        <nav className="rail rail--left lg lg--soft" aria-label="Разделы «Игра» и «Люди»">
           <RailGroup group={GROUPS.game} tab={tab} onSelect={setTab} />
           <div className="rail-spacer" />
           <RailGroup group={GROUPS.people} tab={tab} onSelect={setTab} />
@@ -239,10 +242,10 @@ export default function App() {
           {tab === 'achievements' && <AchievementsTab />}
           {tab === 'guides' && <GuidesTab />}
           {tab === 'history' && <HistoryTab />}
-          {tab === 'settings' && <SettingsTab />}
+          {tab === 'settings' && <SettingsTab theme={theme} onAdminGlass={setAdminGlass} />}
         </main>
 
-        <nav className="rail rail--right" aria-label="Разделы магазина и редкие">
+        <nav className="rail rail--right lg lg--soft" aria-label="Разделы магазина и редкие">
           <RailGroup group={GROUPS.shop} tab={tab} onSelect={setTab} />
           <div className="rail-spacer" />
           <RailGroup group={GROUPS.rare} tab={tab} onSelect={setTab} />

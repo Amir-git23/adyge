@@ -166,7 +166,7 @@ function TournamentDetail({ id, onBack }: any) {
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, flexWrap: 'wrap', alignItems: 'center' }}>
         {t.status === 'draft' && (
           <>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 10, background: 'var(--surface)', borderRadius: 10 }}>
+            <div className="lg" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 10, background: 'var(--surface)', borderRadius: 10 }}>
               <select value={selUser} onChange={e => setSelUser(e.target.value)} style={inp(220)}>
                 <option value="">— выбрать игрока —</option>
                 {users.filter((u: any) => !t.participants.find((p: any) => p.userId === u.id)).map((u: any) => (
@@ -448,7 +448,7 @@ function JudgeModal({ t, table, onClose, onDone }: { t: any; table: any; onClose
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000 }} onClick={onClose}>
-      <div style={{ background: 'var(--surface)', padding: 22, borderRadius: 16, width: 440, maxWidth: '94vw', border: '1px solid var(--border)', boxShadow: 'var(--shadow)' }} onClick={e => e.stopPropagation()}>
+      <div className="lg" style={{ background: 'var(--surface)', padding: 22, borderRadius: 16, width: 440, maxWidth: '94vw', border: '1px solid var(--border)', boxShadow: 'var(--shadow)' }} onClick={e => e.stopPropagation()}>
         <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 4 }}>⚖ Судейское решение · стол #{table.tableNumber}</div>
         <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 14 }}>
           {table.tiebreak ? 'Стол играет тай-брейк (Армагеддон). ' : ''}

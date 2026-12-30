@@ -19,6 +19,8 @@ import { GuidesScreen } from './screens/GuidesScreen';
 import { MatchAwardsModal } from './components/MatchAwards';
 import { Icon } from './icons';
 import { roleLabel, fmtPoints } from './screens/ui';
+import { resolveGlass, GLASS_DEFAULTS, type LiquidGlassConfig } from '../../../shared/src/liquid-glass/config';
+import { applyLiquidGlass } from '../../../shared/src/liquid-glass/runtime';
 
 type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished' | 'chronicle' | 'player' | 'guides';
 type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments' | 'guides';
@@ -33,10 +35,16 @@ const GAME_NAMES: Record<string, string> = { chess: 'Шахматы', checkers: 
 const isDuelModule = (gameModuleId: string | null | undefined): boolean => gameModuleId === 'chess' || gameModuleId === 'checkers';
 const gameNameOf = (id: string, fallback?: string) => fallback || GAME_NAMES[id] || id;
 
-function buildTheme(ed: Record<string, any>, gameId?: string) {
+function buildTheme(ed: Record<string, any>, gameId?: string, globalGlass?: unknown) {
   const pick = (gameId && ed['theme:' + gameId]) || ed.theme;
   const raw = pick?.previewConfig || {};
+  // Жидкое стекло: общий профиль с сервера → поверх него настройки самой темы (previewConfig.glass).
+  // Решает только glass.enabled; старый флаг effects.glassmorphism (раньше «зарезервирован»
+  // и по умолчанию false у всех сохранённых тем) стекло не выключает.
+  const glassBase = resolveGlass(globalGlass, GLASS_DEFAULTS);
+  const glass: LiquidGlassConfig = resolveGlass(raw.glass ?? {}, glassBase);
   return {
+    glass,
     bg: raw.bg || '#070912',
     bgImage: raw.bgImage || null,
     bgOverlay: raw.bgOverlay || 'rgba(0,0,0,0.35)',
@@ -160,7 +168,21 @@ function AppInner() {
   }, []);
 
   const ed = user?.equippedDetails || {};
-  const theme = useMemo(() => buildTheme(ed, room?.gameModuleId), [user, room]);
+  // Общий профиль жидкого стекла (настраивается в админке); тема игрока может его перекрыть
+  const [globalGlass, setGlobalGlass] = useState<unknown>(undefined);
+  useEffect(() => {
+    let alive = true;
+    api('/api/settings/appearance').then(d => { if (alive) setGlobalGlass(d?.glass?.play ?? null); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const theme = useMemo(() => buildTheme(ed, room?.gameModuleId, globalGlass), [user, room, globalGlass]);
+  // Стекло: переменные на <html>, SVG-фильтр, живая анимация. Выключено — поверхности темы как раньше.
+  useEffect(() => {
+    applyLiquidGlass({
+      cfg: theme.glass,
+      theme: { cardBg: theme.cardBg, textColor: theme.textColor, accent: theme.accent },
+    });
+  }, [theme]);
   const avatar = ed.avatar;
   const emojis: string[] = useMemo(() => {
     const es = ed.emote_set?.previewConfig;
@@ -686,9 +708,9 @@ function BottomNav({ tab, setTab, accent }: { tab: Tab; setTab: (t: Tab) => void
     { id: 'profile', label: 'Профиль', icon: '👤' },
   ];
   return (
-    <nav style={{
+    <nav className="lg lg--quiet" style={{
       position: 'fixed', bottom: 0, left: 0, right: 0,
-      background: 'var(--nav-bg)', backdropFilter: 'blur(12px)',
+      background: 'var(--nav-bg)',
       borderTop: '1px solid var(--card-border)', display: 'flex', padding: '6px 0',
       paddingBottom: 'calc(6px + env(safe-area-inset-bottom, 0px))', zIndex: 100,
     }}>
@@ -799,7 +821,7 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, to
         </div>
       </div>
 
-      <div style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Войти в комнату</div>
         <div style={{ display: 'flex', gap: 8 }}>
           <input value={codeInput} onChange={e => setCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -842,21 +864,21 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, to
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
           <div style={{ fontSize: 12, fontWeight: 700 }}>Винрейт</div>
           <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--accent)', marginTop: 6 }}>{winratePct}%</div>
           <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>
             {summary.matchesPlayed} матчей · {summary.wins} побед
           </div>
         </div>
-        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
           <div style={{ fontSize: 12, fontWeight: 700 }}>Баланс</div>
           <div style={{ fontSize: 26, fontWeight: 800, color: '#f59e0b', marginTop: 6 }}>{balance}</div>
           <div style={{ fontSize: 11, opacity: 0.65, marginTop: 4 }}>жьгъе</div>
         </div>
       </div>
 
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
           <div style={{ fontSize: 13, fontWeight: 700 }}>Активность</div>
           <div style={{ fontSize: 10, opacity: 0.55 }}>7 дней</div>
@@ -879,7 +901,7 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, to
         </div>
       </div>
 
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>Быстрые действия</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
           {[
@@ -996,7 +1018,7 @@ function AchievementsTab() {
       </div>
       {loading && <div style={{ opacity: 0.6 }}>Загрузка…</div>}
       {!loading && list.length === 0 && (
-        <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 'var(--radius)', opacity: 0.7, fontSize: 13 }}>
+        <div className="lg" style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 'var(--radius)', opacity: 0.7, fontSize: 13 }}>
           Пока нет достижений.
         </div>
       )}
@@ -1322,7 +1344,7 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
       {showNick && <NicknameChangeModal current={user.nickname} onClose={() => setShowNick(false)} onSent={() => { setShowNick(false); loadNickReq(); }} />}
 
       {native && typeof native.showSetup === 'function' && (
-        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 12, opacity: 0.6 }}>Сервер</div>
             <div style={{ fontSize: 14, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{native.getServerUrl ? native.getServerUrl() : ''}</div>
@@ -1332,13 +1354,13 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
         </div>
       )}
 
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 12, opacity: 0.6 }}>Баланс</div>
         <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--accent)' }}>{balance} жьгъе</div>
       </div>
 
       {globalStat && (
-        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Общая статистика</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
             <StatBox label="Матчей" value={globalStat.matchesPlayed} />
@@ -1351,7 +1373,7 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
       <PersonalStatsSection onOpenChronicle={onOpenChronicle} />
 
       {gameStats.length > 0 && (
-        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>По играм</div>
           {gameStats.map(g => (
             <div key={g.gameModuleId} style={{
@@ -1368,7 +1390,7 @@ function ProfileTab({ user, balance, avatar, theme, onLogout, onOpenChronicle }:
         </div>
       )}
 
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Транзакции</div>
         {loading && <div style={{ opacity: 0.6, fontSize: 12 }}>Загрузка…</div>}
         {!loading && txs.length === 0 && <div style={{ opacity: 0.5, fontSize: 12 }}>Пока нет</div>}
@@ -1426,7 +1448,7 @@ function PersonalStatsSection({ onOpenChronicle }: { onOpenChronicle?: () => voi
   const hasData = (d?.totalMatches ?? 0) > 0;
 
   return (
-    <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+    <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
         <div style={{ fontSize: 13, fontWeight: 700 }}>Личная статистика</div>
         {onOpenChronicle && (
@@ -1565,7 +1587,7 @@ function AuthScreen({ onAuth }: { onAuth: (u: any) => void }) {
       <div onClick={onLogoTap} style={{ width: 150, margin: '0 auto', cursor: 'default' }}>
         <BrandLockup size={150} />
       </div>
-      <div style={{ display: 'flex', marginBottom: 24, borderRadius: 12, overflow: 'hidden', background: 'var(--card-bg)' }}>
+      <div className="lg" style={{ display: 'flex', marginBottom: 24, borderRadius: 12, overflow: 'hidden', background: 'var(--card-bg)' }}>
         <button onClick={() => { setMode('login'); setErr(''); }} style={tabStyle(mode === 'login')}>Вход</button>
         <button onClick={() => { setMode('register'); setErr(''); }} style={tabStyle(mode === 'register')}>Регистрация</button>
       </div>
@@ -1604,7 +1626,7 @@ function NicknameChangeModal({ current, onClose, onSent }: { current: string; on
 
   return (
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 50000, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-      <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 380, padding: 22, borderRadius: 18, background: 'var(--card-bg)', border: '1px solid var(--card-border)', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}>
+      <div className="lg" onClick={e => e.stopPropagation()} style={{ width: '100%', maxWidth: 380, padding: 22, borderRadius: 18, background: 'var(--card-bg)', border: '1px solid var(--card-border)', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}>
         <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 4 }}>Сменить ник</div>
         <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 16 }}>Сейчас: <b>{current}</b>. Новый ник рассмотрит ведущий — обычно это занимает пару минут.</div>
         <label style={{ fontSize: 13, opacity: 0.7 }}>Новый ник (3–16 символов: буквы, цифры, _)</label>
@@ -1625,7 +1647,7 @@ function EmoteBar({ onEmote, emojis }: { onEmote: (e: string) => void; emojis: s
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {emojis.map(e => (
-        <button key={e} onClick={() => onEmote(e)} style={{
+        <button className="lg" key={e} onClick={() => onEmote(e)} style={{
           padding: '8px 12px', fontSize: 22, background: 'var(--card-bg)',
           border: '1px solid var(--card-border)', borderRadius: 12, color: '#fff', cursor: 'pointer',
         }}>{e}</button>
@@ -1690,7 +1712,7 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
       {room.gameModuleId === 'chess' && <ChessLobbyCard room={room} />}
       {room.gameModuleId === 'checkers' && <CheckersLobbyCard room={room} />}
 
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игроки ({room.players.length})</div>
         {room.players.map((p: any) => (
           <div key={p.userId} style={{
@@ -1717,7 +1739,7 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
           </div>
         ))}
       </div>
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', textAlign: 'center', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', textAlign: 'center', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 15, fontWeight: 700 }}>Ожидание старта матча…</div>
         <div style={{ fontSize: 12, opacity: 0.6, marginTop: 6 }}>Старт — из админки</div>
       </div>
@@ -1770,7 +1792,7 @@ function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, on
       {showEmotes && <EmoteBar emojis={emojis} onEmote={(e) => { onEmote(e); setShowEmotes(false); }} />}
 
       {showMod && (
-        <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 12, border: '1px solid var(--accent)' }}>
+        <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 12, border: '1px solid var(--accent)' }}>
           <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10, color: 'var(--accent)' }}>Панель модератора</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <button onClick={() => onMod('pause')} style={sBtn}>⏸ Пауза</button>
@@ -1789,14 +1811,14 @@ function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, on
       <CollectiveCaseBar roomId={room.id} />
 
       {priv && (
-        <div style={{ padding: 18, background: 'var(--card-bg)', borderRadius: 'var(--radius)', textAlign: 'center', border: '1px solid var(--card-border)' }}>
+        <div className="lg" style={{ padding: 18, background: 'var(--card-bg)', borderRadius: 'var(--radius)', textAlign: 'center', border: '1px solid var(--card-border)' }}>
           <div style={{ fontSize: 12, opacity: 0.6 }}>Твоя тайна</div>
           <div style={{ fontSize: 72, margin: '8px 0' }}>{priv.mySecret || '—'}</div>
           <div style={{ fontSize: 14, opacity: 0.75 }}>Очки: <b style={{ color: 'var(--accent)' }}>{priv.myScore}</b></div>
         </div>
       )}
 
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)', flex: 1 }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)', flex: 1 }}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игровое поле</div>
         {room.players.map((p: any) => (
           <div key={p.userId} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', alignItems: 'center' }}>
@@ -1842,7 +1864,7 @@ function FinishedScreen({ results, room, onBack, onRematch }: any) {
           {isDraw ? 'Партия завершилась вничью' : 'Партия завершилась'} · {reasonText}
         </div>
       )}
-      <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+      <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         {rows.map((r: any, i: number) => (
           <div key={r.userId} style={{
             display: 'flex', alignItems: 'center', gap: 10,

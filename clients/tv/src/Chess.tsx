@@ -458,7 +458,7 @@ function PlayerPanel({ color, name, player, clockMs, active, captured, advantage
   const takenCount = typeof captured === 'number' ? captured : 0;
   const takenPiece: CheckersPiece = color === 'w' ? 'b' : 'w';
   return (
-    <div style={{
+    <div className="lg" style={{
       position: 'relative', height: v(104), flexShrink: 0, display: 'flex', alignItems: 'center', gap: v(18),
       padding: `0 ${v(26)}`, borderRadius: 20, background: 'var(--tv-card)', overflow: 'hidden',
       border: `1px solid ${active ? 'color-mix(in srgb, var(--tv-accent) 80%, transparent)' : 'var(--tv-border)'}`,
@@ -537,7 +537,7 @@ function MoveList({ history, turn, label, drawOffer, finished, hint }: {
     };
   };
   return (
-    <div style={{ ...CARD, height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, padding: `${v(18)} 0 ${v(14)}`, overflow: 'hidden' }}>
+    <div className="lg" style={{ ...CARD, height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, padding: `${v(18)} 0 ${v(14)}`, overflow: 'hidden' }}>
       <div style={{ padding: `0 ${v(20)}`, marginBottom: v(10), display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: v(10) }}>
         <div style={{ fontFamily: FONT_DISPLAY, fontSize: v(34), fontWeight: 700, letterSpacing: 1 }}>Ходы</div>
         <div style={{ fontSize: v(22), color: 'var(--tv-text-dim)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{label}</div>
@@ -758,7 +758,7 @@ function BoardCard({ board, index, onSelect }: { board: any; index: number; onSe
   const miniSize = Math.max(0, width - 2 * Math.round(width * 0.045));
   const statusTone = finished || !pub ? 'dim' : 'accent';
   return (
-    <div ref={ref} className="chess-card" role="button" tabIndex={0}
+    <div ref={ref} className="chess-card lg lg--soft" role="button" tabIndex={0}
       onClick={() => { if (board?.roomId != null) onSelect(board.roomId); }}
       onKeyDown={e => { if (e.key === 'Enter' && board?.roomId != null) onSelect(board.roomId); }}
       style={{

@@ -15,6 +15,8 @@ import {
   isSpeechSupported, hasRuVoices, getActiveVoiceName, type VoiceConfig,
 } from './speech';
 import { pickLobbyPhrase } from './tvPhrases';
+import { resolveGlass, GLASS_DEFAULTS, type LiquidGlassConfig } from '../../../shared/src/liquid-glass/config';
+import { applyLiquidGlass } from '../../../shared/src/liquid-glass/runtime';
 import {
   TV_THEMES, themeToStyle, resolveTheme, getSavedThemeChoice, saveThemeChoice,
   rankOf, type TvTheme, type ThemeFx,
@@ -319,6 +321,25 @@ function App() {
     }
     return resolveTheme(room?.gameModuleId);
   }, [themeChoice, room?.gameModuleId]);
+
+  // Жидкое стекло ТВ: общий профиль с сервера (админка) → поверх него fx.glass самой темы.
+  // ТВ показывает ноутбук в Chromium — качество high: линза у кромки, радужная кромка, живая рябь.
+  const [serverGlass, setServerGlass] = useState<unknown>(undefined);
+  useEffect(() => {
+    let alive = true;
+    fetch(`${SERVER_URL}/api/settings/appearance`).then(r => r.ok ? r.json() : Promise.reject()).then(d => { if (alive) setServerGlass(d?.glass?.tv ?? null); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const glassTheme: LiquidGlassConfig = useMemo(
+    () => resolveGlass(theme.fx.glass ?? {}, resolveGlass(serverGlass, { ...GLASS_DEFAULTS, refraction: 0.55, sheen: 0.55, blur: 18 })),
+    [theme, serverGlass],
+  );
+  useEffect(() => {
+    applyLiquidGlass({
+      cfg: glassTheme,
+      theme: { cardBg: theme.vars.cardBg, textColor: theme.vars.textColor, accent: theme.vars.accent },
+    });
+  }, [glassTheme, theme]);
 
   function pushBanner(text: string, kind: EventBanner['kind'] = 'info', ms = 2500) {
     const id = Date.now() + Math.random();
@@ -908,7 +929,7 @@ function App() {
         )}
 
         {playLink && !(room && room.status === 'lobby') && (
-          <div style={{ marginTop: 'auto', flexShrink: 0, padding: 20, ...CARD_STYLE, textAlign: 'center' }}>
+          <div className="lg" style={{ marginTop: 'auto', flexShrink: 0, padding: 20, ...CARD_STYLE, textAlign: 'center' }}>
             <div style={{ fontSize: 22, opacity: 0.8, letterSpacing: 3, marginBottom: 12 }}>ВОЙТИ С ТЕЛЕФОНА</div>
             <div style={{ background: '#fff', padding: 10, borderRadius: 12, display: 'inline-block' }}>
               <QRCodeCanvas value={playLink.url} size={200} />
@@ -1004,7 +1025,7 @@ function App() {
 
 function SideCard({ title, accent, children }: { title: string; accent: string; children: any }) {
   return (
-    <div style={{
+    <div className="lg" style={{
       padding: 20, ...CARD_STYLE,
     }}>
       <div style={{ fontSize: 22, fontWeight: 700, color: accent, marginBottom: 12, letterSpacing: 1.5 }}>{title}</div>
@@ -1075,7 +1096,7 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
           maxWidth: v(1180), width: '100%', display: 'flex', gap: v(40), alignItems: 'stretch',
           animation: 'tv-in-rise 0.8s ease-out both',
         }}>
-          <div style={{ flex: 1, minWidth: 0, padding: `${v(32)} ${v(40)}`, ...CARD_STYLE }}>
+          <div className="lg" style={{ flex: 1, minWidth: 0, padding: `${v(32)} ${v(40)}`, ...CARD_STYLE }}>
             <div style={{ fontSize: 22, letterSpacing: 3, opacity: 0.8, marginBottom: 16 }}>
               КАК ИГРАТЬ · {guide.title.toUpperCase()}
             </div>
@@ -1094,7 +1115,7 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
             </div>
           </div>
           {guidesUrl && (
-            <div style={{
+            <div className="lg" style={{
               padding: v(24), borderRadius: 20, textAlign: 'center', ...CARD_STYLE,
               display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, flexShrink: 0,
             }}>
@@ -1108,7 +1129,7 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
       )}
 
       {!guide && (
-        <div key={tipIdx} style={{
+        <div className="lg" key={tipIdx} style={{
           fontSize: v(30), opacity: 0.9, animation: 'tv-in-rise 0.8s ease-out both',
           padding: `${v(20)} ${v(40)}`, ...CARD_STYLE,
           display: 'flex', alignItems: 'center', gap: 20, maxWidth: v(1200),
@@ -1136,8 +1157,10 @@ function PlayerCard({ p }: { p: any }) {
   const titleColor = p.titleColor || p.titleRarityColor || '#facc15';
 
   return (
-    <div style={{
+    <div className="lg lg--soft" style={{
       padding: v(20), paddingLeft: v(24),
+      // готовность видна сквозь стекло зелёным отсветом снизу
+      ['--lg-ambient' as any]: p.ready ? 'rgba(74,222,128,0.26)' : undefined,
       background: p.ready ? 'color-mix(in srgb, var(--tv-card) 88%, #4ade80)' : 'var(--tv-card)',
       borderRadius: 20,
       border: p.ready ? '1.5px solid #4ade80' : '1px solid var(--tv-border)',
@@ -1311,7 +1334,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
 
         {/* Справа — ОДНА карточка «Войти с телефона» */}
         <div style={{ width: v(540), flexShrink: 0, display: 'flex', flexDirection: 'column', gap: v(24), justifyContent: 'flex-start', overflowY: 'auto' }} className="tv-scroll">
-          <div style={{
+          <div className="lg" style={{
             padding: `${v(28)} ${v(32)} ${v(24)}`, ...CARD_STYLE,
             textAlign: 'center', whiteSpace: 'nowrap',
           }}>
@@ -1424,7 +1447,7 @@ function GameScreen({ room, game }: any) {
           const rp = room.players.find((x: any) => x.userId === p.userId);
           const rank = rankOf(rp?.rating);
           return (
-            <div key={p.userId} style={{
+            <div className="lg lg--soft" key={p.userId} style={{
               padding: v(24), ...CARD_STYLE,
               border: p.userId === game.turnUserId ? '1.5px solid #facc15' : '1px solid var(--tv-border)',
             }}>

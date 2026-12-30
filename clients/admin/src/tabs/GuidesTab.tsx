@@ -177,7 +177,7 @@ export function GuidesTab() {
       )}
 
       {draft && (
-        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 16, maxWidth: 760 }}>
+        <div className="lg" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 16, maxWidth: 760 }}>
           <h3 style={{ margin: '0 0 12px' }}>{draft.id ? 'Редактирование гайда' : 'Новый гайд'}</h3>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -290,7 +290,7 @@ function Section({ title, guides, onEdit, onDelete, onToggle }: {
       <div style={{ fontSize: 14, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 8 }}>{title}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {guides.map(g => (
-          <div key={g.id} style={{
+          <div className="lg" key={g.id} style={{
             display: 'flex', alignItems: 'center', gap: 12,
             padding: '10px 14px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10,
             opacity: g.active ? 1 : 0.55,

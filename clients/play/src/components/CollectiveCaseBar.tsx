@@ -32,7 +32,7 @@ export function CollectiveCaseBar({ roomId }: { roomId: number }) {
   const pct = Math.min(100, Math.round((cc.keysCollected / cc.keysNeeded) * 100));
 
   return (
-    <div style={{
+    <div className="lg" style={{
       padding: 14, background: 'var(--card-bg)',
       borderRadius: 'var(--radius)', border: '1px solid #ec489966',
       boxShadow: '0 0 24px rgba(236,72,153,0.15)',

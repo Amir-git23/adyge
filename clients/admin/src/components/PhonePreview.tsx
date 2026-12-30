@@ -1,5 +1,7 @@
 import { assetUrl } from './ItemPreview';
 import { PLAYER_THEME_DEFAULTS, boardOf } from './itemForms';
+import { resolveGlass, GLASS_DEFAULTS, type LiquidGlassConfig } from '../../../../shared/src/liquid-glass/config';
+import { glassVars } from '../../../../shared/src/liquid-glass/css';
 
 // Мини-превью телефона для темы (cosmetic_theme). Рамка 9:16, внутри — либо главный
 // экран игрока (шапка, карточка, нижняя навигация), либо экран партии той игры,
@@ -220,6 +222,11 @@ export function PhonePreview({ cfg, view = 'home', game = null }: PhonePreviewPr
   const radius = typeof cfg.radius === 'number' ? cfg.radius : T.radius;
   const font = cfg.font || undefined;
   const fx: Record<string, any> = cfg.effects || {};
+  // Жидкое стекло темы — как в buildTheme клиента телефона: решает только previewConfig.glass.enabled
+  const glass: LiquidGlassConfig = resolveGlass(cfg.glass ?? {}, GLASS_DEFAULTS);
+  const glassStyle = glass.enabled
+    ? (glassVars(glass, { cardBg, textColor, accent }, 'medium', 'lg-preview-play') as React.CSSProperties)
+    : {};
   // экран партии: игра — из привязки темы; общая тема без привязки показывает шахматы (витрина доски)
   const duelKind: 'chess' | 'checkers' = game === 'checkers' ? 'checkers' : 'chess';
   const isAul = game === 'mountain_aul';
@@ -230,7 +237,8 @@ export function PhonePreview({ cfg, view = 'home', game = null }: PhonePreviewPr
         position: 'relative', width: '100%', height: '100%', overflow: 'hidden',
         borderRadius: 25, background: bg, color: textColor, fontFamily: font,
         display: 'flex', flexDirection: 'column',
-      }}>
+        ...glassStyle,
+      }} data-lg={glass.enabled ? 'on' : 'off'}>
         {bgImage && (
           <div style={{ position: 'absolute', inset: 0, background: `${overlay} url(${bgImage}) center/cover` }} />
         )}
@@ -272,11 +280,10 @@ export function PhonePreview({ cfg, view = 'home', game = null }: PhonePreviewPr
           </div>
 
           {/* Карточка с «данными» */}
-          <div style={{
+          <div className={glass.enabled ? 'lg' : undefined} style={{
             flex: 1, padding: 9, borderRadius: radius,
-            background: fx.glassmorphism ? `${cardBg}cc` : cardBg,
+            background: cardBg,
             border: `1px solid ${cardBorder}`,
-            backdropFilter: fx.glassmorphism ? 'blur(6px)' : undefined,
             display: 'flex', flexDirection: 'column', gap: 5,
           }}>
             <div style={{ fontSize: 8.5, fontWeight: 700 }}>Мой профиль</div>
@@ -303,7 +310,7 @@ export function PhonePreview({ cfg, view = 'home', game = null }: PhonePreviewPr
         )}
 
         {/* Нижняя навигация */}
-        <nav style={{
+        <nav className={glass.enabled ? 'lg lg--quiet' : undefined} style={{
           position: 'relative', flexShrink: 0, display: 'flex', padding: '5px 0 6px',
           background: navBg, backdropFilter: 'blur(12px)', borderTop: `1px solid ${cardBorder}`,
         }}>

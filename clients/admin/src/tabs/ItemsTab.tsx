@@ -11,7 +11,7 @@ export function ItemsTab() {
   return (
     <div>
       <h1 style={{ fontSize: 26, marginBottom: 16 }}>Предметы и редкости</h1>
-      <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface)', borderRadius: 12, padding: 4, width: 320 }}>
+      <div className="lg lg--quiet" style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface)', borderRadius: 12, padding: 4, width: 320 }}>
         <button onClick={() => setSub('items')} style={seg(sub === 'items')}>Предметы</button>
         <button onClick={() => setSub('rarities')} style={seg(sub === 'rarities')}>Редкости</button>
       </div>
@@ -320,7 +320,7 @@ function ItemsView() {
 /** Короткое сообщение о результате действия — вместо alert */
 function Toast({ text }: { text: string }) {
   return (
-    <div role="status" style={{
+    <div className="lg" role="status" style={{
       position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 90,
       padding: '10px 18px', borderRadius: 12, fontSize: 14, fontWeight: 600,
       background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--ok)',

@@ -127,7 +127,7 @@ function Switch({ checked, onChange, label, hint, disabled, icon }: {
   checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean; icon?: string;
 }) {
   return (
-    <label style={{
+    <label className="lg lg--quiet" style={{
       display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 12, cursor: disabled ? 'not-allowed' : 'pointer',
       background: 'var(--surface)', border: '1px solid var(--border)', opacity: disabled ? 0.55 : 1, position: 'relative',
     }}>
@@ -283,7 +283,7 @@ export function TournamentWizard({ modules, onCreated, onCancel }: { modules: an
             </div>
             <div>
               {elim ? (
-                <div style={{ padding: '10px 12px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)', textAlign: 'center' }}>
+                <div className="lg" style={{ padding: '10px 12px', borderRadius: 12, background: 'var(--surface)', border: '1px solid var(--border)', textAlign: 'center' }}>
                   <div style={{ fontSize: 22, fontWeight: 900, color: 'var(--accent)' }}>авто</div>
                   <div style={{ fontSize: 12, opacity: 0.6 }}>число туров зависит от числа участников</div>
                 </div>
@@ -374,7 +374,7 @@ export function TournamentWizard({ modules, onCreated, onCancel }: { modules: an
             <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'var(--accent-soft, var(--surface))', color: 'var(--accent-ink, var(--accent))', border: '1px solid var(--accent)' }}>{mod?.name || 'Игра'}</span>
             <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'color-mix(in srgb, var(--violet) 18%, transparent)', color: 'var(--violet-light, var(--violet))', border: '1px solid var(--violet)' }}>{fmt.short}</span>
             {isChess && <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'color-mix(in srgb, var(--orange) 18%, transparent)', color: 'var(--orange)', border: '1px solid var(--orange)' }}>⏱ {timeLabel}{!isCheckers && chess.variant === '960' ? ' · 960' : ''}</span>}
-            <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'var(--surface)', border: '1px solid var(--border)' }}>
+            <span className="lg lg--quiet" style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'var(--surface)', border: '1px solid var(--border)' }}>
               {elim ? 'туры автоматически' : `${rounds} ${plural(rounds, 'тур', 'тура', 'туров')}`}
             </span>
           </div>

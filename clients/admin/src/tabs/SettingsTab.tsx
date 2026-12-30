@@ -4,8 +4,15 @@ import { toast } from '../components/Toast';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { WipeModal } from '../components/WipeModal';
 import { RestoreModal } from '../components/RestoreModal';
+import { GlassSettings } from '../components/GlassSettings';
+import type { LiquidGlassConfig } from '../components/LiquidGlass';
 
-export function SettingsTab() {
+export function SettingsTab({ theme, onAdminGlass }: {
+  /** тема панели «день/вечер» — от неё зависит подложка стекла в образце */
+  theme: 'light' | 'dark';
+  /** применить черновик профиля админки сразу ко всей панели */
+  onAdminGlass: (g: LiquidGlassConfig) => void;
+}) {
   const [s, setS] = useState<any>(null);
   const [confirm, setConfirm] = useState<null | { kind: 'save' | 'end-all' }>(null);
   const [endReason, setEndReason] = useState('');
@@ -212,6 +219,7 @@ export function SettingsTab() {
           }}
         />
       )}
+      <GlassSettings theme={theme} onAdminGlass={onAdminGlass} />
     </div>
   );
 }

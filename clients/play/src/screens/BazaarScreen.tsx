@@ -7,7 +7,7 @@ export function BazaarScreen() {
   const [tab, setTab] = useState<'active' | 'sell' | 'my'>('active');
   return (
     <div>
-      <div style={{ display: 'flex', gap: 4, marginBottom: 14, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
+      <div className="lg" style={{ display: 'flex', gap: 4, marginBottom: 14, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
         <button onClick={() => setTab('active')} style={seg(tab === 'active')}>Бэзэр</button>
         <button onClick={() => setTab('sell')} style={seg(tab === 'sell')}>Продать</button>
         <button onClick={() => setTab('my')} style={seg(tab === 'my')}>Мои лоты</button>
@@ -44,7 +44,7 @@ function ActiveList() {
 
   if (loading) return <div style={{ opacity: 0.6 }}>Загрузка…</div>;
   if (!listings.length) return (
-    <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>
+    <div className="lg" style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>
       Пока нет лотов на Бэзэре. Выставите первый!
     </div>
   );
@@ -56,7 +56,7 @@ function ActiveList() {
         {listings.map(l => {
           const canBuy = !l.isMine && balance >= l.totalPrice;
           return (
-            <div key={l.id} style={{
+            <div className="lg" key={l.id} style={{
               padding: 12, background: 'var(--card-bg)',
               borderRadius: 'var(--radius)', border: '1px solid var(--card-border)',
               borderLeft: `4px solid ${l.rarityColor || '#2a3042'}`,
@@ -125,7 +125,7 @@ function SellForm({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 14, border: '1px solid var(--card-border)' }}>
+    <div className="lg" style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 14, border: '1px solid var(--card-border)' }}>
       <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 12 }}>Выставить предмет на Бэзэр</div>
       <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 10 }}>После отправки лот ждёт одобрения админа.</div>
       {!inv.length && <div style={{ opacity: 0.6, fontSize: 12 }}>Нет предметов, доступных для продажи (soulbound и ключи не продаются).</div>}
@@ -186,7 +186,7 @@ function MyList() {
     } catch (e: any) { toast(e.message, 'error'); }
   }
 
-  if (!listings.length) return <div style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7, fontSize: 13 }}>Вы ещё не выставляли лоты</div>;
+  if (!listings.length) return <div className="lg" style={{ padding: 16, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7, fontSize: 13 }}>Вы ещё не выставляли лоты</div>;
 
   const STATUS_LABEL: Record<string, string> = {
     pending: '⏳ На проверке', active: '✅ Активен', sold: '💰 Продан',
@@ -200,7 +200,7 @@ function MyList() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       {listings.map(l => (
-        <div key={l.id} style={{
+        <div className="lg" key={l.id} style={{
           padding: 12, background: 'var(--card-bg)', borderRadius: 12,
           border: `1px solid ${STATUS_COLOR[l.status]}55`,
         }}>

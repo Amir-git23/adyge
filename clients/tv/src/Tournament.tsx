@@ -152,7 +152,7 @@ function AulTableCard({ board, index, onSelect, big }: { board: any; index: numb
   });
 
   return (
-    <div className="trn-card" role="button" tabIndex={0} onClick={() => { if (board?.roomId != null) onSelect(board.roomId); }}
+    <div className="trn-card lg lg--soft" role="button" tabIndex={0} onClick={() => { if (board?.roomId != null) onSelect(board.roomId); }}
       onKeyDown={e => { if (e.key === 'Enter' && board?.roomId != null) onSelect(board.roomId); }}
       style={{
         ...cardStyle({ padding: `${v(16)} ${v(20)}`, cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: v(10), overflow: 'hidden' }),
@@ -216,7 +216,7 @@ function CompactBoardCard({ board, index, active, onPick, onOpen }: {
   const moveNo = last ? `${Math.floor((pub.history.length - 1) / 2) + 1}${last.color === 'b' ? '…' : '.'} ${last.san}` : '';
   const score = scoreTextOf(board);
   return (
-    <div ref={ref} className="trn-card" role="button" tabIndex={0}
+    <div ref={ref} className="trn-card lg lg--soft" role="button" tabIndex={0}
       onClick={onPick} onKeyDown={e => { if (e.key === 'Enter') onPick(); }}
       style={{
         ...cardStyle({ padding: `${v(12)} ${v(16)}`, cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: v(8) }),
@@ -331,7 +331,7 @@ function FeaturedBoard({ board, onOpen, auto, onToggleAuto, canOpen }: {
           </div>
         </>
       ) : (
-        <div style={{ ...cardStyle({ padding: v(40), textAlign: 'center', fontSize: v(30), opacity: 0.7 }), margin: 'auto' }}>
+        <div className="lg" style={{ ...cardStyle({ padding: v(40), textAlign: 'center', fontSize: v(30), opacity: 0.7 }), margin: 'auto' }}>
           Доски этого тура ещё не созданы
         </div>
       )}
@@ -351,7 +351,7 @@ function StandingsPanel({ t }: { t: any }) {
   const roundsArr = Array.from(new Set<number>(((t?.bracket?.matches || []) as any[]).map((m: any) => m.roundNumber))).sort((a, b) => a - b);
 
   return (
-    <div style={{ ...cardStyle({ padding: `${v(16)} ${v(18)}`, display: 'flex', flexDirection: 'column', gap: v(10) }), height: '100%' }}>
+    <div className="lg" style={{ ...cardStyle({ padding: `${v(16)} ${v(18)}`, display: 'flex', flexDirection: 'column', gap: v(10) }), height: '100%' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: v(10) }}>
         <span style={{ fontFamily: FONT_DISPLAY, fontSize: v(26), fontWeight: 700, whiteSpace: 'nowrap' }}>{t?.status === 'finished' ? 'Итоги' : 'Положение'}</span>
         <span style={{ flex: 1 }} />
@@ -448,7 +448,7 @@ function DraftScreen({ t, playUrl }: { t: any; playUrl: string | null }) {
   const parts: any[] = t?.participants || [];
   return (
     <div style={{ flex: 1, display: 'flex', gap: v(28), alignItems: 'stretch', minHeight: 0 }}>
-      <div className="trn-card" style={{ ...cardStyle({ flex: 1, padding: v(40), display: 'flex', flexDirection: 'column', gap: v(18), justifyContent: 'center' }) }}>
+      <div className="lg trn-card" style={{ ...cardStyle({ flex: 1, padding: v(40), display: 'flex', flexDirection: 'column', gap: v(18), justifyContent: 'center' }) }}>
         <div style={{ fontSize: v(26), opacity: 0.7, letterSpacing: 4, fontWeight: 700 }}>НАБОР УЧАСТНИКОВ</div>
         <div style={{ fontFamily: FONT_DISPLAY, fontSize: v(44), fontWeight: 700 }}>{t.name}</div>
         <div style={{ display: 'flex', gap: v(12), flexWrap: 'wrap', alignItems: 'center' }}>
@@ -472,7 +472,7 @@ function DraftScreen({ t, playUrl }: { t: any; playUrl: string | null }) {
         </div>
       </div>
       {playUrl && (
-        <div className="trn-card" style={{ ...cardStyle({ width: v(380), flexShrink: 0, padding: v(26), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: v(14), textAlign: 'center' }) }}>
+        <div className="lg trn-card" style={{ ...cardStyle({ width: v(380), flexShrink: 0, padding: v(26), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: v(14), textAlign: 'center' }) }}>
           <div style={{ fontSize: v(22), opacity: 0.8, letterSpacing: 3 }}>ВОЙТИ С ТЕЛЕФОНА</div>
           <div style={{ background: '#fff', padding: 10, borderRadius: 12 }}>
             <QRCodeCanvas value={playUrl} size={220} />
@@ -521,7 +521,7 @@ function RoundIntro({ t, boards }: { t: any; boards: any | null }) {
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: v(10), maxWidth: '80%' }}>
         {pairs.map((p, i) => (
-          <div key={i} className="trn-card" style={{ ...cardStyle({ padding: `${v(8)} ${v(18)}`, fontSize: v(26), fontWeight: 600 }), animationDelay: `${0.25 + i * 0.08}s` }}>
+          <div key={i} className="lg trn-card" style={{ ...cardStyle({ padding: `${v(8)} ${v(18)}`, fontSize: v(26), fontWeight: 600 }), animationDelay: `${0.25 + i * 0.08}s` }}>
             <span style={{ opacity: 0.55, marginRight: v(10) }}>Стол {list[i]?.tableNumber ?? i + 1}</span>{p}
           </div>
         ))}
@@ -570,7 +570,7 @@ function ChampionOverlay({ t }: { t: any }) {
       )}
       <div style={{ display: 'flex', gap: v(16), flexWrap: 'wrap', justifyContent: 'center' }}>
         {rest.map((p: any, i: number) => (
-          <div key={p.userId} className="trn-card" style={{ ...cardStyle({ padding: `${v(10)} ${v(22)}`, display: 'flex', alignItems: 'center', gap: v(12) }), animationDelay: `${0.5 + i * 0.15}s` }}>
+          <div key={p.userId} className="lg trn-card" style={{ ...cardStyle({ padding: `${v(10)} ${v(22)}`, display: 'flex', alignItems: 'center', gap: v(12) }), animationDelay: `${0.5 + i * 0.15}s` }}>
             <span style={{ fontSize: v(44) }}>{MEDALS[i + 1]}</span>
             <span style={{ fontSize: v(28), fontWeight: 700 }}>{p.nickname}</span>
             <span style={{ fontSize: v(24), color: 'var(--tv-accent)', fontWeight: 800 }}>{fmtPts(p.points)}</span>
@@ -764,7 +764,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
               </div>
               {/* один стол — показываем хронику партии: фразы ведущего по дням */}
               {list.length === 1 && Array.isArray(list[0]?.public?.log) && list[0].public.log.length > 0 && (
-                <div className="trn-card" style={{ ...cardStyle({ padding: `${v(14)} ${v(20)}`, marginTop: v(14), maxWidth: 760 }), display: 'flex', flexDirection: 'column', gap: v(4) }}>
+                <div className="lg trn-card" style={{ ...cardStyle({ padding: `${v(14)} ${v(20)}`, marginTop: v(14), maxWidth: 760 }), display: 'flex', flexDirection: 'column', gap: v(4) }}>
                   <div style={{ fontSize: v(20), fontWeight: 800, letterSpacing: 2, opacity: 0.6, marginBottom: v(6) }}>ХРОНИКА СТОЛА</div>
                   {list[0].public.log.slice(0, 6).map((l: any, i: number) => (
                     <div key={`${l.ts}-${i}`} style={{ display: 'flex', gap: v(12), fontSize: v(23), padding: `${v(5)} 0`, lineHeight: 1.35, opacity: Math.max(0.35, 1 - i * 0.13), animation: 'trn-in 0.4s ease-out both' }}>
@@ -789,7 +789,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
 
       {/* Лента результатов */}
       {t.status !== 'draft' && (
-        <div style={{ ...cardStyle({ flexShrink: 0, height: v(50), display: 'flex', alignItems: 'center', overflow: 'hidden', padding: 0 }), opacity: results.length ? 1 : 0.55 }}>
+        <div className="lg" style={{ ...cardStyle({ flexShrink: 0, height: v(50), display: 'flex', alignItems: 'center', overflow: 'hidden', padding: 0 }), opacity: results.length ? 1 : 0.55 }}>
           <span style={{ flexShrink: 0, padding: `0 ${v(18)}`, fontSize: v(20), fontWeight: 800, letterSpacing: 2, color: 'var(--tv-accent)', background: 'color-mix(in srgb, var(--tv-accent) 12%, transparent)', height: '100%', display: 'flex', alignItems: 'center' }}>РЕЗУЛЬТАТЫ</span>
           {results.length ? (
             <div style={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>

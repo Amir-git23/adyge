@@ -38,7 +38,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
     return (
       <div style={{ padding: 16, minHeight: '100vh' }}>
         <button onClick={onBack} style={backBtnCss}>← Назад</button>
-        <div style={{ ...cardCss, marginTop: 20, color: '#f87171' }}>{error || 'Профиль не найден'}</div>
+        <div className="lg" style={{ ...cardCss, marginTop: 20, color: '#f87171' }}>{error || 'Профиль не найден'}</div>
       </div>
     );
   }
@@ -62,7 +62,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
       <button onClick={onBack} style={{ ...backBtnCss, alignSelf: 'flex-start' }}>← Назад</button>
 
       {/* Шапка профиля */}
-      <div style={{ ...cardCss, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 20 }}>
+      <div className="lg" style={{ ...cardCss, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 20 }}>
         {avatarUrl ? (
           <img src={avatarUrl} alt="Аватар игрока"
             style={{
@@ -108,7 +108,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
       </div>
 
       {/* Общая статистика */}
-      <div style={cardCss}>
+      <div className="lg" style={cardCss}>
         <SectionTitle>Общая статистика</SectionTitle>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
           <StatTile label="Матчей" value={stats.matchesPlayed ?? 0} />
@@ -119,7 +119,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
 
       {/* Рейтинг по играм */}
       {games.length > 0 && (
-        <div style={cardCss}>
+        <div className="lg" style={cardCss}>
           <SectionTitle>Рейтинг по играм</SectionTitle>
           {games.map(g => (
             <div key={g.gameModuleId} style={{
@@ -145,7 +145,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
 
       {/* Любимые роли */}
       {roles.length > 0 && (
-        <div style={cardCss}>
+        <div className="lg" style={cardCss}>
           <SectionTitle>Любимые роли</SectionTitle>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
             {roles.map((r: any) => {
@@ -174,7 +174,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
 
       {/* Последние матчи */}
       {matches.length > 0 && (
-        <div style={cardCss}>
+        <div className="lg" style={cardCss}>
           <SectionTitle>Последние матчи</SectionTitle>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {matches.map(m => {
@@ -224,7 +224,7 @@ export function PlayerProfileScreen({ userId, onBack, onOpenPlayer }: {
       )}
 
       {/* Достижения */}
-      <div style={cardCss}>
+      <div className="lg" style={cardCss}>
         <SectionTitle>Достижения</SectionTitle>
         <div style={{ fontSize: 12.5, marginBottom: 8 }}>
           Разблокировано: <b style={{ color: '#f59e0b' }}>{ach.unlocked ?? 0}</b>

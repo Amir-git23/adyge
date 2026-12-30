@@ -225,10 +225,10 @@ export function TournamentScreen({ onBack, onOpenPlayer, myUserId, onJoinRoom, c
         <button onClick={onBack} style={backBtnCss}>← Назад</button>
       </div>
       <div style={{ fontSize: 11, opacity: 0.5, margin: '-8px 0 12px' }}>Список обновляется сам — когда ведущий создаёт турнир, он появится здесь сразу</div>
-      {list.length === 0 && <div style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>Турниров пока нет — как только ведущий создаст турнир, он появится здесь сам</div>}
+      {list.length === 0 && <div className="lg" style={{ padding: 20, background: 'var(--card-bg)', borderRadius: 12, opacity: 0.7 }}>Турниров пока нет — как только ведущий создаст турнир, он появится здесь сам</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {list.map(t => (
-          <button key={t.id} onClick={() => setSelected(t.id)} style={{
+          <button className="lg" key={t.id} onClick={() => setSelected(t.id)} style={{
             padding: 14, background: 'var(--card-bg)',
             borderRadius: 'var(--radius)', border: '1px solid var(--card-border)',
             textAlign: 'left', color: 'var(--text)', cursor: 'pointer',
@@ -302,7 +302,7 @@ function MyMatchCard({ match, tournament, myUserId, onOpenPlayer, onGoToFile, in
       padding: 2, borderRadius: 16, marginTop: 4, marginBottom: 12,
       boxShadow: '0 8px 26px rgba(34,211,238,0.22)',
     }}>
-      <div style={{ background: 'var(--card-bg)', borderRadius: 14, padding: 16 }}>
+      <div className="lg" style={{ background: 'var(--card-bg)', borderRadius: 14, padding: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1.2, color: 'var(--accent, #22d3ee)' }}>
             {isLive ? 'МОЙ МАТЧ — ИДЁТ СЕЙЧАС' : 'МОЙ СЛЕДУЮЩИЙ МАТЧ'}
@@ -433,7 +433,7 @@ function Standings({ participants, onOpenPlayer }: {
   return (
     <div style={{ marginTop: 16 }}>
       <h3 style={{ fontSize: 15, margin: '0 0 10px' }}>Таблица результатов</h3>
-      <div style={{ ...cardCss, padding: '10px 10px 6px', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <div className="lg" style={{ ...cardCss, padding: '10px 10px 6px', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
         <div style={{ minWidth: showTb ? 330 : 250 }}>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, opacity: 0.6, fontWeight: 700, paddingBottom: 6, borderBottom: '1px solid var(--card-border)' }}>
             <span style={{ width: 26, flexShrink: 0 }}>#</span>
@@ -700,7 +700,7 @@ function RoundsList({ rounds, onOpenPlayer }: { rounds: any[]; onOpenPlayer?: (u
             });
             const finished = tb.status === 'finished' || tb.status === 'done';
             return (
-              <div key={tb.id} style={{
+              <div className="lg" key={tb.id} style={{
                 padding: 10, background: 'var(--card-bg)', borderRadius: 12, marginBottom: 8,
                 fontSize: 12.5, border: `1px solid ${isLiveStatus(tb.status) ? 'rgba(34,211,238,0.45)' : 'var(--card-border)'}`,
               }}>

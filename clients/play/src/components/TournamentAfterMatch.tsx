@@ -77,7 +77,7 @@ export function TournamentAfterMatch({ myUserId }: { myUserId?: number | null })
       background: 'linear-gradient(120deg, #f59e0b, #ef4444)',
       boxShadow: '0 8px 26px rgba(245,158,11,0.25)',
     }}>
-      <div style={{ background: 'var(--card-bg)', borderRadius: 14, padding: 14 }}>
+      <div className="lg" style={{ background: 'var(--card-bg)', borderRadius: 14, padding: 14 }}>
         {/* Шапка: турнир + моё место */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: 1, color: '#f59e0b' }}>
@@ -141,7 +141,7 @@ export function TournamentAfterMatch({ myUserId }: { myUserId?: number | null })
                   Тур {r.roundNumber} · {r.status === 'playing' ? 'идёт' : 'завершён'}
                 </div>
                 {(r.tables || []).map((tb: any) => (
-                  <div key={tb.id} style={{
+                  <div key={tb.id} className="lg" style={{
                     ...cardCss, padding: '8px 10px', marginBottom: 4,
                     opacity: tb.status === 'finished' ? 1 : 0.8,
                   }}>
