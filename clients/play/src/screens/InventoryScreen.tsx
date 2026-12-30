@@ -39,7 +39,7 @@ const SLOT_LABEL: Record<string, string> = { avatar: 'Аватар', title: 'Т�
 const SLOT_CAT: Record<string, CatKey> = { avatar: 'avatar', title: 'title', emote_set: 'cosmetic_emote', animation_set: 'cosmetic_animation', theme: 'cosmetic_theme' };
 const slotLabel = (slot: string) => SLOT_LABEL[slot] || (slot.startsWith('theme:') ? `Тема: ${slot.slice(6)}` : slot);
 
-export function InventoryScreen({ onGoShop }: { onGoShop?: () => void } = {}) {
+export function InventoryScreen({ onGoShop, onEquipped }: { onGoShop?: () => void; onEquipped?: () => void } = {}) {
   const [sub, setSub] = useState<Sub>('items');
   return (
     <div style={{ padding: 16 }}>
@@ -51,14 +51,14 @@ export function InventoryScreen({ onGoShop }: { onGoShop?: () => void } = {}) {
         <button onClick={() => setSub('items')} style={segBtn(sub === 'items')}>Мои вещи</button>
         <button onClick={() => setSub('cases')} style={segBtn(sub === 'cases')}>Кейсы и ключи</button>
       </div>
-      {sub === 'items' ? <ItemsSection onGoShop={onGoShop} /> : <CasesSection />}
+      {sub === 'items' ? <ItemsSection onGoShop={onGoShop} onEquipped={onEquipped} /> : <CasesSection />}
     </div>
   );
 }
 
 /* ==================== МОИ ВЕЩИ ==================== */
 
-function ItemsSection({ onGoShop }: { onGoShop?: () => void }) {
+function ItemsSection({ onGoShop, onEquipped }: { onGoShop?: () => void; onEquipped?: () => void }) {
   const [items, setItems] = useState<any[]>([]);
   const [equipped, setEquipped] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
@@ -100,6 +100,8 @@ function ItemsSection({ onGoShop }: { onGoShop?: () => void }) {
     setBusy(true); setMessage(null);
     try {
       await api('/api/inventory/equip', { method: 'POST', body: JSON.stringify({ slot, itemId }) });
+      // Тема, аватар и титул применяются сразу — без перезагрузки страницы
+      onEquipped?.();
       await load();
       setMessage({ kind: 'ok', text: itemId ? 'Надето ✓' : 'Снято' });
     } catch (e: any) { setMessage({ kind: 'err', text: e.message }); }
