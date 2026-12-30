@@ -196,7 +196,7 @@ async function mkUsers(n: number, module: string, baseRating = 1000): Promise<U[
   }
   return out;
 }
-const EVENTS = ['room:state', 'game:public', 'game:private', 'match:rewards', 'room:closed', 'tournament:update'];
+const EVENTS = ['room:state', 'game:public', 'game:private', 'game:event', 'match:rewards', 'room:closed', 'tournament:update'];
 async function connect(u: U): Promise<void> {
   const handlers: Record<string, (d: any) => void> = {};
   for (const ev of EVENTS) { u.events[ev] = []; handlers[ev] = (d: any) => u.events[ev].push(d); }
@@ -855,6 +855,74 @@ try {
     await sleep(300);
     ok('chess: обычная комната — админ-старт рассылает начальное состояние (один раз)', fstart.status === 200 && fu[0].events['game:public'].length === 1
       && fu[0].events['room:state'].some((s: any) => s.id === froom.id && s.status === 'playing'), `count=${fu[0].events['game:public'].length}`);
+  }
+
+  // ================= 13б. Реальный модуль checkers (шашки) =================
+  section('13б. Реальный модуль checkers: партия в сетке, обязательное взятие, результат и ТВ-доска');
+  if (!gameModules.has('checkers')) {
+    ok('модуль checkers не загружен — сценарий пропущен', true);
+  } else {
+    const ck = await mkUsers(2, 'checkers');
+    await Promise.all(ck.map(connect));
+    tid = await createTournament({ name: 'Шашки', gameModuleId: 'checkers', roundsPlanned: 1, format: 'single_elim', settings: { baseMinutes: 5, incrementSeconds: 3 } });
+    await addPlayers(tid, ck);
+    await startTournament(tid);
+    d = await details(tid, ck[0].cookie);
+    const kt = d.rounds[0].tables[0];
+    const kWhite = userOf(ck, kt.whiteUserId);
+    const kBlack = userOf(ck, kt.players.find((p: any) => p.userId !== kt.whiteUserId).userId);
+    await sleep(300);
+    const kpub = kWhite.events['game:public'].find((g: any) => g.game === 'checkers');
+    const countPieces = (b: any[]) => ({ w: b.filter((x: any) => x === 'w' || x === 'W').length, b: b.filter((x: any) => x === 'b' || x === 'B').length });
+    const init = kpub?.board ? countPieces(kpub.board) : null;
+    ok('checkers: начальное состояние (game: checkers, playing, 12×2 шашки, ход белых, tournament.id)', !!kpub && kpub.status === 'playing'
+      && init?.w === 12 && init?.b === 12 && kpub.turn === 'w' && kpub.tournament?.id === tid && kpub.mustCapture === false,
+      JSON.stringify(kpub && { status: kpub.status, turn: kpub.turn, init, tournament: kpub.tournament, mustCapture: kpub.mustCapture }));
+    ok('checkers: цвета в партии совпадают с whiteUserId турнира', kpub?.white?.userId === kWhite.id && kpub?.black?.userId === kBlack.id);
+    ok('checkers: настройки турнира дошли до партии (5 + 3)', kpub?.timeControl?.baseMinutes === 5 && kpub?.timeControl?.incrementSeconds === 3, JSON.stringify(kpub?.timeControl));
+    const kpriv = kWhite.events['game:private'].find((g: any) => g.game === 'checkers');
+    ok('checkers: приватный вид — цвет, легальные ходы (7 ходов с a3/h3/f3…), isMyTurn', kpriv?.color === 'w' && kpriv?.isMyTurn === true
+      && Array.isArray(kpriv?.legalMoves) && kpriv.legalMoves.length === 7 && kpriv.legalMoves.every((m: any) => m.capture === false), JSON.stringify(kpriv && { color: kpriv.color, n: kpriv.legalMoves?.length }));
+    // ТВ-эфир во время турнира отдаёт доску шашек: board 64 клетки, public.game = checkers, игроки с цветами
+    const tv = await api('/api/tv/tournament');
+    const tvBoard = tv.data?.boards?.boards?.find((b: any) => b.tableNumber === 1);
+    ok('checkers: ТВ-эфир — доска шашек с public.game = checkers и белыми/чёрными', tv.status === 200 && tv.data?.tournament?.gameModuleId === 'checkers'
+      && tvBoard?.public?.game === 'checkers' && Array.isArray(tvBoard?.public?.board) && tvBoard.public.board.length === 64
+      && tvBoard?.white?.userId === kWhite.id && tvBoard?.black?.userId === kBlack.id, JSON.stringify(tv.data?.tournament && { game: tv.data.tournament.gameModuleId, status: tv.data.tournament.status }));
+    // ход чёрной шашкой b6–a5 (41 → 32) белыми — ошибка приходит только самому игроку (game:event error),
+    // состояние не меняется; затем ход белых c3–d4 (c3 = 18, d4 = 27)
+    const foreign = await emitAck(kWhite.sock, 'game:action', { action: 'move', data: { from: 41, to: 32 } });
+    await waitFor(() => kWhite.events['game:event'].some((e: any) => e?.type === 'error'), 2000);
+    const foreignErr = kWhite.events['game:event'].find((e: any) => e?.type === 'error');
+    const afterErr = kWhite.events['game:public'].find((g: any) => g.game === 'checkers');
+    ok('checkers: ход чужой шашкой отклонён (событие error только игроку, история пуста)', !!foreignErr && /ход/i.test(foreignErr?.data?.message || '')
+      && afterErr?.history?.length === 0 && kBlack.events['game:event'].every((e: any) => e?.type !== 'error'), JSON.stringify(foreignErr));
+    const kmv = await emitAck(kWhite.sock, 'game:action', { action: 'move', data: { from: 18, to: 27 } });
+    ok('checkers: ход c3–d4 принят', kmv?.ok === true, JSON.stringify(kmv));
+    await waitFor(() => kBlack.events['game:public'].some((g: any) => g.history?.length === 1), 3000);
+    const kAfter = kBlack.events['game:public'].find((g: any) => g.history?.length === 1);
+    ok('checkers: соперник получил ход (history: c3-d4, turn: b, lastMove)', kAfter?.history?.[0]?.san === 'c3-d4' && kAfter?.turn === 'b'
+      && kAfter?.lastMove?.from === 18 && kAfter?.lastMove?.to === 27, JSON.stringify(kAfter && { san: kAfter.history?.[0]?.san, turn: kAfter.turn, lastMove: kAfter.lastMove }));
+    ok('checkers: часы Фишера — добавка 3 с после хода белых', typeof kAfter?.clocks?.w === 'number' && kAfter.clocks.w > 5 * 60 * 1000, JSON.stringify(kAfter?.clocks));
+    // чёрные сдаются → победа белых, турнир завершён
+    const krs = await emitAck(kBlack.sock, 'game:action', { action: 'resign', data: {} });
+    ok('checkers: resign принят', krs?.ok === true, JSON.stringify(krs));
+    d = await waitDetails(tid, ck[0].cookie, x => x.status === 'finished', 'турнир шашек завершён');
+    const kfin = kWhite.events['game:public'].find((g: any) => g.status === 'finished');
+    ok('checkers: итог — «1–0», чемпион белые, reasonText в статистике', d.rounds[0].tables[0].scoreText === '1–0'
+      && part(d, kWhite.id).outPlace === 1 && part(d, kWhite.id).points === 1 && part(d, kBlack.id).points === 0
+      && kfin?.result?.winner === 'w' && kfin.result.reason === 'resign' && !!kfin.result.reasonText,
+      `${d.rounds[0].tables[0].scoreText} ${part(d, kWhite.id).points}/${part(d, kBlack.id).points} ${JSON.stringify(kfin?.result)}`);
+    // дружеская партия вне турнира: админ стартует комнату — состояние приходит один раз
+    const kf = await post('/api/admin/rooms', { gameModuleId: 'checkers', settings: { baseMinutes: 10, incrementSeconds: 5 } }, adminCk);
+    const kroom = kf.data.room;
+    const ku = await mkUsers(2, 'checkers');
+    await Promise.all(ku.map(connect));
+    for (const u of ku) await emitAck(u.sock, 'room:join', { code: kroom.joinCode });
+    const kstart = await post(`/api/admin/rooms/${kroom.id}/start`, {}, adminCk);
+    await sleep(300);
+    ok('checkers: обычная комната — админ-старт рассылает начальное состояние (один раз)', kstart.status === 200 && ku[0].events['game:public'].length === 1
+      && ku[0].events['game:public'][0]?.game === 'checkers', `count=${ku[0].events['game:public'].length}`);
   }
 
   // ================= 14. ТВ-эфир и живой список =================

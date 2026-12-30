@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { toast } from './Toast';
-import { CHESS_DEFAULTS, CHESS_TIME_PRESETS, chessSettingsFrom, formatTimeControl, type ChessSettings } from './ChessSettings';
+import { CHESS_DEFAULTS, CHESS_TIME_PRESETS, chessSettingsFrom, formatTimeControl, isDuelModule, type ChessSettings } from './ChessSettings';
 import { isAdminMockHash } from '../chessMock';
 import { api } from '../api';
 
@@ -24,6 +24,7 @@ const FORMATS: Array<{ id: Format; label: string; short: string; hint: string; f
 
 const GAME_META: Record<string, { icon: string; tag: string }> = {
   chess: { icon: '♞', tag: '2 игрока · партия на двух телефонах' },
+  checkers: { icon: '◉', tag: '2 игрока · русские шашки, взятие обязательно' },
   mountain_aul: { icon: '🏔', tag: '5–50 игроков за столом' },
 };
 
@@ -191,7 +192,8 @@ export function TournamentWizard({ modules, onCreated, onCancel }: { modules: an
   useEffect(() => { if (!moduleId && modules[0]) setModuleId(modules[0].id); }, [modules, moduleId]);
 
   const mod = modules.find((m: any) => m.id === moduleId);
-  const isChess = moduleId === 'chess';
+  const isChess = isDuelModule(moduleId);
+  const isCheckers = moduleId === 'checkers';
   const elim = isElim(format);
   const activePreset = CHESS_TIME_PRESETS.find(p => p.baseMinutes === chess.baseMinutes && p.incrementSeconds === chess.incrementSeconds);
   const fmt = FORMATS.find(f => f.id === format)!;
@@ -293,7 +295,7 @@ export function TournamentWizard({ modules, onCreated, onCancel }: { modules: an
         </Step>
 
         {isChess && (
-          <Step n={4} title="Партия" hint="Контроль времени и правила каждой партии турнира" done>
+          <Step n={4} title="Партия" hint={isCheckers ? 'Контроль времени и правила каждой партии шашек' : 'Контроль времени и правила каждой партии турнира'} done>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
               {CHESS_TIME_PRESETS.map(p => (
                 <ChoiceCard key={p.id} active={activePreset?.id === p.id && !customTime} onClick={() => { setChessField('baseMinutes', p.baseMinutes); setChessField('incrementSeconds', p.incrementSeconds); setCustomTime(false); }}
@@ -319,6 +321,7 @@ export function TournamentWizard({ modules, onCreated, onCancel }: { modules: an
                 ))}
               </div>
             )}
+            {!isCheckers && (
             <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <span style={{ fontSize: 12, opacity: 0.7 }}>Расстановка:</span>
               {([['standard', 'Классические шахматы'], ['960', 'Шахматы-960 · случайная расстановка']]).map(([v, l]) => (
@@ -329,6 +332,12 @@ export function TournamentWizard({ modules, onCreated, onCancel }: { modules: an
                 }}>{l}</button>
               ))}
             </div>
+            )}
+            {isCheckers && (
+              <div style={{ marginTop: 10, padding: '8px 12px', borderRadius: 10, background: 'color-mix(in srgb, var(--accent) 10%, transparent)', border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)', fontSize: 12, lineHeight: 1.5 }}>
+                <b>◉ Русские шашки:</b> взятие обязательно, бьём наибольшую связку, дамка ходит на любое число полей. Ничья — по соглашению, троекратному повторению или 15 ходам дамками без взятия.
+              </div>
+            )}
             <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
               <Switch checked={!!chess.tiebreak} disabled={!elim} onChange={v => setChessField('tiebreak', v)} icon="⚔"
                 label="Армагеддон при ничьей в сетке"
@@ -364,7 +373,7 @@ export function TournamentWizard({ modules, onCreated, onCancel }: { modules: an
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
             <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'var(--accent-soft, var(--surface))', color: 'var(--accent-ink, var(--accent))', border: '1px solid var(--accent)' }}>{mod?.name || 'Игра'}</span>
             <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'color-mix(in srgb, var(--violet) 18%, transparent)', color: 'var(--violet-light, var(--violet))', border: '1px solid var(--violet)' }}>{fmt.short}</span>
-            {isChess && <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'color-mix(in srgb, var(--orange) 18%, transparent)', color: 'var(--orange)', border: '1px solid var(--orange)' }}>⏱ {timeLabel}{chess.variant === '960' ? ' · 960' : ''}</span>}
+            {isChess && <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'color-mix(in srgb, var(--orange) 18%, transparent)', color: 'var(--orange)', border: '1px solid var(--orange)' }}>⏱ {timeLabel}{!isCheckers && chess.variant === '960' ? ' · 960' : ''}</span>}
             <span style={{ fontSize: 11, fontWeight: 800, padding: '3px 9px', borderRadius: 999, background: 'var(--surface)', border: '1px solid var(--border)' }}>
               {elim ? 'туры автоматически' : `${rounds} ${plural(rounds, 'тур', 'тура', 'туров')}`}
             </span>

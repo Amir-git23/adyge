@@ -17,6 +17,13 @@ const ROLE_COLOR: Record<string, string> = {
   mistress: '#ec4899', tamada: '#facc15', civilian: '#4ade80',
 };
 
+/** Названия игр для заголовков групп (гайды приходят с gameModuleId) */
+const GAME_TITLES: Record<string, string> = {
+  mountain_aul: 'Тайна горного аула',
+  chess: 'Шахматы',
+  checkers: 'Шашки',
+};
+
 export function GuidesScreen({ onBack, myRole }: { onBack?: () => void; myRole?: string | null }) {
   const [guides, setGuides] = useState<Guide[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,7 +32,8 @@ export function GuidesScreen({ onBack, myRole }: { onBack?: () => void; myRole?:
   const [openCode, setOpenCode] = useState<string | null>(null);
 
   useEffect(() => {
-    api('/api/guides?game=mountain_aul')
+    // все гайды платформы: «аул» (игра + роли), шахматы, шашки — ниже они группируются по игре
+    api('/api/guides')
       .then(d => setGuides(d.guides || []))
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -51,6 +59,17 @@ export function GuidesScreen({ onBack, myRole }: { onBack?: () => void; myRole?:
 
   const gameGuides = filtered.filter(g => g.kind === 'game');
   const roleGuides = filtered.filter(g => g.kind === 'role');
+  // гайды игр — группами по игре, в порядке первого появления
+  const gameGroups = useMemo(() => {
+    const order: string[] = [];
+    const byGame = new Map<string, Guide[]>();
+    for (const g of gameGuides) {
+      const key = g.gameModuleId || '';
+      if (!byGame.has(key)) { byGame.set(key, []); order.push(key); }
+      byGame.get(key)!.push(g);
+    }
+    return order.map(key => ({ key, title: GAME_TITLES[key] || key, guides: byGame.get(key)! }));
+  }, [gameGuides]);
 
   return (
     <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -95,9 +114,18 @@ export function GuidesScreen({ onBack, myRole }: { onBack?: () => void; myRole?:
 
       {loading && <div style={{ opacity: 0.6, padding: 20, textAlign: 'center' }}>Загрузка гайдов…</div>}
 
-      {!loading && gameGuides.map(g => (
-        <GuideCard key={g.code} guide={g} open={openCode === g.code}
-          onToggle={() => setOpenCode(openCode === g.code ? null : g.code)} />
+      {!loading && gameGroups.map(group => (
+        <div key={group.key || 'other'} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {group.title && (
+            <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, textTransform: 'uppercase', marginTop: 6 }}>
+              {group.title}
+            </div>
+          )}
+          {group.guides.map(g => (
+            <GuideCard key={g.code} guide={g} open={openCode === g.code}
+              onToggle={() => setOpenCode(openCode === g.code ? null : g.code)} />
+          ))}
+        </div>
       ))}
 
       {!loading && roleGuides.length > 0 && (

@@ -55,7 +55,9 @@ const PHASE_META: Record<string, { label: string; icon: string; night?: boolean 
   finished: { label: 'Партия окончена', icon: '🏁' },
 };
 
-const GAME_ICONS: Record<string, string> = { chess: '♞', mountain_aul: '🏔' };
+const GAME_ICONS: Record<string, string> = { chess: '♞', checkers: '◉', mountain_aul: '🏔' };
+/** Партии один на один (шахматы, шашки): доски с белыми/чёрными, контроль времени, счёт 1–0 */
+const isDuelModule = (id: string | null | undefined): boolean => id === 'chess' || id === 'checkers';
 const gameIcon = (id: string) => GAME_ICONS[id] || '🎲';
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -87,13 +89,13 @@ interface ResultItem { key: string; roundNumber: number; tableNumber: number; te
 
 function collectResults(t: any): ResultItem[] {
   const out: ResultItem[] = [];
-  const isChess = t?.gameModuleId === 'chess';
+  const isDuel = isDuelModule(t?.gameModuleId);
   for (const r of t?.rounds || []) {
     for (const tb of r.tables || []) {
       if (tb.status !== 'finished' || !tb.players?.length) continue;
       let text = '';
       let tone: ResultItem['tone'] = 'win';
-      if (isChess && tb.players.length === 2) {
+      if (isDuel && tb.players.length === 2) {
         const [a, b] = tb.players;
         text = `${a.nickname} ${tb.scoreText || '—'} ${b.nickname}`;
         tone = a.draw || b.draw || (a.place === b.place) ? 'draw' : 'win';
@@ -104,7 +106,7 @@ function collectResults(t: any): ResultItem[] {
         else text = `Стол ${tb.tableNumber}: сыгран`;
         tone = winners.length > 1 ? 'draw' : 'win';
       }
-      if (isChess) text = `Стол ${tb.tableNumber}: ${text}`;
+      if (isDuel) text = `Стол ${tb.tableNumber}: ${text}`;
       out.push({ key: `${r.roundNumber}-${tb.id}`, roundNumber: r.roundNumber, tableNumber: tb.tableNumber, text, tone });
     }
   }
@@ -231,7 +233,7 @@ function CompactBoardCard({ board, index, active, onPick, onOpen }: {
       <div style={{ display: 'flex', gap: v(12), alignItems: 'center' }}>
         <div style={{ position: 'relative', flexShrink: 0, alignSelf: 'center' }}>
           {pub?.board ? (
-            <MiniBoard board={pub.board} size={size} lastMove={pub.lastMove} checkSquare={pub.check ? pub.checkSquare : null} />
+            <MiniBoard board={pub.board} size={size} lastMove={pub.lastMove} checkSquare={pub.check ? pub.checkSquare : null} checkers={pub?.game === 'checkers'} />
           ) : (
             <div style={{ width: size, height: size, borderRadius: 8, opacity: 0.35, background: 'repeating-conic-gradient(#c9a56f 0% 25%, #7a5232 0% 50%) 50% / 25% 25%' }} />
           )}
@@ -305,7 +307,7 @@ function FeaturedBoard({ board, onOpen, auto, onToggleAuto, canOpen }: {
           <BoardPlayerRow color="w" name={board.white?.nickname} pub={pub} />
           <div key={`b-${board?.tableId ?? 'none'}`} style={{ alignSelf: 'center', position: 'relative', animation: 'trn-pop 0.5s ease-out both' }}>
             {pub?.board ? (
-              <MiniBoard board={pub.board} size={size} lastMove={pub.lastMove} checkSquare={pub.check ? pub.checkSquare : null} />
+              <MiniBoard board={pub.board} size={size} lastMove={pub.lastMove} checkSquare={pub.check ? pub.checkSquare : null} checkers={pub?.game === 'checkers'} />
             ) : (
               <div style={{
                 width: size, height: size, borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -344,7 +346,7 @@ function StandingsPanel({ t }: { t: any }) {
   const hasBracket = !!t?.bracket && Array.isArray(t.bracket.matches) && t.bracket.matches.length > 0;
   const participants: any[] = t?.participants || [];
   const byId = new Map<number, any>(participants.map((p: any) => [p.userId, p]));
-  const isChess = t?.gameModuleId === 'chess';
+  const isDuel = isDuelModule(t?.gameModuleId);
   const draws = participants.some((p: any) => (p.draws || 0) > 0);
   const roundsArr = Array.from(new Set<number>(((t?.bracket?.matches || []) as any[]).map((m: any) => m.roundNumber))).sort((a, b) => a - b);
 
@@ -367,7 +369,7 @@ function StandingsPanel({ t }: { t: any }) {
       {(!hasBracket || tab === 'table') && (
         <div className="trn-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: v(6) }}>
           <div style={{ display: 'grid', gridTemplateColumns: `${v(54)} 1fr ${v(70)} ${v(96)}`, gap: v(8), fontSize: v(18), opacity: 0.55, padding: `0 ${v(10)}`, fontWeight: 700 }}>
-            <span>#</span><span>Игрок</span><span style={{ textAlign: 'right' }}>Очки</span><span style={{ textAlign: 'right' }}>{isChess ? 'Б/Ч' : 'В-Н-П'}</span>
+            <span>#</span><span>Игрок</span><span style={{ textAlign: 'right' }}>Очки</span><span style={{ textAlign: 'right' }}>{isDuel ? 'Б/Ч' : 'В-Н-П'}</span>
           </div>
           {participants.map((p: any, i: number) => {
             const rank = p.eliminated ? null : (p.rank ?? i + 1);
@@ -387,7 +389,7 @@ function StandingsPanel({ t }: { t: any }) {
                 </span>
                 <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 800, color: medal ? '#fde68a' : 'var(--tv-accent)' }}>{fmtPts(p.points)}</span>
                 <span style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', opacity: 0.75, fontSize: v(19) }}>
-                  {isChess ? `⬜${p.whiteCount || 0} ⬛${p.blackCount || 0}` : `${p.wins || 0}${draws ? `-${p.draws || 0}` : ''}-${p.losses || 0}`}
+                  {isDuel ? `⬜${p.whiteCount || 0} ⬛${p.blackCount || 0}` : `${p.wins || 0}${draws ? `-${p.draws || 0}` : ''}-${p.losses || 0}`}
                 </span>
               </div>
             );
@@ -452,7 +454,7 @@ function DraftScreen({ t, playUrl }: { t: any; playUrl: string | null }) {
         <div style={{ display: 'flex', gap: v(12), flexWrap: 'wrap', alignItems: 'center' }}>
           <Badge tone="accent">{gameIcon(t.gameModuleId)} {t.gameName}</Badge>
           <Badge tone="violet">{t.formatLabel}</Badge>
-          {isChessT(t) && <Badge tone="gold">⏱ {chessLabel(t)}</Badge>}
+          {isDuelT(t) && <Badge tone="gold">⏱ {duelLabel(t)}</Badge>}
           <Badge tone="blue">{t.roundsPlanned} {plural(t.roundsPlanned, 'тур', 'тура', 'туров')}</Badge>
         </div>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: v(14), marginTop: v(10) }}>
@@ -482,8 +484,8 @@ function DraftScreen({ t, playUrl }: { t: any; playUrl: string | null }) {
   );
 }
 
-const isChessT = (t: any) => t?.gameModuleId === 'chess';
-function chessLabel(t: any) {
+const isDuelT = (t: any) => isDuelModule(t?.gameModuleId);
+function duelLabel(t: any) {
   const s = t?.settings || {};
   const b = Number(s.baseMinutes) || 0, i = Number(s.incrementSeconds) || 0;
   const tc = !b && !i ? 'Без часов' : `${b}+${i}`;
@@ -500,9 +502,9 @@ function plural(n: number, one: string, few: string, many: string) {
 
 function RoundIntro({ t, boards }: { t: any; boards: any | null }) {
   const list: any[] = Array.isArray(boards?.boards) ? boards.boards : [];
-  const isChess = isChessT(t);
+  const isDuel = isDuelT(t);
   const pairs = list.map(b => {
-    if (isChess && b.white && b.black) return `${b.white.nickname} — ${b.black.nickname}`;
+    if (isDuel && b.white && b.black) return `${b.white.nickname} — ${b.black.nickname}`;
     const n = b.players?.length || 0;
     return `${n} ${plural(n, 'игрок', 'игрока', 'игроков')}: ${(b.players || []).slice(0, 4).map((p: any) => p.nickname).join(', ')}${n > 4 ? '…' : ''}`;
   });
@@ -583,7 +585,7 @@ function ChampionOverlay({ t }: { t: any }) {
 
 export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onSelectRoom, onClose }: TournamentTvProps) {
   const list: any[] = Array.isArray(boards?.boards) ? boards.boards : [];
-  const isChess = isChessT(t);
+  const isDuel = isDuelT(t);
   const [featuredId, setFeaturedId] = useState<number | null>(null);
   const pinnedUntilRef = useRef<number>(0);
   const [auto, setAuto] = useState(true);
@@ -600,18 +602,18 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
   const playing = list.filter(b => b?.status === 'playing' && b?.public && b.public.status !== 'finished');
   const done = list.filter(b => b?.status === 'finished' || b?.public?.status === 'finished' || b?.public?.phase === 'finished');
   const featured = useMemo(() => {
-    if (!isChess) return null;
+    if (!isDuel) return null;
     if (featuredId != null) {
       const f = list.find(b => b?.tableId === featuredId);
       if (f) return f;
     }
     return pickTense(playing, null) || list.find(b => b?.public) || list[0] || null;
-  }, [isChess, featuredId, boards]);
+  }, [isDuel, featuredId, boards]);
   const results = useMemo(() => collectResults(t), [t]);
 
   // Автопереключение главной доски каждые 12 с — на самую напряжённую (шах, меньше всех времени)
   useEffect(() => {
-    if (!isChess || !auto) return;
+    if (!isDuel || !auto) return;
     const timer = setInterval(() => {
       if (Date.now() < pinnedUntilRef.current) return;
       const cur = boardsRef.current;
@@ -620,7 +622,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
       if (next && next.tableId !== featuredId) setFeaturedId(next.tableId);
     }, 12000);
     return () => clearInterval(timer);
-  }, [isChess, auto, featuredId]);
+  }, [isDuel, auto, featuredId]);
 
   // Начало тура: заставка с парами + голос ведущего
   useEffect(() => {
@@ -639,7 +641,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
     const speech = setTimeout(() => {
       const listNow = boardsRef.current;
       let text = `Тур ${t.currentRound}.`;
-      if (isChess) {
+      if (isDuel) {
         const pairs = listNow.filter(b => b.white && b.black);
         text += ' ' + pairs.slice(0, 4).map(b => `Стол ${b.tableNumber}: ${b.white.nickname} против ${b.black.nickname}`).join('. ');
         if (pairs.length > 4) text += `. И ещё ${pairs.length - 4} ${plural(pairs.length - 4, 'стол', 'стола', 'столов')}.`;
@@ -650,7 +652,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
       speak(text, { interrupt: true });
     }, 1500);
     return () => { clearTimeout(timer); clearTimeout(speech); };
-  }, [t?.id, t?.status, t?.currentRound, isChess]);
+  }, [t?.id, t?.status, t?.currentRound, isDuel]);
 
   // Новые результаты: объявляем голосом (только появившиеся, не старые при загрузке)
   useEffect(() => {
@@ -665,7 +667,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
         const tb = r?.tables?.find((x: any) => x.id === id);
         if (tb) {
           let text = `Стол ${tb.tableNumber}: `;
-          if (isChess && tb.players?.length === 2) {
+          if (isDuel && tb.players?.length === 2) {
             const [a, b] = tb.players;
             const aWin = a.place === 1 && !a.draw, bWin = b.place === 1 && !b.draw;
             text += aWin && !bWin ? `${a.nickname} побеждает ${b.nickname}` : bWin && !aWin ? `${b.nickname} побеждает ${a.nickname}` : `ничья, ${a.nickname} и ${b.nickname}`;
@@ -714,7 +716,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
         <span style={{ fontFamily: FONT_DISPLAY, fontSize: v(42), fontWeight: 700, lineHeight: 1.1, minWidth: 0, flex: '0 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
         <Badge tone="accent">{gameIcon(t.gameModuleId)} {t.gameName}</Badge>
         <Badge tone="violet">{t.formatLabel}</Badge>
-        {isChess && <Badge tone="gold">⏱ {chessLabel(t)}</Badge>}
+        {isDuel && <Badge tone="gold">⏱ {duelLabel(t)}</Badge>}
         {t.status === 'active' && (
           <>
             <Badge tone="red"><span style={{ animation: 'trn-live 1.4s ease-in-out infinite' }}>●</span> тур {t.currentRound} / {totalRounds ?? '—'}</Badge>
@@ -737,7 +739,7 @@ export function TournamentBroadcast({ tournament: t, boards, sideW, playUrl, onS
       ) : (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: v(18) }}>
           {/* Центр: доски / столы */}
-          {isChess ? (
+          {isDuel ? (
             <>
               <FeaturedBoard
                 board={featured}

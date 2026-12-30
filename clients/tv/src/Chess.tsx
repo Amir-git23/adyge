@@ -1,17 +1,24 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { speak } from './speech';
 import { resolveAssetUrl } from './api';
+import { CheckersDisc, CheckersIcon, type CheckersPiece } from './pieces';
 
 // ============================================================
-//  ТВ-ЭКРАН «Шахматы» — витрина партии на большом общем экране.
+//  ТВ-ЭКРАН «Шахматы» / «Шашки» — витрина партии на большом общем экране.
 //  Данные — контракт agent-ctx/3-chess-contract.md: §1 (публичное
-//  состояние + события game:event) и §3 (обзор «tournament:boards»).
+//  состояние + события game:event) и §3 (обзор «tournament:boards»);
+//  шашки присылают ту же форму (agent-ctx/5-checkers-contract.md) и
+//  отличаются полем game === 'checkers': другие фигуры-кружки,
+//  «Взятие обязательно» и баннеры «Дамка!» / «Взято N!».
 //  Раскладка: шапка → панель чёрных → доска → панель белых,
 //  справа — список ходов. Всё в vmin-масштабе (1920×1080 → 1280×720).
 // ============================================================
 
 type Color = 'w' | 'b';
 type Tone = 'red' | 'gold' | 'blue';
+
+/** Шашки: поле game публичного состояния надёжнее room.gameModuleId (после перезагрузки ТВ комната приходит раньше партии) */
+const isCheckersGame = (game: any, room: any): boolean => game?.game === 'checkers' || (!game && room?.gameModuleId === 'checkers');
 
 // vmin-масштаб: значения заданы для 1920×1080 (1vmin = 10.8px)
 export const v = (px: number): string => `${(px / 10.8).toFixed(3)}vmin`;
@@ -284,18 +291,26 @@ function BoardGrid({ flipped }: { flipped: boolean }) {
   return cells;
 }
 
-function ChessBoard({ board, size, flipped, lastMove, checkSquare, slides }: {
+function ChessBoard({ board, size, flipped, lastMove, checkSquare, slides, checkers }: {
   board: any[] | null | undefined; size: number; flipped: boolean;
-  lastMove?: { from: number; to: number } | null; checkSquare?: number | null; slides?: Slides | null;
+  lastMove?: { from: number; to: number; path?: number[] } | null; checkSquare?: number | null; slides?: Slides | null;
+  /** шашки: вместо глифов — кружки, последний ход подсвечивается по всему пути взятия */
+  checkers?: boolean;
 }) {
   if (!size) return null;
   const pad = Math.round(size * 0.052);
   const inner = size - pad * 2;
   const cell = inner / 8;
   const fontSize = Math.round(cell * 0.86);
+  const discSize = Math.round(cell * 0.8);
   const coordSize = Math.max(11, Math.round(cell * 0.3));
   const cells = BoardGrid({ flipped });
   const sqOf = (row: number, col: number) => cells[row * 8 + col];
+  const lastPath = checkers && Array.isArray(lastMove?.path) ? lastMove!.path : [];
+  const isLastSq = (sq: number) => !!lastMove && (sq === lastMove.from || sq === lastMove.to || lastPath.includes(sq));
+  const pieceView = (p: string) => checkers
+    ? <CheckersDisc piece={p as CheckersPiece} size={discSize} />
+    : <span style={pieceStyle(p, fontSize)}>{GLYPH[p] || ''}</span>;
   // сетки лежат во внутреннем контейнере (он уже стоит внутри padding рамки)
   const grid: CSSProperties = {
     position: 'absolute', inset: 0,
@@ -318,7 +333,7 @@ function ChessBoard({ board, size, flipped, lastMove, checkSquare, slides }: {
         <div style={grid}>
           {cells.map(sq => {
             const light = (sq % 8 + Math.floor(sq / 8)) % 2 === 1; // a1 — тёмная
-            const isLast = !!lastMove && (sq === lastMove.from || sq === lastMove.to);
+            const isLast = isLastSq(sq);
             return (
               <div key={sq} style={{ position: 'relative', background: light ? SQ_LIGHT : SQ_DARK }}>
                 {isLast && <div style={{ position: 'absolute', inset: 0, background: LAST_MOVE_TINT }} />}
@@ -334,7 +349,7 @@ function ChessBoard({ board, size, flipped, lastMove, checkSquare, slides }: {
             if (idx < 0) return null;
             return (
               <div key={`${g.sq}-${slides.seq}-g`} style={{ gridArea: `${Math.floor(idx / 8) + 1} / ${idx % 8 + 1}`, display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'chess-ghost 260ms ease-out forwards' }}>
-                <span style={pieceStyle(g.piece, fontSize)}>{GLYPH[g.piece]}</span>
+                {pieceView(g.piece)}
               </div>
             );
           })}
@@ -355,7 +370,7 @@ function ChessBoard({ board, size, flipped, lastMove, checkSquare, slides }: {
                   ['--sx' as any]: `${slide.dx * 100}%`, ['--sy' as any]: `${slide.dy * 100}%`,
                 } : {}),
               }}>
-                <span style={pieceStyle(p, fontSize)}>{GLYPH[p] || ''}</span>
+                {pieceView(p)}
               </div>
             );
           })}
@@ -372,23 +387,24 @@ function ChessBoard({ board, size, flipped, lastMove, checkSquare, slides }: {
   );
 }
 
-/** Мини-доска для обзора турнира: белые всегда снизу */
-export function MiniBoard({ board, size, lastMove, checkSquare }: { board: any[] | null | undefined; size: number; lastMove?: { from: number; to: number } | null; checkSquare?: number | null }) {
+/** Мини-доска для обзора турнира: белые всегда снизу; `checkers` — рисовать кружки шашек */
+export function MiniBoard({ board, size, lastMove, checkSquare, checkers }: { board: any[] | null | undefined; size: number; lastMove?: { from: number; to: number; path?: number[] } | null; checkSquare?: number | null; checkers?: boolean }) {
   if (!size || size < 8) return null;
   const cell = size / 8;
   const fontSize = Math.round(cell * 0.84);
   const cells = BoardGrid({ flipped: false });
+  const lastPath = checkers && Array.isArray(lastMove?.path) ? lastMove!.path : [];
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', width: size, height: size, borderRadius: 8, overflow: 'hidden', boxShadow: '0 0 0 2px rgba(18,9,3,0.9), 0 10px 26px rgba(0,0,0,0.45)' }}>
       {cells.map(sq => {
         const light = (sq % 8 + Math.floor(sq / 8)) % 2 === 1;
         const p = board?.[sq];
-        const isLast = !!lastMove && (sq === lastMove.from || sq === lastMove.to);
+        const isLast = !!lastMove && (sq === lastMove.from || sq === lastMove.to || lastPath.includes(sq));
         return (
           <div key={sq} style={{ position: 'relative', background: light ? SQ_LIGHT : SQ_DARK, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {isLast && <div style={{ position: 'absolute', inset: 0, background: LAST_MOVE_TINT }} />}
             {checkSquare === sq && <div style={{ position: 'absolute', inset: 0, background: CHECK_GLOW }} />}
-            {p && <span style={pieceStyle(p, fontSize)}>{GLYPH[p] || ''}</span>}
+            {p && (checkers ? <CheckersDisc piece={p as CheckersPiece} size={Math.round(cell * 0.8)} /> : <span style={pieceStyle(p, fontSize)}>{GLYPH[p] || ''}</span>)}
           </div>
         );
       })}
@@ -429,15 +445,18 @@ function Clock({ ms, active, finished }: { ms: number | null; active: boolean; f
   );
 }
 
-function PlayerPanel({ color, name, player, clockMs, active, captured, advantage, finished }: {
+function PlayerPanel({ color, name, player, clockMs, active, captured, advantage, finished, checkers }: {
   color: Color; name: string; player: any; clockMs: number | null; active: boolean;
-  captured: string[] | null | undefined; advantage: number; finished: boolean;
+  /** шахматы — список взятых фигур; шашки — число взятых шашек */
+  captured: string[] | number | null | undefined; advantage: number; finished: boolean; checkers?: boolean;
 }) {
   const label = color === 'w' ? 'Белые' : 'Чёрные';
   const title = player?.titleText || player?.titleName || null;
   const titleColor = player?.titleColor || player?.titleRarityColor || '#facc15';
   const rating = typeof player?.rating === 'number' ? player.rating : null;
   const list = Array.isArray(captured) ? captured : [];
+  const takenCount = typeof captured === 'number' ? captured : 0;
+  const takenPiece: CheckersPiece = color === 'w' ? 'b' : 'w';
   return (
     <div style={{
       position: 'relative', height: v(104), flexShrink: 0, display: 'flex', alignItems: 'center', gap: v(18),
@@ -472,11 +491,16 @@ function PlayerPanel({ color, name, player, clockMs, active, captured, advantage
           }}>{rating !== null ? `⚑ ${rating}` : label}</span>
         </div>
       </div>
-      {/* взятые фигуры + перевес */}
+      {/* взятые фигуры + перевес (в шашках — кружки взятых шашек) */}
       <div style={{ flex: '1 1 auto', minWidth: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: v(6), overflow: 'hidden', padding: `0 ${v(10)}` }}>
-        {list.map((p, i) => (
-          <span key={i} style={{ ...pieceStyle(p, vpx(40)), fontSize: v(38), lineHeight: 1, flexShrink: 0 }}>{GLYPH[p] || ''}</span>
-        ))}
+        {checkers
+          ? Array.from({ length: Math.min(12, takenCount) }, (_, i) => (
+              <span key={i} style={{ flexShrink: 0, opacity: i >= takenCount - 1 ? 1 : 0.92 }}><CheckersDisc piece={takenPiece} size={vpx(34)} /></span>
+            ))
+          : list.map((p, i) => (
+              <span key={i} style={{ ...pieceStyle(p, vpx(40)), fontSize: v(38), lineHeight: 1, flexShrink: 0 }}>{GLYPH[p] || ''}</span>
+            ))}
+        {checkers && takenCount > 0 && <span style={{ fontSize: v(26), fontWeight: 800, color: '#fde68a', marginLeft: v(4), whiteSpace: 'nowrap' }}>×{takenCount}</span>}
         {advantage > 0 && <span style={{ fontSize: v(26), fontWeight: 800, color: '#fbbf24', marginLeft: v(6) }}>+{advantage}</span>}
       </div>
       <Clock ms={clockMs} active={active} finished={finished} />
@@ -486,8 +510,10 @@ function PlayerPanel({ color, name, player, clockMs, active, captured, advantage
 
 // ─── Список ходов ──────────────────────────────────────────────────────────
 
-function MoveList({ history, turn, label, drawOffer, finished }: {
+function MoveList({ history, turn, label, drawOffer, finished, hint }: {
   history: any[] | null | undefined; turn: Color; label: string; drawOffer: any; finished: boolean;
+  /** подсказка под пустым списком (у шашек — про обязательное взятие) */
+  hint?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const list = Array.isArray(history) ? history : [];
@@ -500,10 +526,12 @@ function MoveList({ history, turn, label, drawOffer, finished }: {
   const lastIdx = list.length - 1;
   const sanStyle = (h: any, idx: number): CSSProperties => {
     const latest = !finished && idx === lastIdx;
+    // запись взятия в шашках — через двоеточие («f4:d6:b4»), у шахмат фигура в san — заглавная буква x
+    const isCapture = typeof h?.san === 'string' && (h.san.includes(':') || /x|×/.test(h.san));
     return {
       display: 'flex', alignItems: 'baseline', gap: v(8), minWidth: 0, padding: `0 ${v(10)}`, borderRadius: 8, lineHeight: `${v(32)}`,
       fontWeight: latest ? 800 : 600,
-      color: latest ? 'var(--tv-accent)' : 'var(--tv-text)',
+      color: latest ? 'var(--tv-accent)' : isCapture ? '#fde68a' : 'var(--tv-text)',
       background: latest ? 'color-mix(in srgb, var(--tv-accent) 22%, transparent)' : 'transparent',
       whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
     };
@@ -515,7 +543,7 @@ function MoveList({ history, turn, label, drawOffer, finished }: {
         <div style={{ fontSize: v(22), color: 'var(--tv-text-dim)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{label}</div>
       </div>
       <div ref={scrollRef} className="tv-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: `0 ${v(14)}` }}>
-        {rows.length === 0 && <div style={{ opacity: 0.55, fontSize: v(26), padding: v(10) }}>Первый ход за белыми</div>}
+        {rows.length === 0 && <div style={{ opacity: 0.55, fontSize: v(26), padding: v(10) }}>{hint || 'Первый ход за белыми'}</div>}
         {rows.map((r, ri) => {
           const wIdx = ri * 2, bIdx = ri * 2 + 1;
           return (
@@ -746,7 +774,7 @@ function BoardCard({ board, index, onSelect }: { board: any; index: number; onSe
       <BoardPlayerRow color="w" name={board?.white?.nickname} pub={pub} />
       <div style={{ alignSelf: 'center', position: 'relative' }}>
         {pub?.board ? (
-          <MiniBoard board={pub.board} size={miniSize} lastMove={pub.lastMove} checkSquare={pub.check ? pub.checkSquare : null} />
+          <MiniBoard board={pub.board} size={miniSize} lastMove={pub.lastMove} checkSquare={pub.check ? pub.checkSquare : null} checkers={pub?.game === 'checkers'} />
         ) : (
           <div style={{ width: miniSize, height: miniSize, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'repeating-conic-gradient(#c9a56f 0% 25%, #7a5232 0% 50%) 50% / 25% 25%', opacity: 0.35, fontSize: v(26), color: '#fff', textShadow: '0 1px 4px #000' }}>
             Партия не начата
@@ -879,6 +907,7 @@ export function ChessTvScreen({ room, game, lastEvent, sidebarOpen, boards, over
   }
 
   // ── События партии: звуки и баннеры
+  const checkers = isCheckersGame(game, room);
   const evSeq = lastEvent?.seq;
   useEffect(() => {
     const ev = lastEvent;
@@ -888,12 +917,25 @@ export function ChessTvScreen({ room, game, lastEvent, sidebarOpen, boards, over
       case 'move':
         if (sfxOn) chessSfx(d.captured ? 'capture' : 'move');
         if (d.check) announceCheck();
+        // шашки: длинное взятие (в событии — число побитых шашек) — целая связка на экране
+        if (checkers && typeof d.captured === 'number' && d.captured >= 2) {
+          showBanner(`Взято ${d.captured.length}!`, 'gold', 1800);
+          if (voiceOn) speak(`Взято ${d.captured.length}`, { interrupt: true });
+        }
         break;
       case 'check':
         announceCheck();
         break;
       case 'checkmate':
         showBanner('Мат!', 'gold', 2400);
+        break;
+      case 'promotion':
+        // шашки: простая дошла до последнего ряда и стала дамкой
+        if (checkers) {
+          showBanner('Дамка!', 'gold', 2000);
+          if (sfxOn) chessSfx('capture');
+          if (voiceOn) speak('Дамка', { interrupt: true });
+        }
         break;
       case 'draw_offered':
         showBanner(`${d.byColor === 'w' ? 'Белые' : 'Чёрные'} предлагают ничью`, 'blue', 2600);
@@ -948,12 +990,18 @@ export function ChessTvScreen({ room, game, lastEvent, sidebarOpen, boards, over
   const blackName = black?.nickname || rp(black?.userId)?.nickname || '';
   const tournament = game?.tournament || (room?.settings?.tournamentId ? { id: room.settings.tournamentId, roundNumber: room.settings.roundNumber, tableNumber: room.settings.tableNumber } : null);
   const tcLabel = timeControlLabel(game, room);
-  const capturedW: string[] = Array.isArray(game?.captured?.w) ? game.captured.w : [];
-  const capturedB: string[] = Array.isArray(game?.captured?.b) ? game.captured.b : [];
-  const matW = typeof game?.material?.w === 'number' ? game.material.w : 0;
-  const matB = typeof game?.material?.b === 'number' ? game.material.b : 0;
+  // шахматы: captured — списки фигур; шашки: captured — числа взятых шашек (captured.w — сколько взяли белые)
+  const capturedW: string[] | number = checkers
+    ? Number(game?.captured?.w ?? 0)
+    : Array.isArray(game?.captured?.w) ? game.captured.w : [];
+  const capturedB: string[] | number = checkers
+    ? Number(game?.captured?.b ?? 0)
+    : Array.isArray(game?.captured?.b) ? game.captured.b : [];
+  const matW = typeof game?.material?.w === 'number' ? game.material.w : (checkers ? Number(capturedW) : 0);
+  const matB = typeof game?.material?.b === 'number' ? game.material.b : (checkers ? Number(capturedB) : 0);
   const advantage = matW - matB;
   const checkSquare = game?.check ? (typeof game.checkSquare === 'number' ? game.checkSquare : kingSquare(board, turn)) : null;
+  const mustCapture = checkers && game?.mustCapture === true && !finished;
   const sideW = sidebarOpen ? 424 : 0;
   const open = !!overviewOpen;
 
@@ -967,12 +1015,14 @@ export function ChessTvScreen({ room, game, lastEvent, sidebarOpen, boards, over
 
       {/* ===== Шапка ===== */}
       <div style={{ display: 'flex', alignItems: 'center', gap: v(14), height: v(66), flexShrink: 0, minWidth: 0 }}>
-        <span style={pieceStyle('N', vpx(52))}>♞&#xFE0E;</span>
-        <div style={{ fontFamily: FONT_DISPLAY, fontSize: v(50), fontWeight: 700, letterSpacing: 2, whiteSpace: 'nowrap' }}>Шахматы</div>
+        {checkers ? <CheckersIcon size={vpx(50)} /> : <span style={pieceStyle('N', vpx(52))}>♞&#xFE0E;</span>}
+        <div style={{ fontFamily: FONT_DISPLAY, fontSize: v(50), fontWeight: 700, letterSpacing: 2, whiteSpace: 'nowrap' }}>{checkers ? 'Шашки' : 'Шахматы'}</div>
         {game?.variant === '960' || room?.settings?.variant === '960' ? <Badge tone="violet">Chess960</Badge> : null}
         {tournament && <Badge tone="gold">Турнир · тур {tournament.roundNumber ?? '—'} · стол {tournament.tableNumber ?? '—'}</Badge>}
         {(game?.tiebreak || room?.settings?.tiebreak) && <Badge tone="red">Армагеддон · тай-брейк</Badge>}
         <Badge tone="dim">{tcLabel}</Badge>
+        {/* шашки: у стороны, которой ходить, все ходы — взятия (правило большинства) */}
+        {mustCapture && <Badge tone="gold">⚡ Взятие обязательно</Badge>}
         {game?.drawOffer && !finished && (
           <Badge tone="blue">{game.drawOffer.byColor === 'w' ? 'Белые' : 'Чёрные'} предлагают ничью</Badge>
         )}
@@ -991,16 +1041,17 @@ export function ChessTvScreen({ room, game, lastEvent, sidebarOpen, boards, over
       <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: v(24), minWidth: 0 }}>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: v(10), position: 'relative' }}>
           <PlayerPanel color="b" name={blackName} player={rp(black?.userId)} clockMs={clocks.b} active={!finished && turn === 'b'}
-            captured={capturedB} advantage={-advantage} finished={finished} />
+            captured={capturedB} advantage={-advantage} finished={finished} checkers={checkers} />
           <div ref={areaRef} style={{ flex: 1, minHeight: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-            <ChessBoard board={board} size={boardSize} flipped={flipped} lastMove={game?.lastMove} checkSquare={checkSquare} slides={slides} />
+            <ChessBoard board={board} size={boardSize} flipped={flipped} lastMove={game?.lastMove} checkSquare={checkSquare} slides={slides} checkers={checkers} />
             <Banner banner={banner} />
           </div>
           <PlayerPanel color="w" name={whiteName} player={rp(white?.userId)} clockMs={clocks.w} active={!finished && turn === 'w'}
-            captured={capturedW} advantage={advantage} finished={finished} />
+            captured={capturedW} advantage={advantage} finished={finished} checkers={checkers} />
         </div>
         <div style={{ width: v(372), flexShrink: 0, minHeight: 0 }}>
-          <MoveList history={history} turn={turn} label={tcLabel} drawOffer={game?.drawOffer} finished={finished} />
+          <MoveList history={history} turn={turn} label={tcLabel} drawOffer={game?.drawOffer} finished={finished}
+            hint={checkers ? 'Первый ход за белыми · взятие обязательно' : undefined} />
         </div>
       </div>
 

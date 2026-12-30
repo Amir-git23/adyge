@@ -320,9 +320,11 @@ export function setupWS(httpServer: HttpServer) {
       }
     });
 
+    // Подписки независимы: комната стола (room:*) и обзор турнира (tournament:*) живут рядом —
+    // экран партии с открытым обзором «Доски турнира» должен получать и ходы комнаты, и сводку досок.
     socket.on('tv:subscribe', (payload: { roomId?: number | null }, ack?: (r: any) => void) => {
       for (const r of socket.rooms) {
-        if (r.startsWith('room:') || r.startsWith('tournament:')) socket.leave(r);
+        if (r.startsWith('room:')) socket.leave(r);
       }
       if (payload?.roomId) {
         const state = getRoomPublicState(payload.roomId);
@@ -342,9 +344,11 @@ export function setupWS(httpServer: HttpServer) {
     // ==================== ТВ-ОБЗОР ТУРНИРА (все доски текущего тура) ====================
     // tournamentId: null — отключиться от обзора. Дальше доски обновляются сами:
     // событие tournament:boards приходит при каждом обновлении любой доски тура.
+    // Выход из эфира (tournamentId: null) НЕ отписывает от комнаты: иначе экран стола,
+    // открытый кнопкой «Открыть стол на ТВ», замирал на снимке момента подписки
     socket.on('tv:tournament', (payload: { tournamentId?: number | null }, ack?: (r: any) => void) => {
       for (const r of socket.rooms) {
-        if (r.startsWith('tournament:') || r.startsWith('room:')) socket.leave(r);
+        if (r.startsWith('tournament:')) socket.leave(r);
       }
       const tournamentId = Number(payload?.tournamentId);
       let boards: any = null;

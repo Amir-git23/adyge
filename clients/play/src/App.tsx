@@ -14,6 +14,7 @@ import { CollectiveCeremonyModal } from './components/CollectiveCeremonyModal';
 import { AreaChart, MiniBarChart, Sparkline } from './components/charts';
 import { MountainAulPhone } from './MountainAul';
 import { ChessPhone, ChessLobbyCard, chessSoundForEvent } from './Chess';
+import { CheckersPhone, CheckersLobbyCard, CheckersDisc } from './Checkers';
 import { GuidesScreen } from './screens/GuidesScreen';
 import { MatchAwardsModal } from './components/MatchAwards';
 import { Icon } from './icons';
@@ -27,7 +28,9 @@ interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achieveme
 // Базовые реакции — бесплатны у всех (совпадает с FREE_EMOTES на сервере)
 const DEFAULT_EMOTES = ['😀', '😂', '😢', '🔥', '👍', '❤️', '😱', '👏'];
 // Имена игр для списка турниров: /api/tournaments отдаёт только id модуля
-const GAME_NAMES: Record<string, string> = { chess: 'Шахматы', mountain_aul: 'Тайна горного аула' };
+const GAME_NAMES: Record<string, string> = { chess: 'Шахматы', checkers: 'Шашки', mountain_aul: 'Тайна горного аула' };
+/** Партия один на один (шахматы, шашки): экран партии, цвета, контроль времени, ничья/сдача */
+const isDuelModule = (gameModuleId: string | null | undefined): boolean => gameModuleId === 'chess' || gameModuleId === 'checkers';
 const gameNameOf = (id: string, fallback?: string) => fallback || GAME_NAMES[id] || id;
 
 function buildTheme(ed: Record<string, any>, gameId?: string) {
@@ -278,10 +281,10 @@ function AppInner() {
       if (userRef.current && a.userId === userRef.current.id) setAchUnlock(a);
     });
     s.on('game:event', (ev: any) => {
-      // Шахматы: событие уходит в ChessPhone (звуки, «Шах!», ошибки). Звук играем и здесь,
-      // сразу: вслед за последним событием приходит game:finished и экран шахмат закрывается,
-      // не успев отреагировать; chessSoundForEvent не даёт одному событию прозвучать дважды.
-      if (roomRef.current?.gameModuleId === 'chess' && ev && typeof ev === 'object') {
+      // Шахматы и шашки: событие уходит в экран партии (звуки, «Шах!», «Дамка!», ошибки). Звук
+      // играем и здесь, сразу: вслед за последним событием приходит game:finished и экран партии
+      // закрывается, не успев отреагировать; chessSoundForEvent не даёт одному событию прозвучать дважды.
+      if (isDuelModule(roomRef.current?.gameModuleId) && ev && typeof ev === 'object') {
         const stored = { ...ev, _seq: ++eventSeqRef.current };
         setLastGameEvent(stored);
         chessSoundForEvent(stored);
@@ -717,7 +720,7 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, to
   const tourneyStatus = !tourney ? ''
     : tourney.status === 'active' ? `Идёт · раунд ${tourney.currentRound}/${tourney.roundsPlanned}`
     : 'Набор участников';
-  const tourneyGameIcon = tourney?.gameModuleId === 'chess' ? '♞' : '🏔';
+  const tourneyGameIcon = tourney?.gameModuleId === 'chess' ? '♞' : tourney?.gameModuleId === 'checkers' ? '◉' : '🏔';
 
   useEffect(() => { const t = setInterval(() => setNowTime(new Date()), 30000); return () => clearInterval(t); }, []);
 
@@ -1685,6 +1688,7 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
 
       {/* Шахматы: контроль времени, вариант, игроки и цвета */}
       {room.gameModuleId === 'chess' && <ChessLobbyCard room={room} />}
+      {room.gameModuleId === 'checkers' && <CheckersLobbyCard room={room} />}
 
       <div style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игроки ({room.players.length})</div>
@@ -1741,6 +1745,9 @@ function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, on
   // Шахматы: доска, часы и история — в публичном состоянии (pub), мои права — в priv
   if (room.gameModuleId === 'chess') {
     return <ChessPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} lastEvent={lastEvent} pub={pub} />;
+  }
+  if (room.gameModuleId === 'checkers') {
+    return <CheckersPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} lastEvent={lastEvent} pub={pub} />;
   }
 
   const [showMod, setShowMod] = useState(false);
@@ -1822,7 +1829,9 @@ function FinishedScreen({ results, room, onBack, onRematch }: any) {
   // ориентируемся по совпадению первого места у двух игроков
   const isDraw = rows.some((r: any) => r?.draw === true) || (rows.length === 2 && rows.every((r: any) => r?.place === 1));
   const isChess = room?.gameModuleId === 'chess';
-  const reasonText = isChess ? (rows.find((r: any) => r?.stats?.reasonText)?.stats?.reasonText ?? null) : null;
+  const isCheckers = room?.gameModuleId === 'checkers';
+  const isDuel = isDuelModule(room?.gameModuleId);
+  const reasonText = isDuel ? (rows.find((r: any) => r?.stats?.reasonText)?.stats?.reasonText ?? null) : null;
   return (
     <div style={{ padding: 16, minHeight: '100vh', display: 'flex', flexDirection: 'column', gap: 16 }}>
       <h1 style={{ fontSize: 26, textAlign: 'center', fontWeight: 800, marginBottom: 0 }}>
@@ -1848,6 +1857,9 @@ function FinishedScreen({ results, room, onBack, onRematch }: any) {
                 background: r.stats.color === 'w' ? '#f3e9d2' : '#1f2937',
                 border: `1px solid ${r.stats.color === 'w' ? '#9c8358' : '#000'}`,
               }} />
+            )}
+            {isCheckers && (r.stats?.color === 'w' || r.stats?.color === 'b') && (
+              <CheckersDisc piece={r.stats.color === 'w' ? 'w' : 'b'} />
             )}
             <span style={{ flex: 1, fontWeight: 700 }}>{nickOf(r.userId)}</span>
             <span style={{ color: 'var(--accent)' }}>{fmtPoints(r.score)}</span>

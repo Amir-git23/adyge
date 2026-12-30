@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { toast } from '../components/Toast';
 import {
-  ChessSettingsFields, CHESS_DEFAULTS, chessSettingsFrom, chessRoomLabel, formatTimeControl,
+  ChessSettingsFields, CHESS_DEFAULTS, chessSettingsFrom, chessRoomLabel, formatTimeControl, isDuelModule, DUEL_GAME_META,
 } from '../components/ChessSettings';
 import { isAdminMockHash, MOCK_MODULES, MOCK_ROOMS } from '../chessMock';
 
@@ -76,7 +76,8 @@ export function RoomsTab() {
   const [settingsRoomId, setSettingsRoomId] = useState<number | null>(null);
   // Настройки шахмат для создаваемой комнаты (ключи — как в контракте §1)
   const [chessForm, setChessForm] = useState<any>(() => ({ ...CHESS_DEFAULTS }));
-  const isChessModule = selModule === 'chess';
+  const isDuel = isDuelModule(selModule);
+  const duelMeta = isDuel ? DUEL_GAME_META[selModule as 'chess' | 'checkers'] : null;
   const mock = isAdminMockHash();
 
   async function loadAll() {
@@ -96,7 +97,7 @@ export function RoomsTab() {
 
   function selectModule(id: string) {
     setSelModule(id);
-    if (id === 'chess') setChessForm({ ...CHESS_DEFAULTS });
+    if (isDuelModule(id)) setChessForm({ ...CHESS_DEFAULTS });
   }
 
   async function createRoom() {
@@ -105,7 +106,7 @@ export function RoomsTab() {
       if (mock) { toast(`Комната «${modules.find(m => m.id === selModule)?.name || selModule}» создана (мок, без сервера)`, 'info'); return; }
       await api('/api/admin/rooms', {
         method: 'POST',
-        body: JSON.stringify({ gameModuleId: selModule, settings: isChessModule ? { ...chessForm } : {} }),
+        body: JSON.stringify({ gameModuleId: selModule, settings: isDuel ? { ...chessForm } : {} }),
       });
       await loadAll();
     } catch (e: any) { toast(e.message, 'error'); }
@@ -145,14 +146,14 @@ export function RoomsTab() {
         <button onClick={createRoom} disabled={!selModule} style={btn}>Создать комнату</button>
       </div>
 
-      {/* Шахматы: настройки задаются сразу при создании — контроль, вариант, цвет, тай-брейк */}
-      {isChessModule && (
+      {/* Шахматы и шашки: настройки задаются сразу при создании — контроль, цвет, тай-брейк */}
+      {isDuel && duelMeta && (
         <div style={{ ...cardStyle, marginBottom: 20, borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
-          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>♞ Шахматы — настройки новой комнаты</div>
-          <ChessSettingsFields form={chessForm} set={(k, val) => setChessForm((f: any) => ({ ...f, [k]: val }))} />
+          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>{duelMeta.icon} {duelMeta.name} — настройки новой комнаты</div>
+          <ChessSettingsFields form={chessForm} set={(k, val) => setChessForm((f: any) => ({ ...f, [k]: val }))} game={selModule as 'chess' | 'checkers'} />
           <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, fontSize: 12, opacity: 0.85 }}>
             Итог: <b>{formatTimeControl(chessForm.baseMinutes, chessForm.incrementSeconds)}</b>
-            {' · '}{chessForm.variant === '960' ? 'Шахматы-960' : 'классические шахматы'}
+            {' · '}{duelMeta.variantLabel(chessForm)}
             {' · '}{chessForm.tiebreak ? `Армагеддон ${chessForm.armageddon.whiteMinutes}+0 / ${chessForm.armageddon.blackMinutes}+0` : 'без тай-брейка'}
             {' · '}цвет белых: {chessForm.whiteUserId === null ? 'случайно' : `игрок #${chessForm.whiteUserId}`}
             . Все настройки можно изменить в лобби комнаты (кнопка «⚙ Настройки»).
@@ -201,8 +202,8 @@ function FragmentRow({
         <td style={{ ...td, fontFamily: 'monospace', letterSpacing: 2 }}>{r.joinCode}</td>
         <td style={td}>
           {r.gameName}
-          {/* шахматы: контроль и вариант рядом с названием игры */}
-          {r.gameModuleId === 'chess' && (
+          {/* шахматы/шашки: контроль и вариант рядом с названием игры */}
+          {isDuelModule(r.gameModuleId) && (
             <div style={{ marginTop: 3 }}>
               <span style={{
                 display: 'inline-block', padding: '1px 8px', fontSize: 11, fontWeight: 700, borderRadius: 6,
@@ -287,7 +288,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
     finally { setBusy(false); }
   }
 
-  if (room.gameModuleId === 'chess') return <ChessRoomSettings room={room} onSaved={onSaved} />;
+  if (isDuelModule(room.gameModuleId)) return <ChessRoomSettings room={room} onSaved={onSaved} game={room.gameModuleId} />;
 
   if (!isAul) {
     return (
@@ -537,7 +538,8 @@ const sectionStyle: CSSProperties = {
 /* ===== Шахматы: настройки комнаты в лобби (вместо формы «аула») =====
    Ключи — плоские, как в контракте §1. Сервер заменяет settings целиком,
    поэтому сохраняем поверх остальных ключей комнаты (озвучка и т. д.). */
-function ChessRoomSettings({ room, onSaved }: { room: any; onSaved: () => void }) {
+function ChessRoomSettings({ room, onSaved, game = 'chess' }: { room: any; onSaved: () => void; game?: 'chess' | 'checkers' }) {
+  const duelMeta = DUEL_GAME_META[game] || DUEL_GAME_META.chess;
   const initial = () => ({ ...chessSettingsFrom(room.settings), voiceEnabled: room?.settings?.voiceEnabled !== false });
   const [form, setForm] = useState<any>(initial);
   const [busy, setBusy] = useState(false);
@@ -561,7 +563,7 @@ function ChessRoomSettings({ room, onSaved }: { room: any; onSaved: () => void }
         method: 'PATCH',
         body: JSON.stringify({ settings: { ...(room.settings || {}), ...chess, voiceEnabled: form.voiceEnabled !== false } }),
       });
-      toast('Настройки шахмат сохранены');
+      toast(`Настройки «${duelMeta.name}» сохранены`);
       onSaved();
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
@@ -571,14 +573,14 @@ function ChessRoomSettings({ room, onSaved }: { room: any; onSaved: () => void }
   return (
     <div style={{ maxWidth: 860 }}>
       <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>
-        ♞ Настройки «Шахматы» · комната #{room.id} ({room.joinCode}) · игроков: {room.players?.length ?? 0}
+        {duelMeta.icon} Настройки «{duelMeta.name}» · комната #{room.id} ({room.joinCode}) · игроков: {room.players?.length ?? 0}
       </div>
 
-      <ChessSettingsFields form={s} set={set} players={room.players} showVoice voiceEnabled={form.voiceEnabled} />
+      <ChessSettingsFields form={s} set={set} players={room.players} showVoice voiceEnabled={form.voiceEnabled} game={game} />
 
       <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
         Итог: <b>{formatTimeControl(s.baseMinutes, s.incrementSeconds)}</b>
-        {' · '}{s.variant === '960' ? 'Шахматы-960' : 'классические шахматы'}
+        {' · '}{duelMeta.variantLabel(s)}
         {' · '}{s.tiebreak ? `Армагеддон ${s.armageddon.whiteMinutes}+0 / ${s.armageddon.blackMinutes}+0` : 'без тай-брейка'}
         {' · '}цвет белых: {s.whiteUserId === null ? 'случайно' : (room.players || []).find((p: any) => p.userId === s.whiteUserId)?.nickname || `#${s.whiteUserId}`}
         <div style={{ marginTop: 6, opacity: 0.75 }}>

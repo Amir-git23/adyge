@@ -8,6 +8,14 @@ import type { CSSProperties } from 'react';
 //  CSS-переменные темы (светлая «день» / тёмная «вечер»).
 // ============================================================
 
+/** Партии один на один (шахматы, шашки): одна и та же форма настроек — контроль, цвет белых, тай-брейк */
+export type DuelGame = 'chess' | 'checkers';
+export const isDuelModule = (id: string | null | undefined): boolean => id === 'chess' || id === 'checkers';
+export const DUEL_GAME_META: Record<DuelGame, { name: string; icon: string; variantLabel: (s: ChessSettings) => string }> = {
+  chess: { name: 'Шахматы', icon: '♞', variantLabel: s => (s.variant === '960' ? 'Шахматы-960' : 'классические шахматы') },
+  checkers: { name: 'Шашки', icon: '◉', variantLabel: () => 'русские шашки' },
+};
+
 export interface ChessArmageddon { whiteMinutes: number; blackMinutes: number }
 
 export interface ChessSettings {
@@ -145,8 +153,8 @@ export const sectionStyle: CSSProperties = {
 export const sectionTitleStyle: CSSProperties = { fontSize: 14, fontWeight: 700, marginBottom: 6, color: 'var(--accent-ink)' };
 export const sectionHintStyle: CSSProperties = { fontSize: 12, opacity: 0.65, marginBottom: 10, lineHeight: 1.5 };
 
-/** Пресеты контроля времени + свои значения минут/секунд + вариант (классика / 960) */
-export function TimeControlFields({ form, set }: { form: ChessSettings; set: Set }) {
+/** Пресеты контроля времени + свои значения минут/секунд + вариант (классика / 960 — только для шахмат) */
+export function TimeControlFields({ form, set, game = 'chess' }: { form: ChessSettings; set: Set; game?: DuelGame }) {
   const activePreset = CHESS_TIME_PRESETS.find(p => p.baseMinutes === form.baseMinutes && p.incrementSeconds === form.incrementSeconds);
   const noClock = !form.baseMinutes && !form.incrementSeconds;
   return (
@@ -165,6 +173,7 @@ export function TimeControlFields({ form, set }: { form: ChessSettings; set: Set
         <NumField label="Добавка за ход (сек)" value={form.incrementSeconds} min={0} max={60} onChange={x => set('incrementSeconds', x)}
           hint="Добавка Фишера после каждого хода" />
       </div>
+      {game === 'chess' && (
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <span style={{ fontSize: 12, opacity: 0.7 }}>Вариант:</span>
         <ChipButton active={form.variant !== '960'} onClick={() => set('variant', 'standard')}>Классические шахматы</ChipButton>
@@ -177,6 +186,12 @@ export function TimeControlFields({ form, set }: { form: ChessSettings; set: Set
           </span>
         )}
       </div>
+      )}
+      {game === 'checkers' && !noClock && (
+        <div style={{ fontSize: 12, opacity: 0.7 }}>
+          {formatTimeControl(form.baseMinutes, form.incrementSeconds)} · {timeControlKind(form.baseMinutes, form.incrementSeconds)} · взятие обязательно
+        </div>
+      )}
     </>
   );
 }
@@ -204,8 +219,10 @@ function WhiteField({ form, set, players }: { form: ChessSettings; set: Set; pla
 }
 
 /** Полная форма: контроль + вариант + цвет белых + Армагеддон (+ озвучка ТВ по желанию) */
-export function ChessSettingsFields({ form, set, players, showVoice, voiceEnabled, isElim, onTiebreakChange }: {
+export function ChessSettingsFields({ form, set, players, showVoice, voiceEnabled, isElim, onTiebreakChange, game = 'chess' }: {
   form: ChessSettings; set: Set; players?: any[] | null;
+  /** какая игра: у шашек нет варианта 960 и другие подписи */
+  game?: DuelGame;
   /** показать переключатель «Озвучка на ТВ» (для комнаты) */
   showVoice?: boolean; voiceEnabled?: boolean;
   /** тай-брейк имеет смысл только в сетке на вылет — вне её поле блокируется */
@@ -216,13 +233,13 @@ export function ChessSettingsFields({ form, set, players, showVoice, voiceEnable
   return (
     <>
       <div style={sectionStyle}>
-        <div style={sectionTitleStyle}>⏱ Контроль времени и вариант</div>
+        <div style={sectionTitleStyle}>{game === 'checkers' ? '⏱ Контроль времени' : '⏱ Контроль времени и вариант'}</div>
         <div style={sectionHintStyle}>Часы идут на телефонах и на ТВ. Добавка Фишера прибавляется после каждого хода.</div>
-        <TimeControlFields form={form} set={set} />
+        <TimeControlFields form={form} set={set} game={game} />
       </div>
 
       <div style={sectionStyle}>
-        <div style={sectionTitleStyle}>🎨 Цвет фигур и тай-брейк</div>
+        <div style={sectionTitleStyle}>{game === 'checkers' ? '🎨 Цвет шашек и тай-брейк' : '🎨 Цвет фигур и тай-брейк'}</div>
         {players !== undefined && (
           <div style={{ marginBottom: 12 }}>
             <WhiteField form={form} set={set} players={players} />
@@ -246,7 +263,7 @@ export function ChessSettingsFields({ form, set, players, showVoice, voiceEnable
       {showVoice && (
         <div style={sectionStyle}>
           <div style={sectionTitleStyle}>🔊 Телевизор</div>
-          <BoolField label="Озвучка на ТВ" hint="Ведущий объявляет «Шах», «Мат» и «Ничья» голосом." checked={voiceEnabled !== false} onChange={v => set('voiceEnabled', v)} />
+          <BoolField label="Озвучка на ТВ" hint={game === 'checkers' ? 'Ведущий объявляет «Дамка», «Взято» и «Ничья» голосом.' : 'Ведущий объявляет «Шах», «Мат» и «Ничья» голосом.'} checked={voiceEnabled !== false} onChange={v => set('voiceEnabled', v)} />
         </div>
       )}
     </>

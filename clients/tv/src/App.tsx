@@ -27,6 +27,9 @@ import { BrandMark, BrandLockup } from './components/Brand';
 import { BrandIntro } from './components/BrandIntro';
 import { brandSfx } from '../../../shared/src/brand/intro';
 
+/** Партии один на один (шахматы, шашки) — общий ТВ-экран ChessTvScreen с финальным оверлеем */
+const isDuelModule = (gameModuleId: string | null | undefined): boolean => gameModuleId === 'chess' || gameModuleId === 'checkers';
+
 interface EmotePopup { id: number; nickname: string; emoteId: string; left: number; drift: number; dur: number; size: number; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
 interface PlayLink { ip: string; url: string; label: string; loopback: boolean; }
@@ -433,9 +436,9 @@ function App() {
     });
 
     s.on('game:event', (ev: any) => {
-      // Шахматный экран живёт событиями: щелчок/удар, «Шах!», слайд фигуры.
+      // Экран шахмат/шашек живёт событиями: щелчок/удар, «Шах!», «Дамка!», слайд фигуры.
       // Счётчик seq — чтобы два одинаковых события подряд сработали оба.
-      if (roomRef.current?.gameModuleId === 'chess') {
+      if (isDuelModule(roomRef.current?.gameModuleId)) {
         chessEventSeq.current += 1;
         setChessEvent({ type: ev?.type, data: ev?.data, seq: chessEventSeq.current });
       }
@@ -642,7 +645,7 @@ function App() {
   }
   // Комната сменилась или шахматный экран ушёл — обзор закрываем и отпускаем подписку
   useEffect(() => {
-    if (!chessOverview || room?.gameModuleId === 'chess') return;
+    if (!chessOverview || isDuelModule(room?.gameModuleId)) return;
     setChessOverview(false);
   }, [chessOverview, room?.gameModuleId]);
 
@@ -741,11 +744,11 @@ function App() {
         ) : !room ? (
           <WaitingScreen playUrl={playLink?.url} />
         ) : (room.status === 'playing' || gamePublic?.winner
-             // шахматы: финальный оверлей остаётся на экране, пока комната не сменится
-             || (room.gameModuleId === 'chess' && gamePublic?.status === 'finished')) && gamePublic ? (
+             // шахматы/шашки: финальный оверлей остаётся на экране, пока комната не сменится
+             || (isDuelModule(room.gameModuleId) && gamePublic?.status === 'finished')) && gamePublic ? (
           room.gameModuleId === 'mountain_aul'
             ? <MountainAulGameScreen room={room} game={gamePublic} predictionBanner={predictionBanner} matchMvp={matchMvp} sidebarOpen={sideOpen} />
-            : room.gameModuleId === 'chess'
+            : isDuelModule(room.gameModuleId)
             ? <ChessTvScreen
                 room={room} game={gamePublic} lastEvent={chessEvent} sidebarOpen={sideOpen}
                 boards={tournamentBoards} overviewOpen={chessOverview}

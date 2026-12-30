@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { toast } from '../components/Toast';
-import { chessSettingsFrom, formatTimeControl } from '../components/ChessSettings';
+import { chessSettingsFrom, formatTimeControl, isDuelModule } from '../components/ChessSettings';
 import { isAdminMockHash, MOCK_MODULES, MOCK_USERS, MOCK_TOURNAMENTS, mockTournamentDetails } from '../chessMock';
 import { TournamentWizard } from '../components/TournamentWizard';
 
@@ -126,7 +126,7 @@ function TournamentDetail({ id, onBack }: any) {
 
   if (!t) return <div>Загрузка…</div>;
 
-  const isChess = t.gameModuleId === 'chess';
+  const isChess = isDuelModule(t.gameModuleId);
   // autoAdvance по умолчанию true (контракт §3); «Следующий тур» доступна, когда тур не идёт сам или уже завершён
   const autoAdvance = t.autoAdvance !== false;
   const currentRound = (t.rounds || []).find((r: any) => r.roundNumber === t.currentRound);
@@ -346,7 +346,7 @@ const judgeBtnStyle: CSSProperties = {
 
 function StandingsTable({ t }: { t: any }) {
   const ps: any[] = t.participants || [];
-  const isChess = t.gameModuleId === 'chess' || ps.some(p => (p.whiteCount ?? 0) + (p.blackCount ?? 0) > 0);
+  const isChess = isDuelModule(t.gameModuleId) || ps.some(p => (p.whiteCount ?? 0) + (p.blackCount ?? 0) > 0);
   const hasTie = ps.some(p => p.tiebreaks && typeof p.tiebreaks.buchholz === 'number');
   const hasByes = ps.some(p => (p.byes ?? 0) > 0);
   return (
@@ -627,7 +627,7 @@ function BracketView({ t, tablesById, onJudge }: { t: any; tablesById: Map<numbe
 
 function ProgressSection({ tournament: t, tablesById, onJudge }: { tournament: any; tablesById: Map<number, any>; onJudge?: (tb: any) => void }) {
   const isElim = isElimFormat(t.format);
-  const isChess = t.gameModuleId === 'chess';
+  const isChess = isDuelModule(t.gameModuleId);
   const hasBracket = !!t.bracket && Array.isArray(t.bracket.matches) && t.bracket.matches.length > 0;
   const rounds: any[] = t.rounds || [];
   return (
