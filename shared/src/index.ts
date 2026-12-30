@@ -18,6 +18,19 @@ export interface MatchResult {
   place: number;      // 1 = победитель
   score?: number;
   stats?: Record<string, any>;
+  /** Ничья: обоим участникам place = 1 и draw = true (например, в шахматах) */
+  draw?: boolean;
+}
+
+/** Очки и поведение модуля в турнире (опционально) */
+export interface GameTournamentRules {
+  winPoints: number;
+  drawPoints: number;
+  lossPoints: number;
+  /** Ничья в сетке на вылет → тай-брейк на том же столе (новая комната с tiebreak: true) */
+  tiebreakRematch?: boolean;
+  /** У партии есть стороны (белые/чёрные) — турнир чередует их между турами */
+  sides?: boolean;
 }
 
 export interface GameModule {
@@ -38,6 +51,8 @@ export interface GameModule {
   getMatchContext?(state: any): any;
 
   settingsSchema?: Record<string, any>;
+  /** Правила подсчёта очков в турнире; без них — 3/2/1/0 по месту */
+  tournament?: GameTournamentRules;
 }
 
 // ==== Ставки наблюдателей: ночной алгоритм процентов ====

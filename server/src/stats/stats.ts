@@ -29,7 +29,8 @@ export function updateStatsAfterMatch(
     const others = results.filter(o => o.userId !== r.userId).map(o => ratings.get(o.userId)!);
     const avgOther = others.length ? others.reduce((a, b) => a + b, 0) / others.length : myRating;
     const expected = 1 / (1 + Math.pow(10, (avgOther - myRating) / 400));
-    const score = n > 1 ? (n - r.place) / (n - 1) : 1;
+    // Ничья (флаг draw у результата) — ровно половина очка, независимо от места
+    const score = r.draw ? 0.5 : n > 1 ? (n - r.place) / (n - 1) : 1;
     const delta = Math.round(K * (score - expected));
     deltas.set(r.userId, delta);
   }
@@ -37,7 +38,8 @@ export function updateStatsAfterMatch(
   for (const r of results) {
     const delta = deltas.get(r.userId)!;
     const newRating = ratings.get(r.userId)! + delta;
-    const isWin = r.place === 1 ? 1 : 0;
+    // Ничья не увеличивает счётчик побед (обоим place = 1)
+    const isWin = r.place === 1 && !r.draw ? 1 : 0;
 
     // Статистика по игре
     db.prepare(`

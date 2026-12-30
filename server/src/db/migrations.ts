@@ -763,6 +763,39 @@ export function ensureAlterMigrations(db: any): void {
     db.exec(`ALTER TABLE tournament_participants ADD COLUMN eliminated_round INTEGER`);
   }
 
+  // Участники: ничьи (шахматы: очки за ничью, wins/losses не трогаем) и байи (швейцарка)
+  if (!hasCol('tournament_participants', 'draws')) {
+    db.exec(`ALTER TABLE tournament_participants ADD COLUMN draws INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol('tournament_participants', 'byes')) {
+    db.exec(`ALTER TABLE tournament_participants ADD COLUMN byes INTEGER NOT NULL DEFAULT 0`);
+  }
+
+  // Игрок за столом: сторона ('w' | 'b' — для модулей с sides) и флаг ничьей
+  if (!hasCol('tournament_table_players', 'side')) {
+    db.exec(`ALTER TABLE tournament_table_players ADD COLUMN side TEXT`);
+  }
+  if (!hasCol('tournament_table_players', 'draw')) {
+    db.exec(`ALTER TABLE tournament_table_players ADD COLUMN draw INTEGER NOT NULL DEFAULT 0`);
+  }
+
+  // Стол: число переигровок (тай-брейков после ничьей) и кто играет белым
+  if (!hasCol('tournament_tables', 'rematch_count')) {
+    db.exec(`ALTER TABLE tournament_tables ADD COLUMN rematch_count INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol('tournament_tables', 'white_user_id')) {
+    db.exec(`ALTER TABLE tournament_tables ADD COLUMN white_user_id INTEGER`);
+  }
+  // Журнал цветов стола по партиям: [[белый, чёрный], ...] — тай-брейк меняет цвета на тех же местах
+  if (!hasCol('tournament_tables', 'sides_json')) {
+    db.exec(`ALTER TABLE tournament_tables ADD COLUMN sides_json TEXT`);
+  }
+
+  // Сетка на вылет (1-на-1): посев по рейтингу — { size, seeds: [{userId, seed}], slots }
+  if (!hasCol('tournaments', 'bracket_json')) {
+    db.exec(`ALTER TABLE tournaments ADD COLUMN bracket_json TEXT`);
+  }
+
   // Матчи: количество игроков (для аналитики)
   if (!hasCol('matches', 'player_count')) {
     db.exec(`ALTER TABLE matches ADD COLUMN player_count INTEGER`);

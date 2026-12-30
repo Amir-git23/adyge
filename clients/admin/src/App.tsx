@@ -93,9 +93,11 @@ const GROUP_ORDER: GroupId[] = ['game', 'people', 'shop', 'rare'];
 const DEFAULT_TAB: Tab = 'overview';
 const TAB_IDS: readonly string[] = GROUP_ORDER.flatMap(g => GROUPS[g].items.map(i => i.id));
 
-/** Текущий раздел из адреса (#tournaments); неизвестный или пустой хэш — «Главная» */
+/** Текущий раздел из адреса (#tournaments); неизвестный или пустой хэш — «Главная».
+ *  Мок-режимы (#tournaments-mock, #rooms-mock) открывают тот же раздел с мок-данными без сервера. */
 function tabFromHash(): Tab {
-  const h = window.location.hash.replace(/^#\/?/, '');
+  let h = window.location.hash.replace(/^#\/?/, '');
+  if (h.endsWith('-mock')) h = h.slice(0, -'-mock'.length);
   return TAB_IDS.includes(h) ? (h as Tab) : DEFAULT_TAB;
 }
 
@@ -122,6 +124,8 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
+        // Мок-режим (#…-mock): панель открывается без сервера и без входа
+        if ((import.meta as any).env?.DEV && window.location.hash.includes('mock')) { setAdmin({ nickname: 'Ведущий (мок)', roles: ['admin'] }); return; }
         const me = await api('/api/admin/me');
         setAdmin(me.admin);
       } catch {}
@@ -135,11 +139,11 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Раздел фиксируется в адресе (#tab), чтобы F5 не сбрасывал выбор
+  // Раздел фиксируется в адресе (#tab), чтобы F5 не сбрасывал выбор (мок-суффикс сохраняем)
   const setTab = useCallback((t: Tab) => {
     setOpenMenu(null);
     setTabState(t);
-    if (tabFromHash() !== t) window.location.hash = t;
+    if (tabFromHash() !== t) window.location.hash = window.location.hash.includes('mock') ? `${t}-mock` : t;
   }, []);
 
   // Новый раздел открывается с начала страницы

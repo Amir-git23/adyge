@@ -14,6 +14,7 @@ import { placePrediction, predictionAnnouncement, getUserPredictions } from '../
 import { AppError } from '../utils/errors.ts';
 import { isAllowedOrigin } from '../net.ts';
 import { env } from '../env.ts';
+import { buildTournamentBoards } from '../tournaments/manager.ts';
 
 // ==================== WS DEBUG LOGGING ====================
 // Компактные in/out логи одной строкой. Не логируем содержимое payload'ов
@@ -31,6 +32,7 @@ function inSummary(event: string, p: any): string {
     case 'emote:send': return `emote=${String(p?.emoteId ?? '?').slice(0, 16)}`;
     case 'mod:action': return `type=${p?.type ?? '?'}`;
     case 'tv:subscribe': return `roomId=${p?.roomId ?? 'null'}`;
+    case 'tv:tournament': return `tournamentId=${p?.tournamentId ?? 'null'}`;
     default: return '';
   }
 }
@@ -170,8 +172,9 @@ export function setupWS(httpServer: HttpServer) {
         const res = handleGameAction(room.id, userId, payload.action, payload.data);
         const mod = gameModules.get(room.game_module_id)!;
 
-        // Единая рассылка состояния, событий и итогов (награды, ставки, MVP)
-        broadcastMatchUpdate(room.id, room.game_module_id, res.state, res.events, res.ended);
+        // Единая рассылка состояния, событий и итогов (награды, ставки, MVP);
+        // ошибки действия уходят только самому игроку
+        broadcastMatchUpdate(room.id, room.game_module_id, res.state, res.events, res.ended, userId);
 
         ack?.({ ok: true });
       } catch (e) {
@@ -319,7 +322,7 @@ export function setupWS(httpServer: HttpServer) {
 
     socket.on('tv:subscribe', (payload: { roomId?: number | null }, ack?: (r: any) => void) => {
       for (const r of socket.rooms) {
-        if (r.startsWith('room:')) socket.leave(r);
+        if (r.startsWith('room:') || r.startsWith('tournament:')) socket.leave(r);
       }
       if (payload?.roomId) {
         const state = getRoomPublicState(payload.roomId);
@@ -334,6 +337,23 @@ export function setupWS(httpServer: HttpServer) {
         }
       }
       ack?.({ ok: true });
+    });
+
+    // ==================== ТВ-ОБЗОР ТУРНИРА (все доски текущего тура) ====================
+    // tournamentId: null — отключиться от обзора. Дальше доски обновляются сами:
+    // событие tournament:boards приходит при каждом обновлении любой доски тура.
+    socket.on('tv:tournament', (payload: { tournamentId?: number | null }, ack?: (r: any) => void) => {
+      for (const r of socket.rooms) {
+        if (r.startsWith('tournament:') || r.startsWith('room:')) socket.leave(r);
+      }
+      const tournamentId = Number(payload?.tournamentId);
+      let boards: any = null;
+      if (payload?.tournamentId != null && Number.isFinite(tournamentId) && tournamentId > 0) {
+        socket.join(`tournament:${tournamentId}`);
+        boards = buildTournamentBoards(tournamentId);
+        if (boards) emitOut(null, 'tournament:boards', boards);
+      }
+      ack?.({ ok: true, boards });
     });
 
     socket.on('disconnect', () => {

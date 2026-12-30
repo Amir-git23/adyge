@@ -1,6 +1,10 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { toast } from '../components/Toast';
+import {
+  ChessSettingsFields, CHESS_DEFAULTS, chessSettingsFrom, chessRoomLabel, formatTimeControl,
+} from '../components/ChessSettings';
+import { isAdminMockHash, MOCK_MODULES, MOCK_ROOMS } from '../chessMock';
 
 const AUL_DEFAULTS = {
   revealSeconds: 30,
@@ -70,8 +74,19 @@ export function RoomsTab() {
   const [selModule, setSelModule] = useState('');
   const [modRoomId, setModRoomId] = useState<number | null>(null);
   const [settingsRoomId, setSettingsRoomId] = useState<number | null>(null);
+  // Настройки шахмат для создаваемой комнаты (ключи — как в контракте §1)
+  const [chessForm, setChessForm] = useState<any>(() => ({ ...CHESS_DEFAULTS }));
+  const isChessModule = selModule === 'chess';
+  const mock = isAdminMockHash();
 
   async function loadAll() {
+    if (mock) {
+      // мок без сервера (#rooms-mock): комната шахмат в лобби + комната «аула»
+      setRooms(MOCK_ROOMS);
+      setModules(MOCK_MODULES);
+      if (!selModule) setSelModule(MOCK_MODULES[0].id);
+      return;
+    }
     const [r, m] = await Promise.all([api('/api/admin/rooms'), api('/api/admin/modules')]);
     setRooms(r.rooms.filter(Boolean));
     setModules(m.modules);
@@ -79,10 +94,19 @@ export function RoomsTab() {
   }
   useEffect(() => { loadAll(); }, []);
 
+  function selectModule(id: string) {
+    setSelModule(id);
+    if (id === 'chess') setChessForm({ ...CHESS_DEFAULTS });
+  }
+
   async function createRoom() {
     if (!selModule) return;
     try {
-      await api('/api/admin/rooms', { method: 'POST', body: JSON.stringify({ gameModuleId: selModule, settings: {} }) });
+      if (mock) { toast(`Комната «${modules.find(m => m.id === selModule)?.name || selModule}» создана (мок, без сервера)`, 'info'); return; }
+      await api('/api/admin/rooms', {
+        method: 'POST',
+        body: JSON.stringify({ gameModuleId: selModule, settings: isChessModule ? { ...chessForm } : {} }),
+      });
       await loadAll();
     } catch (e: any) { toast(e.message, 'error'); }
   }
@@ -114,12 +138,27 @@ export function RoomsTab() {
       <h1 style={{ fontSize: 26, marginBottom: 16 }}>Комнаты и игры</h1>
       <div style={{ display: 'flex', gap: 8, marginBottom: 20, alignItems: 'center', flexWrap: 'wrap' }}>
         <span style={{ opacity: 0.7 }}>Игра:</span>
-        <select value={selModule} onChange={e => setSelModule(e.target.value)}
+        <select value={selModule} onChange={e => selectModule(e.target.value)}
           style={{ padding: 10, background: 'var(--bg-deep)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8 }}>
           {modules.map(m => <option key={m.id} value={m.id}>{m.name} (v{m.version}, {m.min_players}-{m.max_players})</option>)}
         </select>
         <button onClick={createRoom} disabled={!selModule} style={btn}>Создать комнату</button>
       </div>
+
+      {/* Шахматы: настройки задаются сразу при создании — контроль, вариант, цвет, тай-брейк */}
+      {isChessModule && (
+        <div style={{ ...cardStyle, marginBottom: 20, borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
+          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>♞ Шахматы — настройки новой комнаты</div>
+          <ChessSettingsFields form={chessForm} set={(k, val) => setChessForm((f: any) => ({ ...f, [k]: val }))} />
+          <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, fontSize: 12, opacity: 0.85 }}>
+            Итог: <b>{formatTimeControl(chessForm.baseMinutes, chessForm.incrementSeconds)}</b>
+            {' · '}{chessForm.variant === '960' ? 'Шахматы-960' : 'классические шахматы'}
+            {' · '}{chessForm.tiebreak ? `Армагеддон ${chessForm.armageddon.whiteMinutes}+0 / ${chessForm.armageddon.blackMinutes}+0` : 'без тай-брейка'}
+            {' · '}цвет белых: {chessForm.whiteUserId === null ? 'случайно' : `игрок #${chessForm.whiteUserId}`}
+            . Все настройки можно изменить в лобби комнаты (кнопка «⚙ Настройки»).
+          </div>
+        </div>
+      )}
 
       <div style={cardStyle}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -160,7 +199,19 @@ function FragmentRow({
       <tr style={tbodyRow}>
         <td style={td}>{r.id}</td>
         <td style={{ ...td, fontFamily: 'monospace', letterSpacing: 2 }}>{r.joinCode}</td>
-        <td style={td}>{r.gameName}</td>
+        <td style={td}>
+          {r.gameName}
+          {/* шахматы: контроль и вариант рядом с названием игры */}
+          {r.gameModuleId === 'chess' && (
+            <div style={{ marginTop: 3 }}>
+              <span style={{
+                display: 'inline-block', padding: '1px 8px', fontSize: 11, fontWeight: 700, borderRadius: 6,
+                background: 'color-mix(in srgb, var(--accent) 12%, transparent)', color: 'var(--accent-ink)',
+                border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)', fontVariantNumeric: 'tabular-nums',
+              }}>{chessRoomLabel(r.settings)}</span>
+            </div>
+          )}
+        </td>
         <td style={td}>{r.status}</td>
         <td style={td}>{r.players.length}</td>
         <td style={td}>{r.isActive ? '✅' : ''}</td>
@@ -235,6 +286,8 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
     } catch (e: any) { toast(e.message, 'error'); }
     finally { setBusy(false); }
   }
+
+  if (room.gameModuleId === 'chess') return <ChessRoomSettings room={room} onSaved={onSaved} />;
 
   if (!isAul) {
     return (
@@ -480,6 +533,65 @@ const sectionStyle: CSSProperties = {
   marginBottom: 12,
   background: 'var(--bg-deep)',
 };
+
+/* ===== Шахматы: настройки комнаты в лобби (вместо формы «аула») =====
+   Ключи — плоские, как в контракте §1. Сервер заменяет settings целиком,
+   поэтому сохраняем поверх остальных ключей комнаты (озвучка и т. д.). */
+function ChessRoomSettings({ room, onSaved }: { room: any; onSaved: () => void }) {
+  const initial = () => ({ ...chessSettingsFrom(room.settings), voiceEnabled: room?.settings?.voiceEnabled !== false });
+  const [form, setForm] = useState<any>(initial);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { setForm(initial()); }, [room.id, room.settings]);
+
+  function set(k: string, v: any) {
+    setForm((f: any) => ({ ...f, [k]: v }));
+  }
+
+  async function save() {
+    setBusy(true);
+    try {
+      if (isAdminMockHash()) {
+        toast('Настройки шахмат сохранены (мок, без сервера)', 'info');
+        onSaved();
+        return;
+      }
+      const chess = chessSettingsFrom(form);
+      await api(`/api/admin/rooms/${room.id}/settings`, {
+        method: 'PATCH',
+        body: JSON.stringify({ settings: { ...(room.settings || {}), ...chess, voiceEnabled: form.voiceEnabled !== false } }),
+      });
+      toast('Настройки шахмат сохранены');
+      onSaved();
+    } catch (e: any) { toast(e.message, 'error'); }
+    finally { setBusy(false); }
+  }
+
+  const s = chessSettingsFrom(form);
+  return (
+    <div style={{ maxWidth: 860 }}>
+      <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>
+        ♞ Настройки «Шахматы» · комната #{room.id} ({room.joinCode}) · игроков: {room.players?.length ?? 0}
+      </div>
+
+      <ChessSettingsFields form={s} set={set} players={room.players} showVoice voiceEnabled={form.voiceEnabled} />
+
+      <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, marginBottom: 12, fontSize: 12, opacity: 0.85 }}>
+        Итог: <b>{formatTimeControl(s.baseMinutes, s.incrementSeconds)}</b>
+        {' · '}{s.variant === '960' ? 'Шахматы-960' : 'классические шахматы'}
+        {' · '}{s.tiebreak ? `Армагеддон ${s.armageddon.whiteMinutes}+0 / ${s.armageddon.blackMinutes}+0` : 'без тай-брейка'}
+        {' · '}цвет белых: {s.whiteUserId === null ? 'случайно' : (room.players || []).find((p: any) => p.userId === s.whiteUserId)?.nickname || `#${s.whiteUserId}`}
+        <div style={{ marginTop: 6, opacity: 0.75 }}>
+          Настройки доступны только в лобби. Часы, вариант и тай-брейк действуют с начала партии.
+        </div>
+      </div>
+
+      <button onClick={save} disabled={busy} style={btn}>
+        {busy ? '…' : 'Сохранить настройки'}
+      </button>
+    </div>
+  );
+}
 
 const sectionTitleStyle: CSSProperties = {
   fontSize: 14,

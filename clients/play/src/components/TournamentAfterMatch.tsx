@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { api, WS_URL } from '../api';
-import { cardCss } from '../screens/ui';
+import { cardCss, fmtPoints } from '../screens/ui';
 
 const PLACE_ACCENT: Record<number, string> = { 1: '#f59e0b', 2: '#c0c8d8', 3: '#cd7f32' };
 
@@ -91,7 +91,7 @@ export function TournamentAfterMatch({ myUserId }: { myUserId?: number | null })
 
         <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
           <Stat label="Место" value={myRank > 0 ? `#${myRank}` : '—'} accent="#f59e0b" />
-          <Stat label="Очки" value={String(tour.me?.points ?? 0)} accent="#22d3ee" />
+          <Stat label="Очки" value={fmtPoints(tour.me?.points ?? 0)} accent="#22d3ee" />
           <Stat label="Победы" value={String(tour.me?.wins ?? 0)} accent="#4ade80" />
           {tour.me?.eliminated
             ? <Stat label="Статус" value="выбыл" accent="#f87171" />
@@ -160,11 +160,11 @@ export function TournamentAfterMatch({ myUserId }: { myUserId?: number | null })
                         }}>
                           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <span style={{ width: 16, color: accent || 'inherit', fontWeight: 800 }}>
-                              {p.place != null ? `${p.place}` : '·'}
+                              {p.draw ? '½' : p.place != null ? `${p.place}` : '·'}
                             </span>
                             {p.nickname}
                           </span>
-                          {p.points != null && <span style={{ opacity: 0.8 }}>{p.points} очк.</span>}
+                          {p.points != null && <span style={{ opacity: 0.8 }}>{fmtPoints(p.points)} очк.</span>}
                         </div>
                       );
                     })}

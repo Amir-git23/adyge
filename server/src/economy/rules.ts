@@ -51,6 +51,7 @@ export function ensureDefaultRules(): void {
   const defaults: Array<{ event: string; amount: number }> = [
     { event: 'match_play', amount: 10 },
     { event: 'match_win', amount: 50 },
+    { event: 'match_draw', amount: 25 },
   ];
   for (const d of defaults) {
     const exists = db.prepare(`
