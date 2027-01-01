@@ -6,7 +6,7 @@
  *
  * Все случайные элементы идут от seed по номеру карты — картинка всегда одинаковая.
  */
-import { ARENA_W, ARENA_H, MAPS, SPAWN_POINTS, TEAM_SPAWNS, type TankMap, type Obstacle, type ObstacleKind, type MapTheme } from '../../../games/tanks/engine.ts';
+import { ARENA_W, ARENA_H, MAPS, SPAWN_POINTS, TEAM_SPAWNS, OBSTACLE_MATERIAL, type TankMap, type Obstacle, type ObstacleDef, type ObstacleKind, type MapTheme, type Zone } from '../../../games/tanks/engine.ts';
 
 /** поля вокруг арены, которые занимает окружение (совпадают с отступами ТВ-экрана под HUD) */
 export const MARGIN_X = 250;
@@ -65,6 +65,18 @@ export const MAP_PALETTES: Record<MapTheme, MapPalette> = {
     label: 'снежный перевал', ground: '#1a2632', ground2: '#22323f', floor: '#33455b', floor2: '#3a4d65', floor3: '#2b3b4f', seam: 'rgba(10,16,28,0.4)',
     wall: '#8fb6d0', wallTop: '#d6ecfa', wallEdge: '#3a5a74', accent: '#9cc8ff', light: 'rgba(190,215,255,', sky: ['#1a2840', '#080b12'], particle: 'snow', particleColor: '#ffffff', emblem: 'snowflake',
   },
+  steel: {
+    label: 'ночной завод', ground: '#101319', ground2: '#171b23', floor: '#2a2f38', floor2: '#313741', floor3: '#252a32', seam: 'rgba(6,8,12,0.65)',
+    wall: '#5c6675', wallTop: '#8c99ab', wallEdge: '#262c36', accent: '#fb923c', light: 'rgba(255,140,60,', sky: ['#0c0f15', '#04050a'], particle: 'ember', particleColor: '#ff9a4a', emblem: 'star',
+  },
+  field: {
+    label: 'открытая степь', ground: '#22301a', ground2: '#2c3d20', floor: '#55602f', floor2: '#5f6b36', floor3: '#4a552a', seam: 'rgba(30,36,14,0.35)',
+    wall: '#8c7a4e', wallTop: '#bfa876', wallEdge: '#4a3f2a', accent: '#facc15', light: 'rgba(255,230,150,', sky: ['#2b3620', '#0c1008'], particle: 'dust', particleColor: '#e9d8a6', emblem: 'spiral',
+  },
+  marsh: {
+    label: 'туманный затон', ground: '#141f1a', ground2: '#1b2b23', floor: '#3b4533', floor2: '#455039', floor3: '#313a2b', seam: 'rgba(10,15,8,0.5)',
+    wall: '#5c6e5c', wallTop: '#8da58c', wallEdge: '#2d3a2e', accent: '#34d399', light: 'rgba(170,255,200,', sky: ['#131d1a', '#060a09'], particle: 'haze', particleColor: '#bfe9d8', emblem: 'medallion',
+  },
 };
 
 export function mapById(id: number | unknown): TankMap {
@@ -77,17 +89,20 @@ export function mapTheme(idOrTheme: number | MapTheme | undefined): MapPalette {
   return MAP_PALETTES[key] || MAP_PALETTES.stone;
 }
 
-export const THEME_LABELS: Record<MapTheme, string> = { stone: 'Крепость', canyon: 'Ущелье', plaza: 'Площадь', aul: 'Аул', snow: 'Перевал' };
+export const THEME_LABELS: Record<MapTheme, string> = { stone: 'Крепость', canyon: 'Ущелье', plaza: 'Площадь', aul: 'Аул', snow: 'Перевал', steel: 'Завод', field: 'Степь', marsh: 'Затон' };
 
 /** Краткое описание карты для лобби и настроек */
 export function mapSummary(mapId: number): { name: string; theme: string; tagline: string; blocks: number; hint: string } {
   const map = mapById(mapId);
   const hints: Record<number, string> = {
-    0: 'Башни по центру и стены по углам: бой идёт вокруг центрального вала',
-    1: 'Скалы у краёв и укрытие в центре: длинные коридоры по бокам',
-    2: 'Два больших здания и лавки сверху и снизу: ближний бой в центре',
-    3: 'Дома по углам, башня в центре и заборы с сеном: двор с четырьмя входами',
-    4: 'Ледяные глыбы по углам и скала в центре: скользкие обходные пути',
+    0: 'Башни по центру и кирпичные стены по углам, вал посередине ломается; 2 турели фланкируют вал',
+    1: 'Узкие коридоры между скалами: от них рикошетят скользящие снаряды; заборы перекрывают боковые проходы; 4 турели',
+    2: 'Два больших здания и лавки сверху и снизу, дождь — машины скользят; 4 турели по углам площади',
+    3: 'Дома по углам, башня в центре, разрушаемые заборы и стога; 2 турели у башни',
+    4: 'Лёд гасит не каждый снаряд, снег замедляет ход; глыбы по углам и скала в центре; 4 турели',
+    5: 'Ночь: стальные цеха сузили коридоры — раздолье для тяжёлых машин; ящики в проходах придётся разнести; 4 турели',
+    6: 'Открытое поле для дальних дуэлей: единственное укрытие — низкие стены и стоги, и их можно разрушить; 5 турелей',
+    7: 'Озеро с дамбой посередине, грязь на подходах, туман — дальность короче; турели на берегах простреливают переправу',
   };
   return { name: map.name, theme: MAP_PALETTES[map.theme].label, tagline: map.tagline, blocks: map.obstacles.length, hint: hints[map.id] || '' };
 }
@@ -248,6 +263,48 @@ function paintSurroundings(ctx: CanvasRenderingContext2D, map: TankMap, th: MapP
       });
       break;
     }
+    case 'steel': {
+      // заводской двор: рельсы, бочки, лужи с бликом горнов
+      ctx.strokeStyle = 'rgba(120,130,145,0.35)'; ctx.lineWidth = 3;
+      for (const yy of [-90, ARENA_H + 90]) { ctx.beginPath(); ctx.moveTo(x0, yy - 8); ctx.lineTo(x0 + w, yy - 8); ctx.moveTo(x0, yy + 8); ctx.lineTo(x0 + w, yy + 8); ctx.stroke(); }
+      for (let x = x0; x < x0 + w; x += 36) { ctx.beginPath(); ctx.moveTo(x, -98); ctx.lineTo(x, -74); ctx.moveTo(x, ARENA_H + 74); ctx.lineTo(x, ARENA_H + 98); ctx.stroke(); }
+      scatter(10, 40, (x, y) => {
+        ctx.fillStyle = 'rgba(0,0,0,0.4)'; ellipse(ctx, x + 6, y + 8, 12, 8); ctx.fill();
+        ctx.fillStyle = R() > 0.5 ? '#3b4756' : '#5a3a2a'; rrect(ctx, x - 9, y - 12, 18, 24, 4); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(x - 7, y - 10, 3, 20);
+      });
+      scatter(8, 50, (x, y) => {
+        ctx.fillStyle = 'rgba(255,120,40,0.10)'; ellipse(ctx, x, y, 40 + R() * 40, 14 + R() * 12, 0); ctx.fill();
+        ctx.fillStyle = 'rgba(40,70,90,0.35)'; ellipse(ctx, x + 4, y + 2, 26 + R() * 20, 9 + R() * 6, 0); ctx.fill();
+      });
+      break;
+    }
+    case 'field': {
+      // степь: трава, колки, грунтовая дорога вокруг
+      ctx.strokeStyle = 'rgba(120,95,55,0.35)'; ctx.lineWidth = 30;
+      ctx.strokeRect(-WALL - 24, -WALL - 24, ARENA_W + 2 * WALL + 48, ARENA_H + 2 * WALL + 48);
+      scatter(detail > 2 ? 0 : 260 * detail, 30, (x, y) => {
+        ctx.strokeStyle = R() > 0.5 ? '#3f5a2a' : '#5a7336'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + (i - 1) * 0.45 + (R() - 0.5) * 0.3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * (9 + R() * 6), y + Math.sin(a) * (9 + R() * 6)); ctx.stroke(); }
+      });
+      scatter(6, 60, (x, y) => drawHay(ctx, x, y, 16 + R() * 8));
+      scatter(5, 60, (x, y) => tree(x, y, 16 + R() * 10, '#2a4a22', '#3f6a33'));
+      break;
+    }
+    case 'marsh': {
+      // затон: камыши, лужи, коряги
+      scatter(8, 40, (x, y) => { ctx.fillStyle = 'rgba(60,110,100,0.25)'; ellipse(ctx, x, y, 40 + R() * 60, 14 + R() * 16, R()); ctx.fill(); });
+      scatter(detail > 2 ? 0 : 120 * detail, 30, (x, y) => {
+        ctx.strokeStyle = '#4f6a3a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + (R() - 0.5) * 0.6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * (16 + R() * 14), y + Math.sin(a) * (16 + R() * 14)); ctx.stroke(); }
+        ctx.fillStyle = '#6b4f2a'; ellipse(ctx, x, y - 16, 2.5, 6, 0); ctx.fill();
+      });
+      scatter(5, 56, (x, y) => {
+        ctx.strokeStyle = '#2f2a22'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x, y + 10); ctx.lineTo(x, y - 22); ctx.moveTo(x, y - 8); ctx.lineTo(x + 14, y - 22); ctx.moveTo(x, y - 2); ctx.lineTo(x - 12, y - 18); ctx.stroke();
+      });
+      break;
+    }
   }
 }
 
@@ -353,6 +410,43 @@ function paintFloor(ctx: CanvasRenderingContext2D, map: TankMap, th: MapPalette,
       }
       break;
     }
+    case 'steel': {
+      // бетонные плиты, жёлтая разметка, масляные пятна
+      for (let row = 0; row * cell < ARENA_H; row++) for (let col = 0; col * cell < ARENA_W; col++) {
+        const x = col * cell, y = row * cell;
+        ctx.fillStyle = R() > 0.8 ? th.floor2 : R() > 0.86 ? th.floor3 : th.floor;
+        ctx.fillRect(x + 2, y + 2, cell - 4, cell - 4);
+      }
+      ctx.strokeStyle = th.seam; ctx.lineWidth = 3;
+      for (let x = 0; x <= ARENA_W; x += cell) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ARENA_H); ctx.stroke(); }
+      for (let y = 0; y <= ARENA_H; y += cell) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(ARENA_W, y); ctx.stroke(); }
+      if (detail > 0) {
+        ctx.setLineDash([26, 16]); ctx.strokeStyle = 'rgba(250,200,60,0.35)'; ctx.lineWidth = 4;
+        ctx.strokeRect(60, 60, ARENA_W - 120, ARENA_H - 120); ctx.setLineDash([]);
+        for (let i = 0; i < 26; i++) { ctx.fillStyle = `rgba(5,8,12,${0.25 + R() * 0.3})`; ellipse(ctx, R() * ARENA_W, R() * ARENA_H, 20 + R() * 50, 10 + R() * 24, R()); ctx.fill(); }
+        for (let i = 0; i < 12; i++) { ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(R() * ARENA_W, R() * ARENA_H, 10 + R() * 30, 2); }
+      }
+      break;
+    }
+    case 'field': {
+      for (let i = 0; i < 90; i++) { ctx.fillStyle = withAlpha(R() > 0.5 ? th.floor2 : th.floor3, 0.45); ellipse(ctx, R() * ARENA_W, R() * ARENA_H, 40 + R() * 150, 16 + R() * 40, R() * Math.PI); ctx.fill(); }
+      if (detail > 0) {
+        // колеи двух дорог — крестом через поле
+        ctx.strokeStyle = 'rgba(110,85,50,0.35)'; ctx.lineWidth = 22;
+        ctx.beginPath(); ctx.moveTo(0, ARENA_H / 2); ctx.lineTo(ARENA_W, ARENA_H / 2); ctx.moveTo(ARENA_W / 2, 0); ctx.lineTo(ARENA_W / 2, ARENA_H); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,235,160,0.10)'; ctx.lineWidth = 2;
+        for (let i = 0; i < 400; i++) { const x = R() * ARENA_W, y = R() * ARENA_H; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (R() - 0.5) * 6, y - 5 - R() * 6); ctx.stroke(); }
+      }
+      break;
+    }
+    case 'marsh': {
+      for (let i = 0; i < 80; i++) { ctx.fillStyle = withAlpha(R() > 0.5 ? th.floor2 : th.floor3, 0.45); ellipse(ctx, R() * ARENA_W, R() * ARENA_H, 30 + R() * 110, 12 + R() * 36, R() * Math.PI); ctx.fill(); }
+      if (detail > 0) {
+        for (let i = 0; i < 30; i++) { ctx.fillStyle = 'rgba(70,120,110,0.25)'; ellipse(ctx, R() * ARENA_W, R() * ARENA_H, 18 + R() * 40, 6 + R() * 14, R()); ctx.fill(); }
+        for (let i = 0; i < 160; i++) { ctx.fillStyle = R() > 0.5 ? '#4f6a3a' : '#6b7a3e'; ctx.fillRect(R() * ARENA_W, R() * ARENA_H, 2, 6 + R() * 8); }
+      }
+      break;
+    }
   }
   // мягкое центральное свечение и затемнение к углам — арена «дышит» светом
   const g = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 120, ARENA_W / 2, ARENA_H / 2, ARENA_W * 0.62);
@@ -410,6 +504,44 @@ function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): v
   ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
   ctx.closePath();
+}
+
+// ─── Зоны земли: вода, грязь, лёд ───────────────────────────────────────────────
+
+/** Участки с особым сцеплением. Рисуются поверх пола, до разметки и препятствий */
+export function paintZones(ctx: CanvasRenderingContext2D, zones: Zone[], R: () => number, detail: number): void {
+  for (const z of zones) {
+    ctx.save();
+    rrect(ctx, z.x, z.y, z.w, z.h, 18); ctx.clip();
+    if (z.kind === 'water') {
+      const g = ctx.createLinearGradient(z.x, z.y, z.x, z.y + z.h);
+      g.addColorStop(0, '#1f5a66'); g.addColorStop(1, '#173f52');
+      ctx.fillStyle = g; ctx.fillRect(z.x, z.y, z.w, z.h);
+      if (detail > 0) {
+        for (let i = 0; i < (z.w * z.h) / 900; i++) {
+          ctx.strokeStyle = `rgba(170,235,230,${0.12 + R() * 0.18})`; ctx.lineWidth = 1.5;
+          const x = z.x + R() * z.w, y = z.y + R() * z.h, len = 14 + R() * 30;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + len / 2, y - 4, x + len, y); ctx.stroke();
+        }
+        for (let i = 0; i < (z.w * z.h) / 12000; i++) { ctx.fillStyle = 'rgba(52,211,153,0.35)'; ellipse(ctx, z.x + R() * z.w, z.y + R() * z.h, 6 + R() * 6, 4 + R() * 4, R()); ctx.fill(); }
+      }
+    } else if (z.kind === 'mud') {
+      ctx.fillStyle = '#3d2d1c'; ctx.fillRect(z.x, z.y, z.w, z.h);
+      if (detail > 0) {
+        for (let i = 0; i < (z.w * z.h) / 1500; i++) { ctx.fillStyle = `rgba(90,62,36,${0.4 + R() * 0.3})`; ellipse(ctx, z.x + R() * z.w, z.y + R() * z.h, 14 + R() * 26, 8 + R() * 12, R()); ctx.fill(); }
+        for (let i = 0; i < (z.w * z.h) / 6000; i++) { ctx.fillStyle = 'rgba(160,120,70,0.25)'; ctx.beginPath(); ctx.arc(z.x + R() * z.w, z.y + R() * z.h, 2 + R() * 3, 0, Math.PI * 2); ctx.fill(); }
+      }
+    } else {
+      ctx.fillStyle = 'rgba(190,230,255,0.55)'; ctx.fillRect(z.x, z.y, z.w, z.h);
+      if (detail > 0) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.5;
+        for (let i = 0; i < (z.w * z.h) / 4000; i++) { const x = z.x + R() * z.w, y = z.y + R() * z.h; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (R() - 0.5) * 60, y + (R() - 0.5) * 40); ctx.stroke(); }
+      }
+    }
+    ctx.restore();
+    ctx.strokeStyle = z.kind === 'water' ? 'rgba(125,211,252,0.55)' : z.kind === 'mud' ? 'rgba(160,120,70,0.5)' : 'rgba(220,240,255,0.6)';
+    ctx.lineWidth = 2.5; rrect(ctx, z.x + 1, z.y + 1, z.w - 2, z.h - 2, 18); ctx.stroke();
+  }
 }
 
 // ─── Стена по периметру ─────────────────────────────────────────────────────────
@@ -475,6 +607,32 @@ function paintBorder(ctx: CanvasRenderingContext2D, map: TankMap, th: MapPalette
       for (let x = 24; x < ARENA_W; x += 96) { ctx.fillRect(x, -WALL, 5, WALL); ctx.fillRect(x, ARENA_H, 5, WALL); }
       break;
     }
+    case 'steel': {
+      // гофрированный забор с предупреждающими полосами
+      ctx.fillStyle = '#3b4450';
+      for (let x = x0; x < x0 + w; x += 16) { ctx.fillRect(x, y0, 12, WALL); ctx.fillRect(x + 4, y0 + h - WALL, 12, WALL); }
+      for (let y = y0; y < y0 + h; y += 16) { ctx.fillRect(x0, y, WALL, 12); ctx.fillRect(x0 + w - WALL, y + 4, WALL, 12); }
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      for (let x = x0; x < x0 + w; x += 16) { ctx.fillRect(x + 1, y0 + 2, 3, WALL - 4); ctx.fillRect(x + 5, y0 + h - WALL + 2, 3, WALL - 4); }
+      for (let x = 0; x < ARENA_W; x += 120) { ctx.fillStyle = (x / 120) % 2 ? '#f59e0b' : '#1f2937'; ctx.fillRect(x, -6, 60, 6); ctx.fillRect(x + 60, ARENA_H, 60, 6); }
+      break;
+    }
+    case 'field': {
+      // низкая сухая ограда из камня
+      ctx.fillStyle = '#7d6c48';
+      for (let x = 0; x < ARENA_W; x += 28) { const d = 3 + R() * 4; rrect(ctx, x, -WALL + 2, 24, WALL - 2 + d, 3); ctx.fill(); rrect(ctx, x + 6, ARENA_H - d, 24, WALL - 2 + d, 3); ctx.fill(); }
+      for (let y = 0; y < ARENA_H; y += 28) { const d = 3 + R() * 4; rrect(ctx, -WALL + 2, y + 6, WALL - 2 + d, 24, 3); ctx.fill(); rrect(ctx, ARENA_W - d, y, WALL - 2 + d, 24, 3); ctx.fill(); }
+      break;
+    }
+    case 'marsh': {
+      // топкий берег: кривые сваи и тина
+      ctx.fillStyle = '#2d3a2e';
+      for (let x = 0; x < ARENA_W; x += 44) { ctx.fillRect(x + 6, -WALL, 8, WALL + 6); ctx.fillRect(x + 24, ARENA_H - 6, 8, WALL + 6); }
+      for (let y = 0; y < ARENA_H; y += 44) { ctx.fillRect(-WALL, y + 24, WALL + 6, 8); ctx.fillRect(ARENA_W - 6, y + 6, WALL + 6, 8); }
+      ctx.fillStyle = 'rgba(52,211,153,0.18)';
+      for (let x = 0; x < ARENA_W; x += 90) { ellipse(ctx, x + 45, -4, 34, 6); ctx.fill(); ellipse(ctx, x + 45, ARENA_H + 4, 34, 6); ctx.fill(); }
+      break;
+    }
   }
   // внутренняя светящаяся кромка — граница поля видна сразу
   ctx.strokeStyle = withAlpha(th.accent, 0.85); ctx.lineWidth = 3;
@@ -517,13 +675,15 @@ function smoothPoly(ctx: CanvasRenderingContext2D, pts: Array<[number, number]>)
 function extrusion(kind: ObstacleKind, theme: MapTheme): number {
   if (kind === 'tower') return theme === 'aul' ? 34 : 24;
   if (kind === 'building') return 26;
-  if (kind === 'fence' || kind === 'stall' || kind === 'hay') return 8;
+  if (kind === 'fence' || kind === 'stall' || kind === 'hay' || kind === 'sandbag') return 8;
+  if (kind === 'crate') return 10;
   if (kind === 'house') return 20;
+  if (kind === 'steel') return 24;
   return 14;
 }
 
 /** Рисует одно препятствие: тень, боковые грани и крышу по виду */
-export function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, theme: MapTheme, th: MapPalette, R: () => number, detail: number): void {
+export function drawObstacle(ctx: CanvasRenderingContext2D, o: ObstacleDef, theme: MapTheme, th: MapPalette, R: () => number, detail: number): void {
   const kind: ObstacleKind = o.kind || 'wall';
   const e = extrusion(kind, theme);
   const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
@@ -540,19 +700,101 @@ export function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle, theme: 
     ctx.fillStyle = shade(th.wall, 0.5); ctx.fillRect(o.x + o.w, o.y + 4, e * 0.7, o.h - 4 + e);
   }
   switch (kind) {
-    case 'wall': return drawWall(ctx, o, th, e, R, detail);
-    case 'tower': return drawTower(ctx, o, th, theme, e, detail);
-    case 'rock': case 'boulder': return drawRock(ctx, o, th, theme, kind === 'boulder', e, detail);
-    case 'building': return drawBuilding(ctx, o, th, e, R, detail);
-    case 'stall': return drawStall(ctx, o, th, e, detail);
-    case 'house': return drawHouse(ctx, o, th, e, R, detail);
-    case 'fence': return drawFence(ctx, o, th, e, detail);
-    case 'hay': return drawHay(ctx, cx, cy - 2, Math.min(o.w, o.h) / 2 + 4);
-    case 'ice': return drawIce(ctx, o, th, e, detail);
+    case 'wall': drawWall(ctx, o, th, e, R, detail); break;
+    case 'tower': drawTower(ctx, o, th, theme, e, detail); break;
+    case 'rock': case 'boulder': drawRock(ctx, o, th, theme, kind === 'boulder', e, detail); break;
+    case 'building': drawBuilding(ctx, o, th, e, R, detail); break;
+    case 'stall': drawStall(ctx, o, th, e, detail); break;
+    case 'house': drawHouse(ctx, o, th, e, R, detail); break;
+    case 'fence': drawFence(ctx, o, th, e, detail); break;
+    case 'hay': drawHay(ctx, cx, cy - 2, Math.min(o.w, o.h) / 2 + 4); break;
+    case 'ice': drawIce(ctx, o, th, e, detail); break;
+    case 'crate': drawCrate(ctx, o, e, R, detail); break;
+    case 'sandbag': drawSandbag(ctx, o, e, R, detail); break;
+    case 'steel': drawSteel(ctx, o, th, theme, e, R, detail); break;
   }
+  drawDamage(ctx, o, seeded(77 + Math.round(cx) * 3 + Math.round(cy)), detail);
 }
 
-function drawWall(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e: number, R: () => number, detail: number): void {
+/** трещины и сколы на разрушаемом укрытии: чем меньше прочность — тем заметнее */
+function drawDamage(ctx: CanvasRenderingContext2D, o: ObstacleDef, R: () => number, detail: number): void {
+  const max = (o as any).maxHp as number | undefined, hp = (o as any).hp as number | undefined;
+  if (!max || hp == null || hp < 0 || hp >= max || detail === 0) return;
+  const k = 1 - hp / max;
+  ctx.save();
+  rrect(ctx, o.x, o.y, o.w, o.h, 3); ctx.clip();
+  ctx.strokeStyle = `rgba(0,0,0,${0.35 + 0.4 * k})`; ctx.lineWidth = 2;
+  const n = Math.ceil(k * 6);
+  for (let i = 0; i < n; i++) {
+    let x = o.x + R() * o.w, y = o.y + R() * o.h;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    for (let k2 = 0; k2 < 3; k2++) { x += (R() - 0.5) * 30; y += (R() - 0.5) * 30; ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  if (k > 0.5) { ctx.fillStyle = `rgba(0,0,0,${0.25 * k})`; ctx.fillRect(o.x, o.y, o.w, o.h); }
+  ctx.restore();
+}
+
+function drawCrate(ctx: CanvasRenderingContext2D, o: ObstacleDef, e: number, R: () => number, detail: number): void {
+  const g = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.h);
+  g.addColorStop(0, '#c9954f'); g.addColorStop(1, '#8f6431');
+  ctx.fillStyle = g; rrect(ctx, o.x, o.y, o.w, o.h, 3); ctx.fill();
+  ctx.strokeStyle = '#4a2f14'; ctx.lineWidth = 2; ctx.stroke();
+  if (detail === 0) return;
+  // диагональные планки и гвозди
+  ctx.strokeStyle = 'rgba(60,35,12,0.7)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(o.x + 4, o.y + 4); ctx.lineTo(o.x + o.w - 4, o.y + o.h - 4); ctx.moveTo(o.x + o.w - 4, o.y + 4); ctx.lineTo(o.x + 4, o.y + o.h - 4); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,220,160,0.25)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(o.x + 6, o.y + 6, o.w - 12, o.h - 12);
+  ctx.fillStyle = '#3b2610';
+  for (const [px, py] of [[o.x + 7, o.y + 7], [o.x + o.w - 7, o.y + 7], [o.x + 7, o.y + o.h - 7], [o.x + o.w - 7, o.y + o.h - 7]]) { ctx.beginPath(); ctx.arc(px, py, 1.8, 0, Math.PI * 2); ctx.fill(); }
+  void e; void R;
+}
+
+function drawSandbag(ctx: CanvasRenderingContext2D, o: ObstacleDef, e: number, R: () => number, detail: number): void {
+  ctx.fillStyle = '#7a6a44'; rrect(ctx, o.x, o.y, o.w, o.h, 8); ctx.fill();
+  if (detail === 0) return;
+  const bw = 30, bh = Math.min(18, o.h / 2);
+  for (let row = 0, y = o.y; y < o.y + o.h - 2; row++, y += bh - 2) {
+    for (let x = o.x + (row % 2 ? -bw / 2 : 0); x < o.x + o.w; x += bw) {
+      const x1 = Math.max(o.x + 2, x), x2 = Math.min(o.x + o.w - 2, x + bw - 4);
+      if (x2 - x1 < 6) continue;
+      ctx.fillStyle = R() > 0.5 ? '#9b8a5c' : '#88774c';
+      rrect(ctx, x1, y, x2 - x1, bh - 2, 6); ctx.fill();
+      ctx.strokeStyle = 'rgba(50,40,20,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    }
+  }
+  ctx.fillStyle = 'rgba(255,240,200,0.12)'; ctx.fillRect(o.x + 3, o.y + 2, o.w - 6, 4);
+  void e;
+}
+
+function drawSteel(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, theme: MapTheme, e: number, R: () => number, detail: number): void {
+  const g = ctx.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h);
+  g.addColorStop(0, th.wallTop); g.addColorStop(1, th.wall);
+  ctx.fillStyle = g; rrect(ctx, o.x, o.y, o.w, o.h, 4); ctx.fill();
+  ctx.strokeStyle = th.wallEdge; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(o.x + 3, o.y + 3, o.w - 6, 5);
+  if (detail === 0) return;
+  // заклёпки по периметру и ржавые потёки
+  ctx.fillStyle = 'rgba(20,24,30,0.7)';
+  const step = 26;
+  for (let x = o.x + 12; x < o.x + o.w - 6; x += step) { ctx.beginPath(); ctx.arc(x, o.y + 10, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(x, o.y + o.h - 10, 2.2, 0, Math.PI * 2); ctx.fill(); }
+  for (let y = o.y + 12; y < o.y + o.h - 6; y += step) { ctx.beginPath(); ctx.arc(o.x + 10, y, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(o.x + o.w - 10, y, 2.2, 0, Math.PI * 2); ctx.fill(); }
+  if (detail > 1) {
+    for (let i = 0; i < Math.max(2, (o.w * o.h) / 12000); i++) { ctx.fillStyle = `rgba(140,70,30,${0.18 + R() * 0.2})`; ellipse(ctx, o.x + 12 + R() * (o.w - 24), o.y + 12 + R() * (o.h - 24), 6 + R() * 14, 3 + R() * 6, R()); ctx.fill(); }
+  }
+  // на заводе — вентиляционные решётки и сигнальные лампы
+  if (theme === 'steel') {
+    ctx.fillStyle = 'rgba(10,14,20,0.55)'; rrect(ctx, o.x + o.w / 2 - 22, o.y + o.h / 2 - 10, 44, 20, 3); ctx.fill();
+    ctx.strokeStyle = 'rgba(140,153,171,0.6)'; ctx.lineWidth = 1.5;
+    for (let i = -14; i <= 14; i += 7) { ctx.beginPath(); ctx.moveTo(o.x + o.w / 2 + i, o.y + o.h / 2 - 8); ctx.lineTo(o.x + o.w / 2 + i, o.y + o.h / 2 + 8); ctx.stroke(); }
+    ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.arc(o.x + 12, o.y + 12, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.arc(o.x + o.w - 12, o.y + o.h - 12, 3.5, 0, Math.PI * 2); ctx.fill();
+  }
+  void e;
+}
+
+function drawWall(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, e: number, R: () => number, detail: number): void {
   const g = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.h);
   g.addColorStop(0, th.wallTop); g.addColorStop(1, th.wall);
   ctx.fillStyle = g; rrect(ctx, o.x, o.y, o.w, o.h, 3); ctx.fill();
@@ -577,7 +819,7 @@ function drawWall(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e:
   }
 }
 
-function drawTower(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, theme: MapTheme, e: number, detail: number): void {
+function drawTower(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, theme: MapTheme, e: number, detail: number): void {
   const aul = theme === 'aul';
   const top = aul ? '#a0724c' : th.wallTop, body = aul ? '#7d5636' : th.wall;
   const g = ctx.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h);
@@ -610,7 +852,7 @@ function drawTower(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, t
   }
 }
 
-function drawRock(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, theme: MapTheme, round: boolean, e: number, detail: number): void {
+function drawRock(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, theme: MapTheme, round: boolean, e: number, detail: number): void {
   const R = seeded(Math.round(o.x * 3 + o.y * 7 + o.w));
   const pts = blob(rectPts(o.x, o.y, o.w, o.h, round ? 14 : 4), o.x, o.y, o.w, o.h, round ? 0.1 : 0.05, R);
   const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
@@ -643,7 +885,7 @@ function drawRock(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, th
   }
 }
 
-function drawIce(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e: number, detail: number): void {
+function drawIce(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, e: number, detail: number): void {
   const R = seeded(Math.round(o.x * 5 + o.y * 3 + o.h));
   const pts = blob(rectPts(o.x, o.y, o.w, o.h, 10), o.x, o.y, o.w, o.h, 0.08, R);
   const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
@@ -669,7 +911,7 @@ function drawIce(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e: 
   ctx.fillStyle = 'rgba(255,255,255,0.7)'; ellipse(ctx, cx - o.w * 0.22, cy - o.h * 0.24, 6, 3.5, -0.5); ctx.fill();
 }
 
-function drawBuilding(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e: number, R: () => number, detail: number): void {
+function drawBuilding(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, e: number, R: () => number, detail: number): void {
   // парапет и плоская крыша
   const g = ctx.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h);
   g.addColorStop(0, th.wallTop); g.addColorStop(1, th.wall);
@@ -689,7 +931,7 @@ function drawBuilding(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette
   if (detail > 1) { ctx.fillStyle = withAlpha(th.accent, 0.5); ctx.font = `700 13px system-ui, sans-serif`; ctx.textAlign = 'right'; ctx.fillText(String(1 + (Math.round(o.x / 100) % 9)), o.x + o.w - 16, o.y + o.h - 16); }
 }
 
-function drawStall(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e: number, detail: number): void {
+function drawStall(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, e: number, detail: number): void {
   const stripe = 20;
   for (let x = o.x, i = 0; x < o.x + o.w; x += stripe, i++) {
     ctx.fillStyle = i % 2 ? '#f1e4c8' : '#c8503c';
@@ -707,7 +949,7 @@ function drawStall(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e
   ctx.fillStyle = '#d9a52b'; for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(o.x + o.w - 68 + (i % 3) * 8, o.y + o.h / 2 - 5 + Math.floor(i / 3) * 9, 3.2, 0, Math.PI * 2); ctx.fill(); }
 }
 
-function drawHouse(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e: number, R: () => number, detail: number): void {
+function drawHouse(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, e: number, R: () => number, detail: number): void {
   // плоская глинобитная крыша со светящимся окном и дровами
   const g = ctx.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h);
   g.addColorStop(0, '#a9714b'); g.addColorStop(1, '#7f5233');
@@ -732,7 +974,7 @@ function drawHouse(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e
   ctx.fillStyle = 'rgba(255,255,255,0.14)'; rrect(ctx, o.x + 3, o.y + 3, o.w - 6, 6, 3); ctx.fill();
 }
 
-function drawFence(ctx: CanvasRenderingContext2D, o: Obstacle, th: MapPalette, e: number, detail: number): void {
+function drawFence(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette, e: number, detail: number): void {
   const g = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.h);
   g.addColorStop(0, '#a39c90'); g.addColorStop(1, '#6f6a60');
   ctx.fillStyle = g; rrect(ctx, o.x, o.y, o.w, o.h, 4); ctx.fill();
@@ -771,6 +1013,18 @@ export function mapLights(mapId: number): MapLight[] {
     case 'snow':
       L.push({ x: ARENA_W / 2, y: ARENA_H / 2, r: 800, flicker: 0 });
       break;
+    case 'steel':
+      // горны по углам центрального цеха и лампы по периметру
+      for (const o of map.obstacles) if (o.kind === 'steel' && o.x > 700 && o.x < 1200) for (const [dx, dy] of [[-10, -10], [o.w + 10, -10], [-10, o.h + 10], [o.w + 10, o.h + 10]]) L.push({ x: o.x + dx, y: o.y + dy, r: 150, flicker: 1 });
+      for (const p of [[60, 60], [ARENA_W - 60, 60], [60, ARENA_H - 60], [ARENA_W - 60, ARENA_H - 60], [ARENA_W / 2, 60], [ARENA_W / 2, ARENA_H - 60]]) L.push({ x: p[0], y: p[1], r: 200, flicker: 0.2 });
+      break;
+    case 'field':
+      L.push({ x: ARENA_W / 2, y: ARENA_H / 2, r: 1000, flicker: 0 });
+      for (const o of map.obstacles) if (o.kind === 'hay') L.push({ x: o.x + o.w / 2, y: o.y + o.h / 2, r: 120, flicker: 0 });
+      break;
+    case 'marsh':
+      for (let i = 0; i < 6; i++) L.push({ x: 300 + i * 280, y: 560 + (i % 2 ? -120 : 120), r: 170, flicker: 1 });
+      break;
   }
   return L;
 }
@@ -784,6 +1038,12 @@ export interface PaintOpts {
   surroundings?: boolean;
   /** рисовать разметку возрождения и эмблему (по умолчанию да) */
   markings?: boolean;
+  /** препятствия из состояния матча (разрушенные исчезают, повреждённые — с трещинами); по умолчанию — из карты */
+  obstacles?: ObstacleDef[];
+  /** затемнение ночной карты (ТВ рисует ночь отдельно, с «фарами» танков) */
+  night?: boolean;
+  /** рисовать турели карты как тумбы (по умолчанию да — для превью) */
+  turrets?: boolean;
 }
 
 /**
@@ -799,9 +1059,31 @@ export function paintArena(ctx: CanvasRenderingContext2D, mapId: number, opts: P
   ctx.lineJoin = 'round';
   if (opts.surroundings !== false) paintSurroundings(ctx, map, th, R, detail);
   paintFloor(ctx, map, th, R, detail);
+  paintZones(ctx, map.zones, R, detail);
   if (opts.markings !== false) paintMarkings(ctx, map, th, detail);
   paintBorder(ctx, map, th, R, detail);
-  for (const o of map.obstacles) drawObstacle(ctx, o, map.theme, th, R, detail);
+  for (const o of opts.obstacles || map.obstacles) drawObstacle(ctx, o, map.theme, th, R, detail);
+  if (opts.turrets !== false) for (const t of map.turrets) drawTurretPad(ctx, t.x, t.y, th);
+  if (map.weather === 'night' && opts.night !== false) {
+    ctx.fillStyle = 'rgba(4,6,14,0.5)'; ctx.fillRect(-MARGIN_X - 40, -MARGIN_Y - 40, ARENA_W + 2 * (MARGIN_X + 40), ARENA_H + 2 * (MARGIN_Y + 40));
+    ctx.globalCompositeOperation = 'lighter';
+    for (const t of map.turrets) { const lg = ctx.createRadialGradient(t.x, t.y, 10, t.x, t.y, 200); lg.addColorStop(0, 'rgba(255,140,60,0.25)'); lg.addColorStop(1, 'rgba(255,140,60,0)'); ctx.fillStyle = lg; ctx.fillRect(t.x - 200, t.y - 200, 400, 400); }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
+}
+
+/** Тумба турели: восьмиугольник с болтами — сама пушка рисуется поверх в бою */
+export function drawTurretPad(ctx: CanvasRenderingContext2D, x: number, y: number, th: MapPalette): void {
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.arc(4, 6, 30, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + Math.PI / 8; const px = Math.cos(a) * 30, py = Math.sin(a) * 30; if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+  ctx.closePath(); ctx.fillStyle = '#3a414c'; ctx.fill(); ctx.strokeStyle = th.wallEdge; ctx.lineWidth = 2; ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, 20, 0, Math.PI * 2); ctx.fillStyle = '#59616e'; ctx.fill();
+  ctx.strokeStyle = withAlpha(th.accent, 0.7); ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#20242b';
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; ctx.beginPath(); ctx.arc(Math.cos(a) * 25, Math.sin(a) * 25, 2, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
 }
 

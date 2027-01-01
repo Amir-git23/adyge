@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { toast } from './Toast';
-import { CLASS_NAMES, STAT_SCALE, type TankClass } from '../../../../games/tanks/catalog';
+import { CLASS_NAMES, CLASS_ABILITY, STAT_SCALE, type TankClass } from '../../../../games/tanks/catalog';
 import { MAPS } from '../../../../games/tanks/engine';
 import { drawMapPreview, mapSummary } from '../../../../shared/src/tanks/mapPreview';
 import { paintTankPortrait, tankDesign } from '../../../../shared/src/tanks/models';
@@ -82,12 +82,13 @@ function TankCard({ row, d, edit, onReset, disabled }: { row: TankRow; d: Partia
           <div style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, color: '#0b0f15', background: CLASS_COLOR[row.class] }}>{row.className}</span>
             <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.08)' }}>сила {row.power?.base ?? '—'} → {row.power?.maxed ?? '—'}</span>
+            <span title={CLASS_ABILITY[row.class].description} style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'rgba(250,204,21,0.14)', color: '#facc15' }}>{CLASS_ABILITY[row.class].icon} {CLASS_ABILITY[row.class].name} · {CLASS_ABILITY[row.class].cooldown} с</span>
             {dirtyCard && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(250,204,21,0.18)', color: '#facc15' }}>не сохранено</span>}
           </div>
         </div>
         <Toggle on={!isOff} onChange={v => edit(row.id, { disabled: !v })} label={isOff ? 'Включить машину' : 'Выключить машину'} />
       </div>
-      <div style={{ fontSize: 12, opacity: 0.75, lineHeight: 1.45 }}>{row.description} <span style={{ fontStyle: 'italic', opacity: 0.8 }}>Снаружи: {tankDesign(row.id).feature.toLowerCase()}.</span></div>
+      <div style={{ fontSize: 12, opacity: 0.75, lineHeight: 1.45 }}>{row.description} <span style={{ fontStyle: 'italic', opacity: 0.8 }}>Снаружи: {tankDesign(row.id).feature.toLowerCase()}.</span> <span style={{ opacity: 0.9 }}>Способность: {CLASS_ABILITY[row.class].description}.</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
         <StatBar label="Прочность" value={stats.hp} max={maxHp} />
         <StatBar label="Скорость" value={stats.speed} max={maxSpeed} />

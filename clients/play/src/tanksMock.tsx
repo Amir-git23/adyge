@@ -3,6 +3,7 @@
  * Двигатель с ботами гоняется локально; «мой» танк — первый, им управляет джойстик.
  */
 import { createTanksState, advance, STEP, setInput, type TanksState } from '../../../games/tanks/engine';
+import { abilityOfClass } from '../../../games/tanks/catalog';
 import { tanksFeed } from './tanksFeed';
 import { TanksPhone } from './Tanks';
 import { applyLiquidGlass } from '../../../shared/src/liquid-glass/runtime';
@@ -14,20 +15,27 @@ export function TanksMockHarness() {
     applyLiquidGlass({ cfg: GLASS_DEFAULTS, theme: { cardBg: '#12172e', textColor: '#e8ecf5', accent: '#22d3ee' } });
     st = createTanksState(
       [0, 1, 2, 3].map(i => ({ userId: 100 + i, nickname: ['Аслан', 'Нарт', 'Тамара', 'Марьян'][i], loadout: { tankId: ['aslan', 'veter', 'sokol', 'nart'][i], upgrades: { engine: 0, armor: 0, gun: 0, reload: 0 } } })),
-      { mode: 'ffa', durationS: 180, powerups: true, mapId: 0 }, 3,
+      { mode: 'ffa', durationS: 180, powerups: true, mapId: Number(new URLSearchParams(location.hash.split('?')[1] || '').get('map')) || 0 }, 3,
     );
     const state = st;
+    state.players.forEach(p => { p.mines = 2; p.smokes = 2; p.ammo.ap = 5; p.ammo.he = 5; });
     const pub = () => ({
-      game: 'tanks', status: state.status, settings: state.settings, arena: state.arena, map: state.map, obstacles: state.obstacles,
-      players: state.players.map(p => ({ id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, x: p.x, y: p.y, angle: p.angle, turret: p.turret, hp: p.hp, maxHp: p.stats.hp, alive: p.alive, respawnIn: 0, shield: p.shieldUntil, boost: p.boostUntil, flash: p.flash, radius: p.stats.radius, kills: p.score.kills, deaths: p.score.deaths })),
-      shells: state.shells, powerups: state.powerups, killFeed: state.killFeed, elapsed: state.elapsed, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft, serverNow: Date.now(),
+      game: 'tanks', status: state.status, settings: state.settings, arena: state.arena, map: state.map, obstacles: state.obstacles, obstaclesVersion: state.obstaclesVersion, zones: state.zones, weather: state.weather,
+      players: state.players.map(p => ({ id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, x: p.x, y: p.y, angle: p.angle, turret: p.turret, hp: p.hp, maxHp: p.stats.hp, alive: p.alive, respawnIn: 0, shield: p.shieldUntil, boost: p.boostUntil, guard: p.guardUntil, rage: p.rageUntil, dash: p.dashUntil, fastReload: p.fastReloadUntil, sniper: p.sniperUntil, ammo: p.ammoSel, flash: p.flash, radius: p.stats.radius, kills: p.score.kills, deaths: p.score.deaths, captures: p.score.captures })),
+      shells: state.shells, powerups: state.powerups, mines: state.mines.map(m => ({ id: m.id, ownerId: m.ownerId, x: m.x, y: m.y, armed: state.elapsed - m.placedAt >= 1 })), smokes: state.smokes,
+      turrets: state.turrets.map(tr => ({ id: tr.id, x: tr.x, y: tr.y, hp: tr.hp, maxHp: 220, alive: tr.alive, respawnIn: 0, ownerId: tr.ownerId, team: tr.team, angle: tr.angle, capture: tr.capture / 2.5, capturer: tr.capturer })),
+      killFeed: state.killFeed, elapsed: state.elapsed, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft, serverNow: Date.now(),
     });
     const priv = (me = 100) => {
       const m = state.players.find(p => p.userId === me)!;
       return {
         game: 'tanks', you: m.id, status: state.status, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft,
-        tank: { ...pub().players[m.id], respawnIn: m.alive ? 0 : Math.max(0, m.respawnAt - state.elapsed), reload: m.reloadLeft, reloadTotal: m.stats.reload },
-        board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)) })),
+        tank: {
+          ...pub().players[m.id], respawnIn: m.alive ? 0 : Math.max(0, m.respawnAt - state.elapsed), reload: m.reloadLeft, reloadTotal: m.stats.reload,
+          ammo: { sel: m.ammoSel, ap: m.ammo.ap, he: m.ammo.he }, mines: m.mines, smokes: m.smokes, deployReadyIn: Math.max(0, m.deployReadyAt - state.elapsed),
+          ability: (() => { const a = abilityOfClass(m.cls); return { kind: a.kind, name: a.name, short: a.short, icon: a.icon, cooldown: a.cooldown, readyIn: Math.max(0, m.abilityReadyAt - state.elapsed), activeUntil: Math.max(m.dashUntil, m.fastReloadUntil, m.guardUntil, m.sniperUntil) }; })(),
+        },
+        board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)), c: p.score.captures })),
         killFeed: state.killFeed.slice(0, 4),
       };
     };

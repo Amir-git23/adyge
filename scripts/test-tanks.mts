@@ -36,14 +36,37 @@ function match(n = 2, settings: Record<string, unknown> = {}, seed = 1) {
   run(s, E.COUNTDOWN_S + 0.05);
   return s;
 }
+/** Матч с машинами по списку */
+function matchOf(tanks: string[], settings: Record<string, unknown> = {}, seed = 1) {
+  const players = tanks.map((tankId, i) => ({ userId: 100 + i, nickname: 'И' + i, loadout: { tankId, upgrades: C.EMPTY_UPGRADES } }));
+  const s = E.createTanksState(players, { durationS: 120, ...settings }, seed);
+  run(s, E.COUNTDOWN_S + 0.05);
+  return s;
+}
+/** Чистая арена: без препятствий, зон, турелей и бонусов — для точечных проверок механик */
+function clearArena(s: E.TanksState) { s.obstacles = []; s.zones = []; s.turrets = []; s.powerups = []; return s; }
+/** Поставить двух игроков лицом к лицу: a слева смотрит вправо, b справа; hullB — угол корпуса b */
+function duel(s: E.TanksState, hullB = Math.PI / 2, ax = 300, bx = 600) {
+  const [a, b] = s.players;
+  a.x = ax; a.y = 562; a.turret = 0; a.angle = 0; a.shieldUntil = 0; a.vx = 0; a.vy = 0;
+  b.x = bx; b.y = 562; b.angle = hullB; b.turret = Math.PI; b.shieldUntil = 0; b.vx = 0; b.vy = 0;
+  return { a, b };
+}
+const obstaclesOf = (s: E.TanksState, list: Array<[number, number, number, number, E.ObstacleKind]>) => {
+  s.obstacles = list.map(([x, y, w, h, kind]) => { const hp = E.OBSTACLE_MATERIAL[kind].hp; return { x, y, w, h, kind, hp, maxHp: hp }; });
+};
+const mkTurret = (x: number, y: number): E.Turret => ({ id: 0, x, y, hp: E.TURRET_HP, alive: true, respawnAt: 0, ownerId: null, team: null, angle: 0, reloadLeft: 0, capturer: null, capture: 0 });
+const teamsMatch = () => { const st = clearArena(E.createTanksState([1, 2, 3, 4].map(i => ({ userId: i, nickname: 'P' + i })), { mode: 'teams', durationS: 120 }, 1)); run(st, E.COUNTDOWN_S + 0.05); return st; };
 
 console.log('== Создание матча и отсчёт ==');
 {
   const s = E.createTanksState([1, 2, 3, 4].map(i => ({ userId: i, nickname: 'P' + i })), {}, 7);
   ok('статус — отсчёт', s.status === 'countdown' && s.countdownLeft === E.COUNTDOWN_S);
   ok('4 игрока на разных точках', new Set(s.players.map(p => `${p.x},${p.y}`)).size === 4);
-  ok('всем «Аслан» без гаража', s.players.every(p => p.tankId === 'aslan'));
-  ok('арена 1600×900 и карта', s.arena.w === 1600 && s.arena.h === 900 && s.obstacles.length > 0 && typeof s.map.name === 'string');
+  ok('всем «Аслан» без гаража', s.players.every(p => p.tankId === 'aslan' && p.cls === 'medium'));
+  ok('арена 2000×1125 и карта', s.arena.w === 2000 && s.arena.h === 1125 && s.obstacles.length > 0 && typeof s.map.name === 'string');
+  ok('погода карты — ясно, настройка «auto»', s.weather === 'clear' && s.settings.weather === 'auto');
+  ok('турели карты созданы нейтральными и живыми', s.turrets.length === E.MAPS[0].turrets.length && s.turrets.every(t => t.alive && t.ownerId === null && t.hp === E.TURRET_HP));
   const ev: E.TanksEvent[] = [];
   run(s, 1.05, ev);
   ok('отсчёт «2»', ev.some(e => e.type === 'countdown' && e.n === 2));
@@ -52,16 +75,19 @@ console.log('== Создание матча и отсчёт ==');
   run(s, 1.1, ev);
   ok('бой начался', s.status === 'playing' && ev.some(e => e.type === 'start'));
   ok('защита на старте', s.players.every(p => p.shieldUntil >= E.SPAWN_PROTECT_S));
-  const s2 = E.createTanksState([{ userId: 1, nickname: 'a' }], { mapId: 7 }, 1);
-  ok('номер карты зациклен', s2.map.id === 7 % E.MAP_COUNT);
-  const s3 = E.createTanksState([{ userId: 1, nickname: 'a' }], { durationS: 5, mode: 'xxx', upgrades: 'zzz' }, 1);
-  ok('настройки ограничены', s3.settings.durationS === 30 && s3.settings.mode === 'ffa' && s3.settings.upgrades === 'full');
+  const s2 = E.createTanksState([{ userId: 1, nickname: 'a' }], { mapId: 11 }, 1);
+  ok('номер карты зациклен', s2.map.id === 11 % E.MAP_COUNT);
+  const s3 = E.createTanksState([{ userId: 1, nickname: 'a' }], { durationS: 5, mode: 'xxx', upgrades: 'zzz', weather: 'tornado' }, 1);
+  ok('настройки ограничены', s3.settings.durationS === 30 && s3.settings.mode === 'ffa' && s3.settings.upgrades === 'full' && s3.settings.weather === 'auto');
+  const s4 = E.createTanksState([{ userId: 1, nickname: 'a' }], { weather: 'rain' }, 1);
+  ok('погоду можно задать вручную', s4.weather === 'rain' && s4.settings.weather === 'rain');
 }
 
-console.log('== Карты: точки возрождения безопасны ==')
+console.log('== Карты: точки возрождения, симметрия, проходимость ==')
 {
   const R = 48 + 6; // самый крупный танк + запас
   const dist = (x: number, y: number, o: any) => Math.hypot(x - Math.max(o.x, Math.min(x, o.x + o.w)), y - Math.max(o.y, Math.min(y, o.y + o.h)));
+  ok('восемь карт с разными именами', E.MAPS.length === 8 && new Set(E.MAPS.map(m => m.name)).size === 8, E.MAPS.map(m => m.name));
   for (const m of E.MAPS) {
     const pts = [...E.SPAWN_POINTS, ...E.TEAM_SPAWNS.red, ...E.TEAM_SPAWNS.blue];
     const bad = pts.filter(p => Math.min(...m.obstacles.map(o => dist(p.x, p.y, o))) < R || Math.min(p.x, p.y, E.ARENA_W - p.x, E.ARENA_H - p.y) < R);
@@ -69,7 +95,17 @@ console.log('== Карты: точки возрождения безопасны
     const sym = m.obstacles.every(o => m.obstacles.some(q => Math.abs(q.x - (E.ARENA_W - o.x - o.w)) < 1 && Math.abs(q.y - (E.ARENA_H - o.y - o.h)) < 1));
     ok(`${m.name}: препятствия симметричны — никому не выгоднее`, sym);
     ok(`${m.name}: в пределах арены`, m.obstacles.every(o => o.x >= 0 && o.y >= 0 && o.x + o.w <= E.ARENA_W && o.y + o.h <= E.ARENA_H));
+    const symZ = m.zones.every(z => m.zones.some(q => Math.abs(q.x - (E.ARENA_W - z.x - z.w)) < 1 && Math.abs(q.y - (E.ARENA_H - z.y - z.h)) < 1 && q.kind === z.kind));
+    ok(`${m.name}: зоны земли симметричны и в пределах арены`, symZ && m.zones.every(z => z.x >= 0 && z.y >= 0 && z.x + z.w <= E.ARENA_W && z.y + z.h <= E.ARENA_H));
+    const trBad = m.turrets.filter(t => Math.min(...m.obstacles.map(o => dist(t.x, t.y, o))) < E.TURRET_RADIUS + 8 || pts.some(p => Math.hypot(p.x - t.x, p.y - t.y) < 120));
+    ok(`${m.name}: турели не в стене и не на точке возрождения`, trBad.length === 0, trBad);
+    const symT = m.turrets.every(t => m.turrets.some(q => Math.abs(q.x - (E.ARENA_W - t.x)) <= 1 && Math.abs(q.y - (E.ARENA_H - t.y)) <= 1));
+    ok(`${m.name}: турели симметричны`, symT);
+    ok(`${m.name}: погода из списка`, m.weather in E.WEATHER);
   }
+  ok('у разрушаемых положительная прочность, у вечных −1', Object.values(E.OBSTACLE_MATERIAL).every(m => (m.hp > 0) !== (m.hp < 0)) && E.OBSTACLE_MATERIAL.wall.hp > 0 && E.OBSTACLE_MATERIAL.steel.hp < 0 && E.OBSTACLE_MATERIAL.rock.hp < 0);
+  ok('на каждой карте есть что ломать', E.MAPS.every(m => m.obstacles.some(o => E.OBSTACLE_MATERIAL[o.kind].hp > 0)), E.MAPS.map(m => m.obstacles.filter(o => E.OBSTACLE_MATERIAL[o.kind].hp > 0).length));
+  ok('на каждой карте есть турели', E.MAPS.every(m => m.turrets.length >= 2), E.MAPS.map(m => m.turrets.length));
   // проходимость: самый крупный танк («Гром», r = 48) должен доехать от каждой точки
   // возрождения до центра — карта не запирает никого
   {
@@ -84,7 +120,8 @@ console.log('== Карты: точки возрождения безопасны
       const seen = new Set<string>();
       const q: Array<[number, number]> = [];
       // центр может быть занят (башня, скала) — стартуем от свободных клеток рядом с ним
-      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (free(c, r) && Math.hypot(c - (cols - 1) / 2, r - (rows - 1) / 2) < 8) { q.push([c, r]); seen.add(c + ',' + r); }
+      // (арена 2000×1125 — «центр» в радиусе 12 клеток = 240 ед)
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (free(c, r) && Math.hypot(c - (cols - 1) / 2, r - (rows - 1) / 2) < 12) { q.push([c, r]); seen.add(c + ',' + r); }
       while (q.length) {
         const [c, r] = q.pop()!;
         for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nc = c + dc, nr = r + dr; if (nc < 0 || nr < 0 || nc >= cols || nr >= rows || seen.has(nc + ',' + nr) || !free(nc, nr)) continue; seen.add(nc + ',' + nr); q.push([nc, nr]); }
@@ -99,6 +136,7 @@ console.log('== Карты: точки возрождения безопасны
   let overlap = false;
   for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (Math.hypot(s.players[i].x - s.players[j].x, s.players[i].y - s.players[j].y) < 96) overlap = true;
   ok('8 «Громов» на старте не слипаются', !overlap);
+  ok('в матче препятствия получают прочность материала', s.obstacles.every(o => o.maxHp === E.OBSTACLE_MATERIAL[o.kind].hp && o.hp === o.maxHp));
 }
 
 console.log('== Движение и стены ==');
@@ -109,29 +147,42 @@ console.log('== Движение и стены ==');
   drive(s, a.userId, { move: { x: 1, y: 0 }, aim: null, fire: false }, 1);
   ok('скорость «Аслана» 170 ед/с', near(a.x - x0, 170, 3), a.x - x0);
   ok('корпус повернулся вправо', near(a.angle, 0, 0.01));
-  drive(s, a.userId, { move: { x: 1, y: 0 } }, 12);
+  drive(s, a.userId, { move: { x: 1, y: 0 } }, 14);
   ok('стена справа останавливает', a.x <= E.ARENA_W - a.stats.radius + 0.01 && a.x > E.ARENA_W - a.stats.radius - 2, a.x);
   const x1 = a.x;
   drive(s, a.userId, { move: { x: -5, y: 0 } }, 1);
   ok('вектор длиннее 1 обрезан — скорость та же', near(x1 - a.x, 170, 3), x1 - a.x);
-  // препятствие: карта 0, блок 300..440 × 250..310
-  a.x = 250; a.y = 280;
+  // препятствие: кирпичная стена 375..575 × 290..415
+  clearArena(s);
+  obstaclesOf(s, [[375, 290, 200, 125, 'wall']]);
+  a.x = 250; a.y = 350;
   drive(s, a.userId, { move: { x: 1, y: 0 } }, 2);
   const o = s.obstacles[0];
   const cx = Math.max(o.x, Math.min(a.x, o.x + o.w));
-  ok('танк не заезжает в препятствие', Math.hypot(a.x - cx, a.y - 280) >= a.stats.radius - 0.01, a.x);
+  ok('танк не заезжает в препятствие', Math.hypot(a.x - cx, a.y - 350) >= a.stats.radius - 0.01, a.x);
   ok('и остался слева от него', a.x <= o.x - a.stats.radius + 0.01);
+  // живая турель — тумба: танк не проезжает сквозь неё
+  s.obstacles = [];
+  a.x = 250; a.y = 350;
+  s.turrets = [mkTurret(800, 350)];
+  drive(s, a.userId, { move: { x: 1, y: 0 } }, 3);
+  ok('танк упирается в живую турель', a.x <= 800 - E.TURRET_RADIUS - a.stats.radius + 0.5 && a.x > 700, a.x);
+  s.turrets[0].alive = false; s.turrets[0].respawnAt = s.elapsed + 100;
+  drive(s, a.userId, { move: { x: 1, y: 0 } }, 1);
+  ok('через разбитую турель проезжает', a.x > 800 - E.TURRET_RADIUS - a.stats.radius + 1, a.x);
 }
 
 console.log('== Ввод: очистка и честность ==');
 {
   const z = E.sanitizeInput(null);
-  ok('мусор → нулевой вход', z.move.x === 0 && z.move.y === 0 && z.aim === null && z.fire === false);
-  const n = E.sanitizeInput({ move: { x: NaN, y: Infinity }, aim: NaN, fire: 'yes' });
-  ok('NaN/Infinity → 0, fire только true', n.move.x === 0 && n.move.y === 0 && n.aim === null && n.fire === false);
+  ok('мусор → нулевой вход', z.move.x === 0 && z.move.y === 0 && z.aim === null && z.fire === false && z.ability === false && z.drop === null && z.ammo === 'std');
+  const n = E.sanitizeInput({ move: { x: NaN, y: Infinity }, aim: NaN, fire: 'yes', ability: 'yes', drop: 'nuke', ammo: 'laser' });
+  ok('NaN/Infinity → 0, fire только true, неизвестные способности/мины/снаряды отброшены', n.move.x === 0 && n.move.y === 0 && n.aim === null && n.fire === false && n.ability === false && n.drop === null && n.ammo === 'std');
   const c = E.sanitizeInput({ move: { x: 3, y: 4 }, aim: '1.2' });
   ok('вектор (3,4) → единичный', near(Math.hypot(c.move.x, c.move.y), 1) && c.aim === null);
   ok('строки-числа не принимаются как угол', E.sanitizeInput({ aim: 1.2 }).aim === 1.2);
+  const g = E.sanitizeInput({ ability: true, drop: 'mine', ammo: 'he' });
+  ok('способность, мина и тип снаряда проходят', g.ability === true && g.drop === 'mine' && g.ammo === 'he');
   const s = match();
   const [a] = s.players;
   const x0 = a.x;
@@ -143,85 +194,119 @@ console.log('== Ввод: очистка и честность ==');
 
 console.log('== Стрельба, перезарядка, прицел ==');
 {
-  const s = match();
+  const s = clearArena(match());
   const [a] = s.players;
   const ev: E.TanksEvent[] = [];
   drive(s, a.userId, { move: { x: 0, y: 0 }, aim: Math.PI / 2, fire: true }, 0.1, ev);
-  ok('выстрел', ev.filter(e => e.type === 'fire').length === 1 && s.shells.length === 1);
+  ok('выстрел', ev.filter(e => e.type === 'fire').length === 1 && s.shells.length === 1 && (ev.find(e => e.type === 'fire') as any).kind === 'std');
   drive(s, a.userId, { move: { x: 0, y: 0 }, aim: Math.PI / 2, fire: true }, 0.5, ev);
-  ok('перезарядка 1.1 с: второй выстрел не сразу', ev.filter(e => e.type === 'fire').length === 1);
+  ok('перезарядка 1,1 с: второй выстрел не сразу', ev.filter(e => e.type === 'fire').length === 1);
   drive(s, a.userId, { move: { x: 0, y: 0 }, aim: Math.PI / 2, fire: true }, 0.7, ev);
   ok('после перезарядки — второй', ev.filter(e => e.type === 'fire').length === 2);
   ok('башня поворачивается постепенно (не мгновенно)', s.players[0].turret > 0 && s.players[0].turret < Math.PI / 2 + 0.01);
   ok('выстрел снимает защиту', s.players[0].shieldUntil === 0);
   ok('счётчик выстрелов', s.players[0].score.shots === 2);
+  drive(s, a.userId, { move: { x: 0, y: 0 } }, 2);
+  ok('снаряды гаснут по истечении дальности', !s.shells.length);
 }
 
-console.log('== Попадание, броня, урон ==');
+console.log('== Попадание, броня, зоны поражения ==');
 {
-  const s = match(2, { mapId: 1 });
-  const [a, b] = s.players;
-  a.x = 300; a.y = 300; a.turret = 0; a.shieldUntil = 0;
-  b.x = 600; b.y = 300; b.turret = Math.PI; b.shieldUntil = 0;
-  const hp0 = b.hp;
-  const ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
-  const hit = ev.find(e => e.type === 'hit');
-  ok('событие попадания', !!hit);
-  ok('урон с учётом брони 15 %: 26 → 22.1', near(b.hp, hp0 - 26 * 0.85, 0.01) && hit && near(hit.damage, 22.1, 0.05), b.hp);
-  ok('урон записан стрелявшему', near(a.score.damage, 26 * 0.85, 0.01) && a.score.hits === 1);
-  ok('снаряд исчез', s.shells.length === 0 && ev.some(e => e.type === 'shellLost'));
-  const sF = match(2, { mapId: 1 });
-  const [aF, bF] = sF.players;
-  aF.x = 300; aF.y = 300; aF.turret = 0; aF.shieldUntil = 0; bF.x = 600; bF.y = 300; bF.shieldUntil = 0;
-  const evF = drive(sF, aF.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.5);
-  ok('мигание при попадании', evF.some(e => e.type === 'hit') && bF.flash > 0 && bF.flash <= 0.18, bF.flash);
+  const mk = (hullB: number) => { const s = clearArena(match()); const d = duel(s, hullB); return { s, ...d }; };
+  // лоб: корпус b смотрит на стрелявшего
+  {
+    const { s, a, b } = mk(Math.PI);
+    const hp0 = b.hp;
+    const ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
+    const hit = ev.find(e => e.type === 'hit') as any;
+    ok('событие попадания с зоной «лоб»', !!hit && hit.zone === 'front' && hit.ricochet === false && hit.ownerId === a.userId && hit.targetId === b.userId, hit);
+    ok('лоб: 26 × 0,8 × (1 − 0,15) = 17,7', near(b.hp, hp0 - 26 * 0.8 * 0.85, 0.01), b.hp);
+    ok('урон записан стрелявшему', near(a.score.damage, 26 * 0.8 * 0.85, 0.01) && a.score.hits === 1);
+    ok('снаряд исчез', s.shells.length === 0 && ev.some(e => e.type === 'shellLost'));
+  }
+  {
+    const { s, a, b } = mk(Math.PI / 2);
+    const hp0 = b.hp;
+    const ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.45);
+    const hit = ev.find(e => e.type === 'hit') as any;
+    ok('борт: 26 × 1,15 × 0,85 = 25,4', hit?.zone === 'side' && near(b.hp, hp0 - 26 * 1.15 * 0.85, 0.01), b.hp);
+    ok('мигание при попадании', b.flash > 0 && b.flash <= 0.18, b.flash);
+  }
+  {
+    const { s, b } = mk(0);
+    const hp0 = b.hp;
+    drive(s, s.players[0].userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
+    ok('корма: 26 × 1,4 × 0,85 = 30,9', near(b.hp, hp0 - 26 * 1.4 * 0.85, 0.01), b.hp);
+  }
+  // скользящий удар по лобовой плите: корпус развёрнут на 110° к летящему снаряду — рикошет
+  {
+    const s = clearArena(match());
+    const [a, b] = s.players;
+    a.x = 300; a.y = 562; a.turret = 0; a.angle = 0; a.shieldUntil = 0;
+    b.x = 600; b.y = 562; b.angle = 1.92; b.shieldUntil = 0;
+    const hp0 = b.hp;
+    const ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
+    const hit = ev.find(e => e.type === 'hit') as any;
+    ok('скользящий удар в лоб — рикошет: 26 × 0,8 × 0,25 × 0,85 = 4,4', hit?.zone === 'front' && hit?.ricochet === true && near(hp0 - b.hp, 26 * 0.8 * 0.25 * 0.85, 0.01), { hit, hp: b.hp });
+    ok('функции зоны и скольжения согласованы с конусами', E.hitZoneOf(0, 1.92) === 'front' && E.isGraze(0, 1.92) && E.hitZoneOf(0, Math.PI) === 'front' && !E.isGraze(0, Math.PI) && E.hitZoneOf(0, Math.PI / 2) === 'side' && !E.isGraze(0, Math.PI / 2) && E.hitZoneOf(0, 0) === 'rear');
+  }
   // защита при возрождении
-  const s2 = match(2, { mapId: 1 });
-  const [a2, b2] = s2.players;
-  a2.x = 300; a2.y = 300; a2.turret = 0; a2.shieldUntil = 0;
-  b2.x = 600; b2.y = 300; b2.shieldUntil = 100;
-  drive(s2, a2.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
-  ok('под щитом урон не проходит', b2.hp === b2.stats.hp && b2.alive);
+  {
+    const { s, b } = mk(Math.PI / 2);
+    b.shieldUntil = 100;
+    drive(s, s.players[0].userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
+    ok('под щитом урон не проходит', b.hp === b.stats.hp && b.alive);
+  }
   // препятствие съедает снаряд
-  const s3 = match(2, { mapId: 1 });
-  const [a3, b3] = s3.players;
-  a3.x = 300; a3.y = 450; a3.turret = 0; a3.shieldUntil = 0; b3.x = 1300; b3.y = 450; b3.shieldUntil = 0;
-  const ev3 = drive(s3, a3.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.5);
-  ok('стена между танками блокирует снаряд', b3.hp === b3.stats.hp && !ev3.some(e => e.type === 'hit'));
+  {
+    const s = clearArena(match());
+    obstaclesOf(s, [[900, 300, 60, 500, 'steel']]);
+    const { a, b } = duel(s, Math.PI / 2, 300, 1300);
+    const ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.5);
+    ok('стена между танками блокирует снаряд', b.hp === b.stats.hp && !ev.some(e => e.type === 'hit'));
+  }
+  // тяжёлая броня
+  {
+    const s = clearArena(matchOf(['aslan', 'nart']));
+    const { a, b } = duel(s, Math.PI / 2);
+    const hp0 = b.hp;
+    drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
+    ok('броня 30 %: борт 26 × 1,15 × 0,7 = 20,9', near(hp0 - b.hp, 26 * 1.15 * 0.7, 0.01), hp0 - b.hp);
+  }
 }
 
 console.log('== Убийство, возрождение, лента ==');
 {
-  const s = match(2, { mapId: 1 });
-  const [a, b] = s.players;
-  a.x = 300; a.y = 300; a.turret = 0; a.shieldUntil = 0;
-  b.x = 600; b.y = 300; b.shieldUntil = 0; b.hp = 10;
+  const s = clearArena(match());
+  const { a, b } = duel(s, Math.PI / 2);
+  b.hp = 10;
   const ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
   const kill = ev.find(e => e.type === 'kill');
-  ok('событие убийства', !!kill && kill.killerId === a.userId && kill.victimId === b.userId);
-  ok('жертва мертва, возрождение через 3 с', !b.alive && near(b.respawnAt - s.elapsed, E.RESPAWN_S - (s.elapsed - (b.respawnAt - E.RESPAWN_S)), 0.01) && near(b.respawnAt, s.elapsed + E.RESPAWN_S - 0.3, 0.31));
+  ok('событие убийства', !!kill && kill.killerId === a.userId && kill.victimId === b.userId && kill.killerName === a.nickname);
+  ok('жертва мертва, возрождение через 3 с', !b.alive && near(b.respawnAt, s.elapsed + E.RESPAWN_S - 0.3, 0.31));
   ok('счёт: убийство и смерть', a.score.kills === 1 && b.score.deaths === 1);
   ok('лента убийств', s.killFeed.length === 1 && s.killFeed[0].killerName === a.nickname && s.killFeed[0].victimName === b.nickname);
   ok('урон не выше оставшегося HP (без перебора)', near(a.score.damage, 10, 0.01));
   const ev2 = run(s, 3.2);
   ok('возродился с полным HP и щитом', b.alive && b.hp === b.stats.hp && b.shieldUntil > s.elapsed && ev2.some(e => e.type === 'respawn' && e.userId === b.userId));
-  ok('возродился не на месте смерти', Math.hypot(b.x - 600, b.y - 300) > 50);
+  ok('возродился не на месте смерти', Math.hypot(b.x - 600, b.y - 562) > 50);
+  ok('эффекты сброшены при смерти и не возвращаются', b.rageUntil === 0 && b.guardUntil === 0 && b.ammoSel === 'std');
 }
 
 console.log('== Команды ==');
 {
-  const s = E.createTanksState([1, 2, 3, 4].map(i => ({ userId: i, nickname: 'P' + i })), { mode: 'teams', durationS: 120, mapId: 1 }, 1);
+  const s = clearArena(E.createTanksState([1, 2, 3, 4].map(i => ({ userId: i, nickname: 'P' + i })), { mode: 'teams', durationS: 120, mapId: 1 }, 1));
   run(s, E.COUNTDOWN_S + 0.05);
   ok('команды чередуются', s.players.map(p => p.team).join() === 'red,blue,red,blue');
-  ok('красные слева, синие справа', s.players.filter(p => p.team === 'red').every(p => p.x < 200) && s.players.filter(p => p.team === 'blue').every(p => p.x > 1400));
+  ok('красные слева, синие справа', s.players.filter(p => p.team === 'red').every(p => p.x < 200) && s.players.filter(p => p.team === 'blue').every(p => p.x > 1800));
   ok('красные смотрят вправо, синие влево', s.players.every(p => near(p.turret, p.team === 'red' ? 0 : Math.PI, 0.01)));
   const [r1, b1] = s.players;
-  r1.x = 300; r1.y = 300; r1.turret = 0; r1.shieldUntil = 0;
-  const mate = s.players[2]; mate.x = 600; mate.y = 300; mate.shieldUntil = 0;
+  r1.x = 300; r1.y = 562; r1.turret = 0; r1.shieldUntil = 0;
+  const mate = s.players[2]; mate.x = 600; mate.y = 562; mate.shieldUntil = 0;
   drive(s, r1.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
   ok('союзника не задевает (friendly fire выкл)', mate.hp === mate.stats.hp);
-  mate.x = 600; mate.y = 600;
-  b1.x = 900; b1.y = 300; b1.shieldUntil = 0;
+  mate.x = 600; mate.y = 300;
+  b1.x = 900; b1.y = 562; b1.angle = Math.PI / 2; b1.shieldUntil = 0;
   drive(s, r1.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.4);
   ok('врага задевает', b1.hp < b1.stats.hp);
   r1.score.kills = 2; s.players[1].score.kills = 1;
@@ -233,7 +318,7 @@ console.log('== Команды ==');
   ok('равные команды при разном уроне — по урону', tie.every(x => x.place === (x.userId === 1 || x.userId === 3 ? 1 : 2)));
 }
 
-console.log('== Каждый за собой: места ==')
+console.log('== Каждый за себя: места ==')
 {
   const s = match(4);
   const [a, b, c, d] = s.players;
@@ -247,26 +332,436 @@ console.log('== Каждый за собой: места ==')
   b.score.deaths = 0;
   const st3 = E.standings(s);
   ok('полное равенство лидеров — ничья', st3.filter(x => x.place === 1).length === 2 && st3.filter(x => x.place === 1).every(x => x.draw) && !st3.find(x => x.userId === c.userId)!.draw);
+  ok('в итогах есть захват и разбитые турели', st3.every(x => typeof x.captures === 'number' && typeof x.turrets === 'number'));
 }
 
 console.log('== Бонусы ==');
 {
   const s = match(1, { mapId: 2 });
+  s.weather = 'clear';
   const [a] = s.players;
   const ev = run(s, E.POWERUP_INTERVAL_S + 0.2);
-  ok('бонус появляется через 12 с', s.powerups.length === 1 && ev.some(e => e.type === 'powerup:spawn'));
+  ok('бонус появляется через 10 с', s.powerups.length === 1 && ev.some(e => e.type === 'powerup:spawn'));
   ok('не в препятствии и не на танке', s.powerups.every(pu => s.obstacles.every(o => Math.hypot(pu.x - Math.max(o.x, Math.min(pu.x, o.x + o.w)), pu.y - Math.max(o.y, Math.min(pu.y, o.y + o.h))) >= E.POWERUP_RADIUS)));
-  run(s, E.POWERUP_INTERVAL_S * 5);
-  ok('не больше трёх на поле', s.powerups.length === E.MAX_POWERUPS);
-  a.hp = 40;
-  const pu = s.powerups.find(q => q.kind === 'repair') || s.powerups[0]; a.x = pu.x; a.y = pu.y; a.shieldUntil = 0;
-  const before = s.powerups.length;
-  const ev2 = drive(s, a.userId, { move: { x: 0, y: 0 } }, 0.2);
-  ok('подбор бонуса', !s.powerups.some(q => q.id === pu.id) && ev2.some(e => e.type === 'powerup:pick' && e.userId === a.userId), { before, after: s.powerups.length, ev2 });
-  ok('аптечка лечит на 35 % (или ускорение, если бонус другой)', ev2.some(e => e.type === 'powerup:pick' && (e.kind === 'repair' ? a.hp === 40 + a.stats.hp * E.REPAIR_FRACTION || a.hp === a.stats.hp : a.boostUntil > s.elapsed)));
-  const s2 = match(1, { powerups: false });
-  run(s2, 40);
-  ok('бонусы можно выключить', s2.powerups.length === 0);
+  run(s, E.POWERUP_INTERVAL_S * 6);
+  ok('не больше четырёх на поле', s.powerups.length === E.MAX_POWERUPS);
+  ok('веса бонусов в сумме дают 1', near(Object.values(E.POWERUP_INFO).reduce((x, p) => x + p.weight, 0), 1, 1e-9));
+  // каждый бонус делает своё
+  const apply = (kind: E.PowerUpKind, pre: (p: E.Tank) => void = () => {}) => {
+    const st = clearArena(match());
+    const p = st.players[0];
+    pre(p);
+    E.applyPowerup(st, p, kind);
+    return { p, t: st.elapsed };
+  };
+  let r = apply('repair', q => { q.hp = 40; });
+  ok('аптечка +35 %', near(r.p.hp, 40 + r.p.stats.hp * E.REPAIR_FRACTION, 0.01), r.p.hp);
+  r = apply('boost');
+  ok('ускорение 5 с', near(r.p.boostUntil - r.t, 5, 0.01));
+  r = apply('mine');
+  ok('мины +2', r.p.mines === E.MINE_GIFT);
+  r = apply('smoke');
+  ok('дым +2', r.p.smokes === E.SMOKE_GIFT);
+  r = apply('ap');
+  ok('бронебойные +5 и выбраны', r.p.ammo.ap === E.AMMO_GIFT && r.p.ammoSel === 'ap');
+  r = apply('he');
+  ok('фугасные +5', r.p.ammo.he === E.AMMO_GIFT && r.p.ammoSel === 'he');
+  r = apply('rage');
+  ok('ярость 6 с', near(r.p.rageUntil - r.t, E.RAGE_S, 0.01));
+  // подбор с поля
+  const s2 = match(1, { mapId: 2 });
+  s2.weather = 'clear';
+  run(s2, E.POWERUP_INTERVAL_S + 0.2);
+  const a2 = s2.players[0];
+  const pu = s2.powerups[0]; a2.x = pu.x; a2.y = pu.y; a2.shieldUntil = 0;
+  const ev2 = drive(s2, a2.userId, { move: { x: 0, y: 0 } }, 0.2);
+  const pick = ev2.find(e => e.type === 'powerup:pick') as any;
+  ok('подбор бонуса с полем', !s2.powerups.some(q => q.id === pu.id) && pick && pick.userId === a2.userId && pick.kind === pu.kind, { pick });
+  const s3 = match(1, { powerups: false });
+  run(s3, 40);
+  ok('бонусы можно выключить', s3.powerups.length === 0);
+  // за долгий матч выпадают разные виды
+  const s4 = match(1, { mapId: 6 });
+  const kinds = new Set<string>();
+  for (let i = 0; i < 14; i++) { run(s4, E.POWERUP_INTERVAL_S + 0.5); for (const q of s4.powerups) kinds.add(q.kind); s4.powerups = []; }
+  ok('выпадают не только аптечка и ускорение', kinds.size >= 4 && [...kinds].some(k => k !== 'repair' && k !== 'boost'), [...kinds]);
+}
+
+console.log('== Рикошеты от стен ==');
+{
+  // скользящий удар в стену арены — отскок; прямой — гаснет
+  const s = clearArena(match());
+  const [a] = s.players;
+  a.x = 300; a.y = 60; a.turret = -0.2; a.angle = 0; a.shieldUntil = 0;
+  const ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: -0.2, fire: true }, 0.5);
+  const ric = ev.find(e => e.type === 'ricochet');
+  ok('скользящий снаряд отскакивает от стены (событие)', !!ric && ric.ownerId === a.userId, ev.map(e => e.type));
+  const sh = s.shells[0];
+  ok('после отскока летит в обратную сторону по Y и дальше по X', !!sh && sh.bounces === 1 && sh.vy > 0 && sh.vx > 0, sh);
+  ok('урон после отскока ×0,65', !!sh && near(sh.damage, 26 * E.RICOCHET_DAMAGE, 0.01), sh?.damage);
+  const s2 = clearArena(match());
+  const [a2] = s2.players;
+  a2.x = 300; a2.y = 60; a2.turret = -Math.PI / 2; a2.angle = 0; a2.shieldUntil = 0;
+  const ev2 = drive(s2, a2.userId, { move: { x: 0, y: 0 }, aim: -Math.PI / 2, fire: true }, 0.5);
+  ok('прямой удар в стену — снаряд гаснет', !ev2.some(e => e.type === 'ricochet') && ev2.some(e => e.type === 'shellLost'));
+  // материал: сталь 35°, скала 22°, лёд 45°, кирпич — никогда
+  const tryBounce = (kind: E.ObstacleKind, angle: number) => {
+    const st = clearArena(match());
+    obstaclesOf(st, [[700, 300, 40, 500, kind]]);
+    const q = st.players[0];
+    // снаряд идёт вверх с отклонением angle к стене: угол скольжения = angle
+    q.x = 600; q.y = 900; q.turret = -Math.PI / 2 + angle; q.angle = 0; q.shieldUntil = 0;
+    const evq = drive(st, q.userId, { move: { x: 0, y: 0 }, aim: -Math.PI / 2 + angle, fire: true }, 0.8);
+    return { bounced: evq.some(e => e.type === 'ricochet'), lost: evq.some(e => e.type === 'shellLost'), obstacleHp: st.obstacles[0]?.hp, ev: evq.map(e => e.type) };
+  };
+  ok('сталь: 17° — отскок, 30° — отскок', tryBounce('steel', 0.3).bounced && tryBounce('steel', 0.52).bounced, tryBounce('steel', 0.3));
+  ok('сталь: 40° — гаснет', tryBounce('steel', 0.7).lost && !tryBounce('steel', 0.7).bounced, tryBounce('steel', 0.7));
+  ok('скала: 15° — отскок, 30° — гаснет', tryBounce('rock', 0.26).bounced && tryBounce('rock', 0.5).lost);
+  ok('лёд: 40° — отскок', tryBounce('ice', 0.7).bounced);
+  const brick = tryBounce('wall', 0.2);
+  ok('кирпич не рикошетит — снаряд разбивается и крошит стену', !brick.bounced && brick.obstacleHp < E.OBSTACLE_MATERIAL.wall.hp, brick);
+  // ограничение числа рикошетов: снаряд мечется между стеной арены и стальной балкой
+  const s3 = clearArena(match());
+  obstaclesOf(s3, [[700, 120, 600, 40, 'steel']]);
+  const [a3] = s3.players;
+  a3.x = 300; a3.y = 80; a3.turret = -0.2; a3.angle = 0; a3.shieldUntil = 0;
+  a3.stats = { ...a3.stats, shellLife: 5 };
+  let maxB = 0, bouncesSeen = 0;
+  for (let i = 0; i < 120; i++) { E.setInput(s3, a3.userId, { move: { x: 0, y: 0 }, aim: -0.2, fire: i === 0 }, s3.elapsed); const ev3 = E.advance(s3, E.STEP, 1); bouncesSeen += ev3.filter(e => e.type === 'ricochet').length; for (const q of s3.shells) maxB = Math.max(maxB, q.bounces); }
+  ok('не больше двух отскоков за выстрел', maxB <= E.MAX_RICOCHETS && maxB === E.MAX_RICOCHETS && bouncesSeen === E.MAX_RICOCHETS, { maxB, bouncesSeen });
+}
+
+console.log('== Разрушаемые укрытия ==');
+{
+  const s = clearArena(match());
+  obstaclesOf(s, [[700, 500, 200, 120, 'wall'], [1000, 500, 200, 120, 'steel'], [1300, 500, 120, 60, 'hay']]);
+  const [a] = s.players;
+  a.x = 300; a.y = 562; a.turret = 0; a.angle = 0; a.shieldUntil = 0;
+  let ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.3);
+  ok('кирпич 70: первый выстрел снимает 26', s.obstacles[0].hp === 44 && ev.filter(e => e.type === 'obstacle:hit').length === 1, s.obstacles[0].hp);
+  drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.2);
+  ok('второй — ещё 26 (осталось 18)', s.obstacles[0].hp === 18, s.obstacles[0].hp);
+  ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.2);
+  ok('третий — стена разрушена, версия карты выросла', !s.obstacles.some(o => o.kind === 'wall') && s.obstaclesVersion === 1 && ev.some(e => e.type === 'obstacle:destroy'), ev.map(e => e.type));
+  ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 5);
+  ok('сталь не разрушается', s.obstacles.find(o => o.kind === 'steel')?.hp === -1 && !ev.some(e => e.type === 'obstacle:destroy') && ev.filter(e => e.type === 'shellLost').length >= 2);
+  s.obstacles = s.obstacles.filter(o => o.kind === 'hay').map(o => ({ ...o, x: 900, y: 532 }));
+  a.ammo.he = 5; a.ammoSel = 'he';
+  ev = drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true, ammo: 'he' }, 1.3);
+  ok('фугасный снимает с укрытий ×2,2: стог 25 — с одного выстрела', !s.obstacles.length && s.obstaclesVersion === 2, ev.map(e => e.type));
+  // мина взрывает забор
+  const s2 = clearArena(match());
+  obstaclesOf(s2, [[240, 500, 80, 120, 'fence']]);
+  const [m, v] = s2.players;
+  m.x = 400; m.y = 562; m.mines = 1; m.shieldUntil = 0;
+  E.setInput(s2, m.userId, { move: { x: 0, y: 0 }, drop: 'mine' }, s2.elapsed); E.advance(s2, E.STEP, 1);
+  E.setInput(s2, m.userId, { move: { x: 0, y: 0 }, drop: null }, s2.elapsed); E.advance(s2, E.STEP, 1);
+  v.x = 470; v.y = 562; v.shieldUntil = 0;
+  run(s2, 1.05);
+  drive(s2, v.userId, { move: { x: -1, y: 0 } }, 1.2);
+  const ev2 = s2.obstacles.length ? [] : [{ type: 'obstacle:destroy' }];
+  ok('взрыв мины ломает забор в радиусе', !s2.obstacles.length && ev2.some(e => e.type === 'obstacle:destroy'), ev2.map(e => e.type));
+}
+
+console.log('== Боеприпасы: бронебойные и фугасные ==');
+{
+  // бронебойный: урон ×1,3, половина брони, по укрытиям ×0,6
+  const s = clearArena(match());
+  const { a, b } = duel(s, Math.PI / 2);
+  a.ammo.ap = 2; a.ammoSel = 'ap';
+  const hp0 = b.hp;
+  const ev: E.TanksEvent[] = [];
+  drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true, ammo: 'ap' }, 0.8, ev);
+  ok('бронебойный: 26 × 1,3 × (1 − 0,075) × 1,15 = 35,9', near(hp0 - b.hp, 26 * 1.3 * (1 - 0.15 * E.AP_ARMOR_PIERCE) * 1.15, 0.01), hp0 - b.hp);
+  ok('запас тратится и событие выстрела знает тип', a.ammo.ap === 1 && (ev.find(e => e.type === 'fire') as any).kind === 'ap');
+  drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true, ammo: 'ap' }, 1.2, ev);
+  drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true, ammo: 'ap' }, 1.2, ev);
+  const shots = ev.filter(e => e.type === 'fire').map(e => (e as any).kind);
+  ok('когда спецснаряды кончились — стреляет обычными', a.ammo.ap === 0 && shots.join() === 'ap,ap,std', shots);
+  // фугасный: сам снаряд слабее, но взрыв задевает соседей и укрытия
+  const s2 = clearArena(match(3));
+  const [a2, b2, c2] = s2.players;
+  a2.x = 300; a2.y = 562; a2.turret = 0; a2.angle = 0; a2.shieldUntil = 0;
+  b2.x = 600; b2.y = 562; b2.angle = Math.PI / 2; b2.shieldUntil = 0;
+  c2.x = 660; c2.y = 562; c2.angle = Math.PI / 2; c2.shieldUntil = 0;
+  obstaclesOf(s2, [[600, 640, 60, 60, 'crate']]);
+  const hpB = b2.hp, hpC = c2.hp;
+  a2.ammo.he = 1; a2.ammoSel = 'he';
+  const ev2 = drive(s2, a2.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true, ammo: 'he' }, 0.8);
+  ok('фугасный: прямой удар 26 × 0,9 × 1,15 × 0,85', near(hpB - b2.hp, 26 * 0.9 * 1.15 * 0.85, 0.01), hpB - b2.hp);
+  ok('сосед в радиусе взрыва получает половину', c2.hp < hpC && ev2.some(e => e.type === 'hit' && e.splash && e.targetId === c2.userId), { c: hpC - c2.hp, ev: ev2.map(e => e.type) });
+  ok('укрытие рядом с взрывом трещит', s2.obstacles[0].hp < 45, s2.obstacles[0].hp);
+  // переключение типа кнопкой
+  const s3 = clearArena(match());
+  const [a3] = s3.players;
+  a3.ammo.ap = 3; a3.ammo.he = 3;
+  E.setInput(s3, a3.userId, { move: { x: 0, y: 0 }, ammo: 'he' }, s3.elapsed); E.advance(s3, E.STEP, 1);
+  ok('выбранный тип хранится', a3.ammoSel === 'he');
+  E.setInput(s3, a3.userId, { move: { x: 0, y: 0 }, ammo: 'std' }, s3.elapsed); E.advance(s3, E.STEP, 1);
+  ok('можно вернуться на обычные', a3.ammoSel === 'std');
+}
+
+console.log('== Мины ==');
+{
+  const s = clearArena(match());
+  const [a, b] = s.players;
+  a.x = 400; a.y = 562; a.angle = 0; a.mines = 2; a.shieldUntil = 0;
+  b.x = 1200; b.y = 562; b.angle = Math.PI; b.shieldUntil = 0;
+  E.setInput(s, a.userId, { move: { x: 0, y: 0 }, drop: 'mine' }, s.elapsed); const ev = E.advance(s, E.STEP, 1);
+  ok('мина ставится за кормой', s.mines.length === 1 && s.mines[0].x < 400 && ev.some(e => e.type === 'mine:place') && a.mines === 1, s.mines);
+  E.setInput(s, a.userId, { move: { x: 0, y: 0 }, drop: 'mine' }, s.elapsed); E.advance(s, E.STEP, 1);
+  ok('удержание кнопки не ставит вторую мину (срабатывание на нажатие)', s.mines.length === 1);
+  E.setInput(s, a.userId, { move: { x: 0, y: 0 }, drop: null }, s.elapsed); run(s, 1);
+  E.setInput(s, a.userId, { move: { x: 0, y: 0 }, drop: 'mine' }, s.elapsed); E.advance(s, E.STEP, 1);
+  ok('второе нажатие (после перезарядки 0,8 с) — вторая мина, заряды кончились', s.mines.length === 2 && a.mines === 0, s.mines.length);
+  // враг наезжает через 1 с после установки — взрыв
+  const mine = s.mines[0];
+  b.x = mine.x - 150; b.y = mine.y;
+  run(s, 1.1);
+  const hp0 = b.hp;
+  drive(s, b.userId, { move: { x: 1, y: 0 } }, 1.5);
+  ok('враг подорвался, мина исчезла', b.hp < hp0 && !s.mines.some(m => m.id === mine.id) && a.score.kills === 0, { hp: hp0 - b.hp, mines: s.mines.length });
+  ok('владелец мины не страдает', a.hp === a.stats.hp);
+  // владелец проезжает свою мину — ничего
+  const s2 = clearArena(match());
+  const [m, v] = s2.players;
+  m.x = 600; m.y = 562; m.angle = 0; m.mines = 1;
+  E.setInput(s2, m.userId, { move: { x: 0, y: 0 }, drop: 'mine' }, s2.elapsed); E.advance(s2, E.STEP, 1);
+  E.setInput(s2, m.userId, { move: { x: 0, y: 0 }, drop: null }, s2.elapsed); E.advance(s2, E.STEP, 1);
+  const mx = s2.mines[0].x;
+  drive(s2, m.userId, { move: { x: -1, y: 0 } }, 2.5);
+  ok('своя мина не взрывается под владельцем', s2.mines.length === 1 && m.hp === m.stats.hp && m.x < mx, { x: m.x, mx });
+  void v;
+  // в командах мина не трогает союзников
+  const s3 = teamsMatch();
+  const [r, , mate] = s3.players;
+  r.x = 600; r.y = 562; r.angle = 0; r.mines = 1; r.shieldUntil = 0;
+  E.setInput(s3, r.userId, { move: { x: 0, y: 0 }, drop: 'mine' }, s3.elapsed); E.advance(s3, E.STEP, 1);
+  E.setInput(s3, r.userId, { move: { x: 0, y: 0 }, drop: null }, s3.elapsed); E.advance(s3, E.STEP, 1);
+  const m3 = s3.mines[0];
+  mate.x = m3.x - 200; mate.y = m3.y; mate.shieldUntil = 0;
+  drive(s3, mate.userId, { move: { x: 1, y: 0 } }, 2.5);
+  ok('союзники владельца не подрываются', s3.mines.length === 1 && mate.hp === mate.stats.hp);
+  // лимит мин и срок жизни
+  const s4 = clearArena(match());
+  const [q] = s4.players;
+  q.mines = 10;
+  for (let i = 0; i < 12; i++) { E.setInput(s4, q.userId, { move: { x: 0, y: 0 }, drop: 'mine' }, s4.elapsed); E.advance(s4, E.STEP, 1); E.setInput(s4, q.userId, { move: { x: 0, y: 0 }, drop: null }, s4.elapsed); E.advance(s4, E.STEP, 1); run(s4, 0.9); }
+  ok('не больше четырёх мин у игрока', s4.mines.length === E.MINE_MAX, s4.mines.length);
+  run(s4, E.MINE_LIFE_S + 1);
+  ok('мины самоуничтожаются через 45 с', s4.mines.length === 0);
+}
+
+console.log('== Дымовая завеса ==');
+{
+  const s = clearArena(match());
+  const [a] = s.players;
+  a.smokes = 1;
+  E.setInput(s, a.userId, { move: { x: 0, y: 0 }, drop: 'smoke' }, s.elapsed); const ev = E.advance(s, E.STEP, 1);
+  ok('дым ставится под корпусом на 6 с', s.smokes.length === 1 && near(s.smokes[0].until - s.elapsed, E.SMOKE_S, 0.06) && s.smokes[0].r === E.SMOKE_R && ev.some(e => e.type === 'smoke') && a.smokes === 0);
+  ok('танк внутри дыма', E.inSmoke(s, a.x, a.y));
+  run(s, E.SMOKE_S + 0.3);
+  ok('дым рассеивается', s.smokes.length === 0);
+  const s2 = clearArena(match());
+  s2.players[0].smokes = 1; s2.weather = 'fog';
+  E.setInput(s2, s2.players[0].userId, { move: { x: 0, y: 0 }, drop: 'smoke' }, s2.elapsed); E.advance(s2, E.STEP, 1);
+  ok('в тумане и ночью дым держится в полтора раза дольше', near(s2.smokes[0].until - s2.elapsed, E.SMOKE_S * 1.5, 0.06));
+}
+
+console.log('== Ярость ==');
+{
+  const s = clearArena(match());
+  const { a, b } = duel(s, Math.PI / 2);
+  a.rageUntil = s.elapsed + E.RAGE_S;
+  const hp0 = b.hp;
+  drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.1);
+  ok('перезарядка ×0,7', near(a.reloadLeft, 1.1 * E.RAGE_RELOAD - 0.05, 0.03), a.reloadLeft);
+  drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
+  ok('урон ×1,35', near(hp0 - b.hp, 26 * E.RAGE_DAMAGE * 1.15 * 0.85, 0.01), hp0 - b.hp);
+}
+
+console.log('== Способности по классам ==');
+{
+  ok('у каждого класса своя способность', new Set(Object.values(C.CLASS_ABILITY).map(a => a.kind)).size === 4 && Object.values(C.CLASS_ABILITY).every(a => a.cooldown > 0 && a.name.length > 2 && a.description.length > 10));
+  // лёгкий: рывок
+  const s = clearArena(matchOf(['veter', 'aslan']));
+  const [v] = s.players;
+  v.x = 300; v.y = 562; v.angle = 0; v.shieldUntil = 0;
+  E.setInput(s, v.userId, { move: { x: 1, y: 0 }, ability: true }, s.elapsed);
+  let ev: E.TanksEvent[] = [];
+  for (let i = 0; i < 8; i++) ev.push(...E.advance(s, E.STEP, 1));
+  const dx = v.x - 300;
+  ok('рывок: за 0,4 с «Ветер» (230) идёт втрое быстрее', dx > 230 * 0.4 * 2.5 && dx < 230 * 0.4 * 3.3 && ev.some(e => e.type === 'ability' && e.kind === 'dash'), dx);
+  ok('рывок снимает защиту возрождения и уходит на перезарядку 8 с', v.shieldUntil === 0 && near(v.abilityReadyAt - s.elapsed, C.CLASS_ABILITY.light.cooldown - 0.4, 0.1));
+  // удержание кнопки не повторяет способность после перезарядки
+  E.setInput(s, v.userId, { move: { x: 0, y: 0 }, ability: true }, s.elapsed);
+  for (let i = 0; i < 200; i++) E.advance(s, E.STEP, 1);
+  ok('удержание кнопки не запускает способность повторно', ev.filter(e => e.type === 'ability').length === 1);
+  // средний: адреналин
+  const s2 = clearArena(match());
+  const [m] = s2.players;
+  E.setInput(s2, m.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true, ability: true }, s2.elapsed);
+  const ev2 = E.advance(s2, E.STEP, 1);
+  ok('адреналин: перезарядка вдвое быстрее', m.fastReloadUntil > s2.elapsed && near(m.reloadLeft, 1.1 * 0.5, 0.06) && ev2.some(e => e.type === 'ability' && e.kind === 'adrenaline'), m.reloadLeft);
+  // тяжёлый: щит
+  const s3 = clearArena(matchOf(['aslan', 'nart']));
+  const { a, b } = duel(s3, Math.PI / 2);
+  E.setInput(s3, b.userId, { move: { x: 0, y: 0 }, ability: true }, s3.elapsed); E.advance(s3, E.STEP, 1);
+  const hp0 = b.hp;
+  drive(s3, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.8);
+  ok('щит: урон ×0,4 (борт 26 × 1,15 × 0,7 × 0,4 = 8,4)', near(hp0 - b.hp, 26 * 1.15 * 0.7 * 0.4, 0.01), hp0 - b.hp);
+  // истребитель: снайперский выстрел — урон растёт с дистанцией
+  const s4 = clearArena(matchOf(['sokol', 'nart']));
+  const [t, tgt] = s4.players;
+  t.x = 200; t.y = 562; t.turret = 0; t.angle = 0; t.shieldUntil = 0;
+  tgt.x = 1000; tgt.y = 562; tgt.angle = Math.PI / 2; tgt.shieldUntil = 0;
+  E.setInput(s4, t.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true, ability: true }, s4.elapsed);
+  const ev4 = E.advance(s4, E.STEP, 1);
+  const hpT = tgt.hp;
+  run(s4, 1.5, ev4);
+  const sniper = ev4.find(e => e.type === 'fire') as any;
+  const dmg = hpT - tgt.hp;
+  ok('снайперский выстрел: тип «sniper», броня пробита, дистанция 750 → ×2', sniper?.kind === 'sniper' && near(dmg, 50 * 2 * 1.15 * (1 - 0.3 * E.AP_ARMOR_PIERCE), 0.5), { dmg, sniper });
+  ok('снайперский расходуется', t.sniperUntil === 0);
+  const s5 = clearArena(matchOf(['sokol', 'nart']));
+  const [t5, u5] = s5.players;
+  t5.x = 500; t5.y = 562; t5.turret = 0; t5.angle = 0; t5.shieldUntil = 0; t5.sniperUntil = s5.elapsed + 5;
+  u5.x = 560; u5.y = 562; u5.angle = Math.PI / 2; u5.shieldUntil = 0;
+  E.setInput(s5, t5.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, s5.elapsed);
+  const ev5 = run(s5, 0.5);
+  const hit5 = ev5.find(e => e.type === 'hit') as any;
+  // дистанция ≈ 60 ед → множитель 1,2 + 0,8 × 60/700 ≈ 1,27; броня «Нарта» 30 % пробита вдвое
+  ok('в упор снайперский даёт около ×1,27', !!hit5 && hit5.damage > 50 * 1.2 * 1.15 * 0.85 && hit5.damage < 50 * 1.35 * 1.15 * 0.85, hit5?.damage);
+}
+
+console.log('== Турели ==');
+{
+  // захват: постоять рядом 2,5 с
+  const s = clearArena(match());
+  s.turrets = [mkTurret(800, 562)];
+  const [a, b] = s.players;
+  a.x = 760; a.y = 562; a.shieldUntil = 0; b.x = 1500; b.y = 300; b.shieldUntil = 0;
+  let ev = run(s, 1.2);
+  ok('нейтральная турель не стреляет, прогресс захвата копится', s.turrets[0].capture > 1 && s.turrets[0].capture < E.TURRET_CAPTURE_S && !ev.some(e => e.type === 'turret:capture'));
+  ev = run(s, 1.6);
+  const cap = ev.find(e => e.type === 'turret:capture') as any;
+  ok('через 2,5 с турель захвачена', s.turrets[0].ownerId === a.id && !!cap && cap.ownerId === a.userId && a.score.captures === 1, s.turrets[0]);
+  // стрельба по врагу в радиусе
+  b.x = 1100; b.y = 562; b.angle = Math.PI / 2;
+  ev = run(s, 3);
+  ok('турель стреляет по врагу и попадает', ev.some(e => e.type === 'turret:fire') && b.hp < b.stats.hp && ev.some(e => e.type === 'hit' && e.ownerId === a.userId && e.kind === 'turret'), { hp: b.hp, ev: ev.map(e => e.type) });
+  ok('владелец не получает урона от своей турели', a.hp === a.stats.hp);
+  ok('урон турели записан захватившему', a.score.damage >= E.TURRET_DAMAGE * (1 - 0.15) - 0.01, a.score.damage);
+  // враг в дыму — турель слепнет
+  a.smokes = 1;
+  E.setInput(s, a.userId, { move: { x: 0, y: 0 }, drop: 'smoke' }, s.elapsed); E.advance(s, E.STEP, 1);
+  b.x = a.x + 10; b.y = a.y;
+  const hpBefore = b.hp;
+  const fires = run(s, 3).filter(e => e.type === 'turret:fire').length;
+  ok('цель в дыму — турель не стреляет', b.hp === hpBefore && fires === 0, { fires });
+  // укрытие между турелью и целью — не стреляет
+  const sLos = clearArena(match());
+  sLos.turrets = [{ ...mkTurret(800, 562), ownerId: 0 }];
+  const [l1, l2] = sLos.players;
+  l1.x = 760; l1.y = 562; l2.x = 1100; l2.y = 562; l2.angle = Math.PI / 2; l2.shieldUntil = 0;
+  obstaclesOf(sLos, [[950, 500, 40, 124, 'steel']]);
+  ok('стена между турелью и целью — турель молчит', !run(sLos, 2).some(e => e.type === 'turret:fire') && l2.hp === l2.stats.hp);
+  // уничтожение и возрождение нейтральной
+  const s2 = clearArena(match());
+  s2.turrets = [mkTurret(800, 562)];
+  const [x, y] = s2.players;
+  x.x = 300; x.y = 562; x.turret = 0; x.angle = 0; x.shieldUntil = 0;
+  y.x = 1500; y.y = 562; y.shieldUntil = 0;
+  let ev2 = drive(s2, x.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.2);
+  ok('снаряд попадает в турель (урон ×(1 − 0,2))', ev2.some(e => e.type === 'turret:hit') && near(s2.turrets[0].hp, E.TURRET_HP - 26 * 0.8, 0.01), s2.turrets[0].hp);
+  for (let i = 0; i < 9; i++) ev2 = drive(s2, x.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.2);
+  ok('турель разрушена — событие, счёт «турели», снова нейтральная', !s2.turrets[0].alive && s2.turrets[0].ownerId === null && x.score.turrets === 1 && ev2.some(e => e.type === 'turret:destroy'), { tr: s2.turrets[0], turrets: x.score.turrets });
+  run(s2, E.TURRET_RESPAWN_S - 2);
+  ok('до 18 с не возрождается', !s2.turrets[0].alive);
+  const ev3 = run(s2, 2.5);
+  ok('через 18 с возрождается нейтральной', s2.turrets[0].alive && s2.turrets[0].ownerId === null && ev3.some(e => e.type === 'turret:respawn'));
+  // перезахват: враг перекрашивает турель
+  const s3 = clearArena(match());
+  s3.turrets = [mkTurret(800, 562)];
+  const [p, q] = s3.players;
+  p.x = 760; p.y = 562; p.shieldUntil = 0; q.x = 1500; q.y = 1500; q.shieldUntil = 0;
+  run(s3, 2.7);
+  ok('первый захватил', s3.turrets[0].ownerId === p.id);
+  p.x = 1500; p.y = 300;
+  q.x = 820; q.y = 562;
+  const evq = run(s3, 2.7);
+  ok('враг перезахватывает', s3.turrets[0].ownerId === q.id && evq.some(e => e.type === 'turret:capture' && e.ownerId === q.userId) && q.score.captures === 1);
+  // спор: двое рядом — прогресс не растёт
+  const s4 = clearArena(match());
+  s4.turrets = [mkTurret(800, 562)];
+  const [u, w] = s4.players;
+  u.x = 760; u.y = 562; u.shieldUntil = 0; w.x = 840; w.y = 562; w.shieldUntil = 0;
+  run(s4, 3);
+  ok('двое рядом — турель остаётся нейтральной', s4.turrets[0].ownerId === null && s4.turrets[0].capture === 0, s4.turrets[0]);
+  // в командах турель принадлежит команде
+  const s5 = teamsMatch();
+  s5.turrets = [mkTurret(800, 562)];
+  const [r1, , r2] = s5.players;
+  r1.x = 760; r1.y = 562; r1.shieldUntil = 0;
+  run(s5, 2.7);
+  ok('в командах турель принадлежит команде', s5.turrets[0].ownerId === r1.id && s5.turrets[0].team === 'red');
+  r1.x = 1500; r1.y = 300;
+  r2.x = 780; r2.y = 562; r2.shieldUntil = 0;
+  run(s5, 2);
+  ok('союзник рядом не «перезахватывает»', s5.turrets[0].team === 'red' && s5.turrets[0].ownerId === r1.id);
+  // свою турель не задевают свои снаряды
+  const s6 = clearArena(match());
+  s6.turrets = [{ ...mkTurret(800, 562), ownerId: 0 }];
+  const [o1] = s6.players;
+  o1.x = 300; o1.y = 562; o1.turret = 0; o1.angle = 0; o1.shieldUntil = 0;
+  drive(s6, o1.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 1.2);
+  ok('свои снаряды пролетают свою турель', s6.turrets[0].hp === E.TURRET_HP);
+  // убийство турелью — в зачёт владельцу
+  const s7 = clearArena(match());
+  s7.turrets = [{ ...mkTurret(800, 562), ownerId: 0 }];
+  const [k1, k2] = s7.players;
+  k1.x = 700; k1.y = 562; k1.shieldUntil = 0; k2.x = 1000; k2.y = 562; k2.angle = Math.PI / 2; k2.shieldUntil = 0; k2.hp = 10;
+  const evk = run(s7, 2);
+  const kill = evk.find(e => e.type === 'kill') as any;
+  ok('убийство турелью засчитано владельцу', !k2.alive && k1.score.kills === 1 && kill?.killerId === k1.userId && kill?.byTurret === true && /турель/.test(kill?.killerName), kill);
+}
+
+console.log('== Погода и зоны земли ==');
+{
+  const dist = (settings: Record<string, unknown>, seconds = 1, pre?: (s: E.TanksState) => void) => {
+    const s = match(1, settings);
+    const a = s.players[0];
+    a.x = 300; a.y = 562; clearArena(s);
+    pre?.(s);
+    const x0 = a.x;
+    drive(s, a.userId, { move: { x: 1, y: 0 } }, seconds);
+    return a.x - x0;
+  };
+  ok('ясно: 170 ед/с', near(dist({ weather: 'clear' }), 170, 3));
+  ok('дождь: скольжение — за 1 с меньше пути (≈124)', (() => { const d = dist({ weather: 'rain' }); return d > 110 && d < 140; })(), dist({ weather: 'rain' }));
+  ok('снег: ×0,9 (≈135 с инерцией)', (() => { const d = dist({ weather: 'snow' }); return d > 125 && d < 150; })(), dist({ weather: 'snow' }));
+  // инерция: после отпускания кнопки танк ещё едет
+  {
+    const s = match(1, { weather: 'rain' }); clearArena(s);
+    const a = s.players[0]; a.x = 300; a.y = 562;
+    drive(s, a.userId, { move: { x: 1, y: 0 } }, 1);
+    const x1 = a.x; const vx1 = a.vx;
+    drive(s, a.userId, { move: { x: 0, y: 0 } }, 0.5);
+    ok('дождь: отпустил ход — танк скользит ещё полсекунды', vx1 > 100 && a.x - x1 > 10, { vx1, slide: a.x - x1 });
+  }
+  // туман: короче дальность
+  {
+    const s = clearArena(match(1, { weather: 'fog' }));
+    const [a] = s.players;
+    a.x = 300; a.y = 562; a.turret = 0; a.shieldUntil = 0;
+    drive(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.1);
+    ok('туман: дальность ×0,82', !!s.shells[0] && near(s.shells[0].life + 0.1, 1.3 * E.WEATHER.fog.range, 0.06), s.shells[0]?.life);
+  }
+  ok('вода: ×0,55 (≈93)', (() => { const d = dist({ weather: 'clear' }, 1, s => { s.zones = [{ x: 0, y: 0, w: 2000, h: 1125, kind: 'water' }]; }); return d > 85 && d < 100; })());
+  ok('грязь: ×0,7 (≈119)', (() => { const d = dist({ weather: 'clear' }, 1, s => { s.zones = [{ x: 0, y: 0, w: 2000, h: 1125, kind: 'mud' }]; }); return d > 110 && d < 128; })());
+  ok('лёд: скорость та же, но скольжение', (() => { const d = dist({ weather: 'clear' }, 1, s => { s.zones = [{ x: 0, y: 0, w: 2000, h: 1125, kind: 'ice' }]; }); return d > 60 && d < 130; })());
+  ok('погода карты: Завод — ночь, Площадь — дождь, Затон — туман, Перевал — снег', E.MAPS[5].weather === 'night' && E.MAPS[2].weather === 'rain' && E.MAPS[7].weather === 'fog' && E.MAPS[4].weather === 'snow');
+  ok('в ночи и тумане турели видят ближе', E.WEATHER.night.turretRange === 0.85 && E.WEATHER.fog.turretRange === 0.8);
 }
 
 console.log('== Конец боя и детерминизм ==');
@@ -280,17 +775,20 @@ console.log('== Конец боя и детерминизм ==');
   run(s, 5);
   ok('после конца ничего не меняется', JSON.stringify(s) === snap && E.isFinished(s));
   const mk = () => {
-    const st = E.createTanksState([1, 2].map(i => ({ userId: i, nickname: 'P' + i })), { durationS: 60 }, 42);
+    const st = E.createTanksState([1, 2].map(i => ({ userId: i, nickname: 'P' + i })), { durationS: 60, mapId: 5 }, 42);
     run(st, E.COUNTDOWN_S + 0.05);
+    st.players.forEach(p => { p.mines = 2; p.smokes = 2; p.ammo.ap = 3; p.ammo.he = 3; });
     return st;
   };
   const s1 = mk(), s2 = mk();
-  for (let k = 0; k < 200; k++) {
-    const inp = { move: { x: Math.sin(k / 7), y: Math.cos(k / 5) }, aim: k / 10, fire: k % 9 === 0 };
+  for (let k = 0; k < 400; k++) {
+    const inp = { move: { x: Math.sin(k / 7), y: Math.cos(k / 5) }, aim: k / 10, fire: k % 9 === 0, ability: k % 53 === 0, drop: k % 97 === 0 ? (k % 2 ? 'mine' : 'smoke') : null, ammo: (['std', 'ap', 'he'] as const)[k % 3] };
     E.setInput(s1, 1, inp, s1.elapsed); E.setInput(s2, 1, inp, s2.elapsed);
+    E.setInput(s1, 2, { ...inp, move: { x: -inp.move.x, y: inp.move.y } }, s1.elapsed); E.setInput(s2, 2, { ...inp, move: { x: -inp.move.x, y: inp.move.y } }, s2.elapsed);
     E.advance(s1, E.STEP, 1); E.advance(s2, E.STEP, 1);
   }
-  ok('один seed + те же входы = одинаковый матч', JSON.stringify(s1) === JSON.stringify(s2));
+  ok('один seed + те же входы = одинаковый матч (со способностями, минами, дымом, турелями и ночью)', JSON.stringify(s1) === JSON.stringify(s2));
+  ok('за 20 с боя на заводе что-то произошло: выстрелы/мины/дым/захват', s1.nextShellId > 3 || s1.mines.length > 0 || s1.smokes.length > 0 || s1.turrets.some(t => t.ownerId !== null), { shells: s1.nextShellId, mines: s1.mines.length, smokes: s1.smokes.length });
   const big = match(2);
   E.advance(big, 100, 1);
   ok('большой dt ограничен (нет телепорта)', big.elapsed <= E.MAX_DT + 0.1);
@@ -319,6 +817,7 @@ console.log('== Улучшения и баланс ==');
   ok('стартер бесплатный, остальные платные', C.tankById('aslan')!.price === 0 && C.TANK_CATALOG.filter(t => t.price > 0).length === 5);
   ok('уникальные id', new Set(C.TANK_CATALOG.map(t => t.id)).size === C.TANK_CATALOG.length);
   ok('дальность и DPS считаются', near(C.range(def.stats), 560 * 1.3) && near(C.dps(def.stats), 26 / 1.1));
+  ok('способность определяется классом, неизвестный класс — как у среднего', C.abilityOfClass('td').kind === 'sniper' && C.abilityOfClass(undefined).kind === 'adrenaline');
 }
 console.log(`\nИтого: ${passed} пройдено, ${failed} провалено`);
 process.exit(failed ? 1 : 0);

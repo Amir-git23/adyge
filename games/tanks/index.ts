@@ -7,17 +7,22 @@
 import crypto from 'node:crypto';
 import type { GameModule, PlayerInfo, GameEvent, MatchResult } from '../../shared/src/index.ts';
 import {
-  createTanksState, advance, setInput, standings, isFinished, MAX_INPUT_RATE_HZ, mergeSettings, MAPS,
+  createTanksState, advance, setInput, standings, isFinished, MAX_INPUT_RATE_HZ, mergeSettings, MAPS, WEATHER,
   type TanksState, type TanksEvent, type Tank, type Mode, type UpgradesMode,
 } from './engine.ts';
-import { TANK_CATALOG, normalizeLoadout, type TankDef, type Loadout } from './catalog.ts';
+import { normalizeLoadout, abilityOfClass, type TankDef, type Loadout } from './catalog.ts';
 
 export type { TanksState, TanksEvent } from './engine.ts';
+
+const WEATHER_OPTIONS = [
+  { value: 'auto', label: 'Как на карте' },
+  ...(Object.keys(WEATHER) as Array<keyof typeof WEATHER>).map(w => ({ value: w, label: WEATHER[w].label })),
+];
 
 const MOD: GameModule = {
   id: 'tanks',
   name: 'Танки',
-  version: '1.0.0',
+  version: '2.0.0',
   minPlayers: 2,
   maxPlayers: 8,
 
@@ -30,8 +35,9 @@ const MOD: GameModule = {
     mode: { type: 'select', default: 'ffa', label: 'Режим', options: [{ value: 'ffa', label: 'Каждый за себя' }, { value: 'teams', label: 'Команды (нужно чётное число игроков)' }] },
     durationS: { type: 'number', default: 180, label: 'Длительность боя (сек; 30–900)' },
     upgrades: { type: 'select', default: 'full', label: 'Улучшения гаража', options: [{ value: 'full', label: 'Учитывать полностью' }, { value: 'cap2', label: 'Не выше 2-го уровня' }, { value: 'off', label: 'Только навык (без улучшений)' }] },
-    powerups: { type: 'boolean', default: true, label: 'Бонусы на поле (аптечка, ускорение)' },
+    powerups: { type: 'boolean', default: true, label: 'Бонусы на поле (аптечка, ускорение, мины, дым, снаряды, ярость)' },
     mapId: { type: 'number', default: 0, label: `Карта (0–${MAPS.length - 1}: ${MAPS.map(m => m.name).join(', ')})` },
+    weather: { type: 'select', default: 'auto', label: 'Погода', options: WEATHER_OPTIONS },
   },
 
   /** Проверка перед стартом: команды — только с чётным числом игроков */
@@ -72,6 +78,7 @@ const MOD: GameModule = {
   },
 
   getPublicView(state: TanksState) {
+    const t = state.elapsed;
     return {
       game: 'tanks',
       status: state.status,
@@ -79,11 +86,20 @@ const MOD: GameModule = {
       arena: state.arena,
       map: state.map,
       obstacles: state.obstacles,
-      players: state.players.map(p => publicTank(p, state.elapsed)),
-      shells: state.shells.map(s => ({ id: s.id, ownerId: s.ownerId, x: r1(s.x), y: r1(s.y), vx: s.vx, vy: s.vy, life: s.life })),
+      obstaclesVersion: state.obstaclesVersion,
+      zones: state.zones,
+      weather: state.weather,
+      players: state.players.map(p => publicTank(p, t)),
+      shells: state.shells.map(s => ({ id: s.id, ownerId: s.ownerId, x: r1(s.x), y: r1(s.y), vx: s.vx, vy: s.vy, life: s.life, kind: s.kind, bounces: s.bounces })),
       powerups: state.powerups.map(p => ({ id: p.id, kind: p.kind, x: r1(p.x), y: r1(p.y) })),
+      mines: state.mines.map(m => ({ id: m.id, ownerId: m.ownerId, x: r1(m.x), y: r1(m.y), armed: t - m.placedAt >= 1 })),
+      smokes: state.smokes.map(sm => ({ id: sm.id, x: r1(sm.x), y: r1(sm.y), r: sm.r, bornAt: sm.bornAt, until: sm.until })),
+      turrets: state.turrets.map(tr => ({
+        id: tr.id, x: tr.x, y: tr.y, hp: Math.round(tr.hp), maxHp: 220, alive: tr.alive, respawnIn: tr.alive ? 0 : Math.max(0, tr.respawnAt - t),
+        ownerId: tr.ownerId, team: tr.team, angle: r1(tr.angle), capture: r2(tr.capture / 2.5), capturer: tr.capturer,
+      })),
       killFeed: state.killFeed,
-      elapsed: state.elapsed,
+      elapsed: t,
       timeLeft: state.timeLeft,
       countdownLeft: state.countdownLeft,
       serverNow: Date.now(),
@@ -92,6 +108,8 @@ const MOD: GameModule = {
 
   getPrivateView(state: TanksState, playerId: number) {
     const me = state.players.find(p => p.userId === playerId);
+    const t = state.elapsed;
+    const ab = me ? abilityOfClass(me.cls) : null;
     return {
       game: 'tanks',
       you: me ? me.id : null,
@@ -99,9 +117,14 @@ const MOD: GameModule = {
       timeLeft: state.timeLeft,
       countdownLeft: state.countdownLeft,
       // свой танк — целиком (для полоски HP, перезарядки, отсчёта возрождения)
-      tank: me ? { ...publicTank(me, state.elapsed), respawnIn: me.alive ? 0 : Math.max(0, me.respawnAt - state.elapsed), reload: me.reloadLeft, reloadTotal: me.stats.reload } : null,
+      tank: me ? {
+        ...publicTank(me, t), respawnIn: me.alive ? 0 : Math.max(0, me.respawnAt - t), reload: me.reloadLeft, reloadTotal: me.stats.reload,
+        ammo: { sel: me.ammoSel, ap: me.ammo.ap, he: me.ammo.he }, mines: me.mines, smokes: me.smokes,
+        deployReadyIn: Math.max(0, me.deployReadyAt - t),
+        ability: ab ? { kind: ab.kind, name: ab.name, short: ab.short, icon: ab.icon, cooldown: ab.cooldown, readyIn: Math.max(0, me.abilityReadyAt - t), activeUntil: abilityActiveUntil(me) } : null,
+      } : null,
       // таблица — компактно
-      board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)) })),
+      board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)), c: p.score.captures })),
       killFeed: state.killFeed.slice(0, 4),
     };
   },
@@ -114,7 +137,7 @@ const MOD: GameModule = {
       const row = st.find(s => s.userId === p.userId)!;
       return {
         userId: p.userId, place: row.place, draw: row.draw, score: row.score,
-        stats: { kills: row.kills, deaths: row.deaths, damage: row.damage, accuracy: Math.round(row.accuracy * 100), tank: p.tankId, mode: state.settings.mode, team: state.settings.mode === 'teams' ? p.team : null },
+        stats: { kills: row.kills, deaths: row.deaths, damage: row.damage, accuracy: Math.round(row.accuracy * 100), tank: p.tankId, mode: state.settings.mode, team: state.settings.mode === 'teams' ? p.team : null, captures: row.captures, turrets: row.turrets },
       };
     });
   },
@@ -125,16 +148,23 @@ const MOD: GameModule = {
 };
 
 function r1(n: number) { return Math.round(n * 10) / 10; }
+function r2(n: number) { return Math.round(n * 100) / 100; }
+
+/** до какого момента действует способность (для индикатора), 0 — не активна */
+function abilityActiveUntil(p: Tank): number {
+  return Math.max(p.dashUntil, p.fastReloadUntil, p.guardUntil, p.sniperUntil);
+}
 
 /** Публичный танк: без входа игрока (его знает только сервер) и без служебных полей */
 function publicTank(p: Tank, elapsed: number) {
   return {
     id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId,
-    x: r1(p.x), y: r1(p.y), angle: p.angle, turret: p.turret,
+    x: r1(p.x), y: r1(p.y), angle: p.angle, turret: p.turret, vx: r1(p.vx), vy: r1(p.vy),
     hp: Math.max(0, Math.round(p.hp * 10) / 10), maxHp: p.stats.hp,
     alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - elapsed), shield: p.shieldUntil, boost: p.boostUntil,
-    flash: p.flash, radius: p.stats.radius,
-    kills: p.score.kills, deaths: p.score.deaths, dmg: Math.round(p.score.damage),
+    guard: p.guardUntil, rage: p.rageUntil, dash: p.dashUntil, fastReload: p.fastReloadUntil, sniper: p.sniperUntil, ammo: p.ammoSel,
+    flash: p.flash, radius: p.stats.radius, cls: p.cls,
+    kills: p.score.kills, deaths: p.score.deaths, dmg: Math.round(p.score.damage), captures: p.score.captures,
   };
 }
 

@@ -95,6 +95,35 @@ export const TANK_CATALOG: TankDef[] = [
 
 export const CLASS_NAMES: Record<TankClass, string> = { light: 'Лёгкий', medium: 'Средний', heavy: 'Тяжёлый', td: 'Истребитель' };
 
+// ─── Способности по классам ──────────────────────────────────────────────────────
+// У каждого класса одна активная способность (кнопка на телефоне, перезарядка — в секундах).
+// Числа эффекта — в engine.ts (ABILITY_PARAMS), здесь — название, описание и кулдаун.
+
+export type AbilityKind = 'dash' | 'adrenaline' | 'guard' | 'sniper';
+
+export interface AbilityDef {
+  kind: AbilityKind;
+  name: string;
+  /** для кнопки и чипов */
+  short: string;
+  description: string;
+  /** перезарядка, с */
+  cooldown: number;
+  /** пиктограмма для интерфейсов */
+  icon: string;
+}
+
+export const CLASS_ABILITY: Record<TankClass, AbilityDef> = {
+  light: { kind: 'dash', name: 'Рывок', short: 'рывок', icon: '»', description: '0,4 с скорость ×3 в направлении хода: уйти из-под огня или сократить дистанцию', cooldown: 8 },
+  medium: { kind: 'adrenaline', name: 'Адреналин', short: 'адреналин', icon: '⚡', description: '4 с перезарядка вдвое быстрее — выигрывает дуэль в упор', cooldown: 10 },
+  heavy: { kind: 'guard', name: 'Щит', short: 'щит', icon: '🛡', description: '3 с получает только 40 % урона: дожать под огнём или дойти до укрытия', cooldown: 12 },
+  td: { kind: 'sniper', name: 'Снайперский выстрел', short: 'снайпер', icon: '◎', description: 'следующий выстрел быстрее, пробивает броню, урон растёт с дистанцией (×1,2 … ×2)', cooldown: 9 },
+};
+
+export function abilityOfClass(cls: TankClass | string | undefined): AbilityDef {
+  return CLASS_ABILITY[(cls as TankClass)] || CLASS_ABILITY.medium;
+}
+
 export type Upgrades = Record<UpgradeLine, number>;
 export const EMPTY_UPGRADES: Upgrades = { engine: 0, armor: 0, gun: 0, reload: 0 };
 

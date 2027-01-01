@@ -2,8 +2,8 @@
  * Превью карт «Танков» для телефона, ТВ и админки: та же отрисовка, что и в бою
  * (shared/src/tanks/mapArt.ts), поверх — точки возрождения, бонусы и танки.
  */
-import { MAPS, SPAWN_POINTS, TEAM_SPAWNS, ARENA_W, ARENA_H } from '../../../games/tanks/engine.ts';
-import { MAP_PALETTES, WALL, mapById, mapTheme as paletteOf, paintArena, mapSummary as summaryOf, type MapPalette } from './mapArt.ts';
+import { MAPS, SPAWN_POINTS, TEAM_SPAWNS, ARENA_W, ARENA_H, POWERUP_INFO, type ObstacleDef } from '../../../games/tanks/engine.ts';
+import { MAP_PALETTES, WALL, mapById, mapTheme as paletteOf, paintArena, drawTurretPad, mapSummary as summaryOf, type MapPalette } from './mapArt.ts';
 
 export { MAP_PALETTES as MAP_THEMES, mapById };
 export type { MapPalette };
@@ -19,6 +19,13 @@ export interface MapPreviewOpts {
   players?: Array<{ x: number; y: number; color: string; me?: boolean; alive?: boolean }>;
   /** подсветить выбранную точку (например, свою) */
   powerups?: Array<{ x: number; y: number; kind: string }>;
+  /** препятствия из состояния матча: разрушенные исчезают, повреждённые — с трещинами */
+  obstacles?: ObstacleDef[];
+  /** турели из матча: [{ x, y, color? }] — цвет владельца; без color — нейтральная */
+  turrets?: Array<{ x: number; y: number; color?: string | null; dead?: boolean }>;
+  /** мины и дым для мини-карты */
+  mines?: Array<{ x: number; y: number; own?: boolean }>;
+  smokes?: Array<{ x: number; y: number; r: number }>;
 }
 
 /** Рисует превью в канвас (размер канваса задаёт вызывающий; арена масштабируется целиком) */
@@ -31,8 +38,21 @@ export function drawMapPreview(canvas: HTMLCanvasElement, mapId: number, opts: M
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#070a10'; ctx.fillRect(0, 0, W, H);
   ctx.setTransform(s, 0, 0, s, ox, oy);
-  paintArena(ctx, mapId, { detail: s < 0.3 ? 0 : s < 0.75 ? 1 : 2, surroundings: false, markings: true });
+  const live = !!opts.turrets;
+  paintArena(ctx, mapId, { detail: s < 0.3 ? 0 : s < 0.75 ? 1 : 2, surroundings: false, markings: true, obstacles: opts.obstacles, turrets: !live });
   const th = paletteOf(mapId);
+  for (const sm of opts.smokes || []) {
+    ctx.fillStyle = 'rgba(200,205,215,0.45)'; ctx.beginPath(); ctx.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2); ctx.fill();
+  }
+  for (const t of opts.turrets || []) {
+    drawTurretPad(ctx, t.x, t.y, th);
+    if (t.dead) { ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(t.x - 16, t.y - 16); ctx.lineTo(t.x + 16, t.y + 16); ctx.moveTo(t.x + 16, t.y - 16); ctx.lineTo(t.x - 16, t.y + 16); ctx.stroke(); continue; }
+    ctx.strokeStyle = t.color || '#e8ecf5'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(t.x, t.y, 20, 0, Math.PI * 2); ctx.stroke();
+  }
+  for (const m of opts.mines || []) {
+    ctx.fillStyle = m.own ? '#fb7185' : 'rgba(251,113,133,0.55)'; ctx.beginPath(); ctx.arc(m.x, m.y, 10, 0, Math.PI * 2); ctx.fill();
+    if (m.own) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); }
+  }
   // точки возрождения — заметнее, чем в бою
   if (opts.spawns) {
     const pts = opts.spawns === 'teams' ? [...TEAM_SPAWNS.red.map(p => ({ ...p, c: '#ef4444' })), ...TEAM_SPAWNS.blue.map(p => ({ ...p, c: '#3b82f6' }))] : SPAWN_POINTS.map(p => ({ ...p, c: th.accent }));
@@ -43,8 +63,11 @@ export function drawMapPreview(canvas: HTMLCanvasElement, mapId: number, opts: M
     }
   }
   for (const pu of opts.powerups || []) {
-    ctx.fillStyle = pu.kind === 'repair' ? '#4ade80' : '#facc15';
+    const col = (POWERUP_INFO as any)[pu.kind]?.color || '#facc15';
+    ctx.fillStyle = col;
+    ctx.shadowColor = col; ctx.shadowBlur = 12;
     ctx.beginPath(); ctx.arc(pu.x, pu.y, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
   }
   for (const p of opts.players || []) {
     if (p.alive === false) continue;

@@ -6,13 +6,11 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { tanksFeed, RENDER_DELAY_MS, type Snap } from './tanksFeed';
-import type { TanksEvent } from '../../../games/tanks/engine';
-import { tankById, CLASS_NAMES } from '../../../games/tanks/catalog';
+import { ARENA_W, ARENA_H, POWERUP_INFO, TURRET_RADIUS, TURRET_HP, WEATHER, ZONE_FX, type TanksEvent } from '../../../games/tanks/engine';
+import { tankById, CLASS_NAMES, CLASS_ABILITY } from '../../../games/tanks/catalog';
 import { mapSummary } from '../../../shared/src/tanks/mapPreview';
-import { paintArena, mapTheme, mapLights, withAlpha, SCENE, MARGIN_X, MARGIN_Y, type MapLight } from '../../../shared/src/tanks/mapArt';
+import { paintArena, drawTurretPad, mapTheme, mapLights, withAlpha, SCENE, MARGIN_X, MARGIN_Y, type MapLight } from '../../../shared/src/tanks/mapArt';
 import { drawTankModel, drawTankShadow, TANK_DESIGNS } from '../../../shared/src/tanks/models';
-
-const ARENA_W = 1600, ARENA_H = 900;
 /** цвета игроков: в командах — красный/синий, в «каждом за себя» — палитра */
 const FFA_COLORS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#fb923c', '#a78bfa', '#f87171', '#2dd4bf'];
 const TEAM_COLORS: Record<string, string> = { red: '#ef4444', blue: '#3b82f6' };
@@ -44,7 +42,7 @@ function noiseBuffer(ctx: AudioContext, dur: number): AudioBuffer {
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
   return buf;
 }
-function sfx(kind: 'fire' | 'hit' | 'kill' | 'powerup' | 'beep' | 'go' | 'finish', muted: boolean): void {
+function sfx(kind: 'fire' | 'hit' | 'kill' | 'powerup' | 'beep' | 'go' | 'finish' | 'ricochet' | 'ability' | 'mine' | 'smoke' | 'capture' | 'turret' | 'break', muted: boolean): void {
   if (muted) return;
   const ctx = audio(); if (!ctx) return;
   const t = ctx.currentTime;
@@ -73,6 +71,41 @@ function sfx(kind: 'fire' | 'hit' | 'kill' | 'powerup' | 'beep' | 'go' | 'finish
     const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(600, t); o.frequency.exponentialRampToValueAtTime(1400, t + 0.18);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
     o.connect(g).connect(master); o.start(t); o.stop(t + 0.25);
+  } else if (kind === 'ricochet') {
+    // звонкий «дзынь» уходящего снаряда
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(2400, t); o.frequency.exponentialRampToValueAtTime(700, t + 0.16);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    o.connect(g).connect(master); o.start(t); o.stop(t + 0.2);
+  } else if (kind === 'ability') {
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.22);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + 0.32);
+  } else if (kind === 'mine') {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx, 0.5);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(80, t + 0.5);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.55, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    n.connect(f).connect(g).connect(master); n.start(t);
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(25, t + 0.4);
+    const g2 = ctx.createGain(); g2.gain.setValueAtTime(0.5, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    o.connect(g2).connect(master); o.start(t); o.stop(t + 0.5);
+  } else if (kind === 'smoke') {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx, 0.7);
+    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2500;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+    n.connect(f).connect(g).connect(master); n.start(t);
+  } else if (kind === 'capture') {
+    [660, 880, 1320].forEach((fq, i) => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = fq; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t + i * 0.08); g.gain.exponentialRampToValueAtTime(0.2, t + i * 0.08 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.08 + 0.35); o.connect(g).connect(master); o.start(t + i * 0.08); o.stop(t + i * 0.08 + 0.4); });
+  } else if (kind === 'turret') {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx, 0.08);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    n.connect(f).connect(g).connect(master); n.start(t);
+  } else if (kind === 'break') {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuffer(ctx, 0.45);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(200, t + 0.45);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    n.connect(f).connect(g).connect(master); n.start(t);
   } else if (kind === 'beep') {
     const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 660;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
@@ -105,11 +138,71 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
       for (let i = 0; i < 5; i++) fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(ev.angle + (Math.random() - 0.5)) * 220, vy: Math.sin(ev.angle + (Math.random() - 0.5)) * 220, life: 0.15, max: 0.15, size: 5, color: '#ffd166', kind: 'fire' });
       sfx('fire', muted); break;
     }
-    case 'hit':
-      for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 240; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35, max: 0.35, size: 3, color: i % 2 ? '#ffe29a' : '#fff', kind: 'spark' }); }
-      fx.rings.push({ x: ev.x, y: ev.y, r: 6, max: 26, life: 0.25, color: '#ffe29a' });
-      fx.texts.push({ x: ev.x, y: ev.y - 30, life: 0.9, max: 0.9, text: `−${Math.round(ev.damage)}`, color: '#fff' });
+    case 'hit': {
+      const turret = ev.kind === 'turret';
+      for (let i = 0; i < (ev.splash ? 6 : 10); i++) { const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 240; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35, max: 0.35, size: 3, color: i % 2 ? (ev.kind === 'ap' ? '#a5f3fc' : '#ffe29a') : '#fff', kind: 'spark' }); }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 6, max: 26, life: 0.25, color: ev.kind === 'he' ? '#fb923c' : '#ffe29a' });
+      if (!ev.splash) {
+        const zone = ev.ricochet ? 'Рикошет ' : ev.zone === 'rear' ? 'Корма ' : ev.zone === 'side' ? 'Борт ' : 'Лоб ';
+        fx.texts.push({ x: ev.x, y: ev.y - 30, life: 0.9, max: 0.9, text: `${zone}−${Math.round(ev.damage)}`, color: ev.ricochet ? '#a5f3fc' : ev.zone === 'rear' ? '#fb7185' : turret ? '#cbd5e1' : '#fff' });
+      }
       sfx('hit', muted); break;
+    }
+    case 'ricochet':
+      for (let i = 0; i < 7; i++) { const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 200; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3, max: 0.3, size: 2.5, color: '#e0f2fe', kind: 'spark' }); }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 4, max: 22, life: 0.3, color: '#e0f2fe' });
+      fx.texts.push({ x: ev.x, y: ev.y - 24, life: 0.7, max: 0.7, text: 'Рикошет!', color: '#a5f3fc' });
+      sfx('ricochet', muted); break;
+    case 'obstacle:hit':
+      for (let i = 0; i < 8; i++) { const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 140; fx.parts.push({ x: ev.x + (Math.random() - 0.5) * 40, y: ev.y + (Math.random() - 0.5) * 30, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: 0.5, max: 0.5, size: 4 + Math.random() * 4, color: '#9a8f7a', kind: 'smoke' }); }
+      break;
+    case 'obstacle:destroy': {
+      const cx = ev.x + ev.w / 2, cy = ev.y + ev.h / 2;
+      for (let i = 0; i < 28; i++) { const px = ev.x + Math.random() * ev.w, py = ev.y + Math.random() * ev.h, a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 220; fx.parts.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, life: 0.6 + Math.random() * 0.5, max: 1.1, size: 4 + Math.random() * 6, color: ['#8a7a5a', '#6b5a3e', '#a39c90', '#555'][i % 4], kind: 'smoke' }); }
+      fx.rings.push({ x: cx, y: cy, r: 10, max: Math.max(ev.w, ev.h) * 0.9, life: 0.45, color: '#d6c9a8' });
+      fx.shake = Math.min(18, fx.shake + 5);
+      sfx('break', muted); break;
+    }
+    case 'ability': {
+      const ab = Object.values(CLASS_ABILITY).find(a => a.kind === ev.kind);
+      const col = ev.kind === 'dash' ? '#a5f3fc' : ev.kind === 'guard' ? '#f59e0b' : ev.kind === 'sniper' ? '#fde68a' : '#c084fc';
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 90, life: 0.5, color: col });
+      fx.texts.push({ x: ev.x, y: ev.y - 60, life: 1.1, max: 1.1, text: (ab?.name || '').toUpperCase(), color: col });
+      sfx('ability', muted); break;
+    }
+    case 'mine:place':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 4, max: 18, life: 0.3, color: '#fb7185' }); break;
+    case 'mine:explode': {
+      for (let i = 0; i < 30; i++) { const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 300; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.5, max: 1, size: 4 + Math.random() * 7, color: ['#ffb347', '#ff6b35', '#ffd166', '#7a8699'][i % 4], kind: i % 3 === 0 ? 'smoke' : 'fire' }); }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 10, max: 100, life: 0.5, color: '#ffb347' });
+      fx.shake = Math.min(18, fx.shake + 10);
+      sfx('mine', muted); break;
+    }
+    case 'smoke':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 125, life: 0.6, color: '#e2e8f0' });
+      sfx('smoke', muted); break;
+    case 'turret:hit':
+      for (let i = 0; i < 8; i++) { const a = Math.random() * Math.PI * 2, v = 100 + Math.random() * 200; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3, max: 0.3, size: 3, color: i % 2 ? '#ffd166' : '#fff', kind: 'spark' }); }
+      fx.texts.push({ x: ev.x, y: ev.y - 30, life: 0.8, max: 0.8, text: `−${Math.round(ev.damage)}`, color: '#cbd5e1' });
+      sfx('hit', muted); break;
+    case 'turret:destroy': {
+      for (let i = 0; i < 40; i++) { const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 320; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.6, max: 1.2, size: 4 + Math.random() * 7, color: ['#ffb347', '#ff6b35', '#ffd166', '#6b7280'][i % 4], kind: i % 3 === 0 ? 'smoke' : 'fire' }); }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 10, max: 130, life: 0.55, color: '#ffb347' });
+      fx.shake = Math.min(18, fx.shake + 12);
+      sfx('kill', muted); break;
+    }
+    case 'turret:respawn':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 60, max: 12, life: 0.6, color: '#e2e8f0' }); break;
+    case 'turret:capture': {
+      const p = (tanksFeed.get()?.players || []).find((q: any) => q.userId === ev.ownerId);
+      const col = p ? tankColor(p, mode) : '#fff';
+      fx.rings.push({ x: ev.x, y: ev.y, r: 30, max: 110, life: 0.6, color: col });
+      fx.texts.push({ x: ev.x, y: ev.y - 50, life: 1.4, max: 1.4, text: `ТУРЕЛЬ: ${p?.nickname || ''}`, color: col });
+      sfx('capture', muted); break;
+    }
+    case 'turret:fire':
+      fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(ev.angle) * 120, vy: Math.sin(ev.angle) * 120, life: 0.12, max: 0.12, size: 4, color: '#ffd166', kind: 'fire' });
+      sfx('turret', muted); break;
     case 'kill': {
       for (let i = 0; i < 36; i++) { const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 320; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.5, max: 1.1, size: 4 + Math.random() * 7, color: ['#ffb347', '#ff6b35', '#ffd166', '#7a8699'][i % 4], kind: i % 3 === 0 ? 'smoke' : 'fire' }); }
       fx.rings.push({ x: ev.x, y: ev.y, r: 10, max: 120, life: 0.55, color: '#ffb347' });
@@ -121,7 +214,8 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
       for (let i = 0; i < 4; i++) { const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 100; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.25, max: 0.25, size: 2, color: '#cbd5e1', kind: 'spark' }); }
       break;
     case 'powerup:pick':
-      fx.rings.push({ x: ev.x, y: ev.y, r: 8, max: 70, life: 0.45, color: ev.kind === 'repair' ? '#4ade80' : '#facc15' });
+      fx.rings.push({ x: ev.x, y: ev.y, r: 8, max: 70, life: 0.45, color: POWERUP_INFO[ev.kind]?.color || '#facc15' });
+      fx.texts.push({ x: ev.x, y: ev.y - 34, life: 1.1, max: 1.1, text: POWERUP_INFO[ev.kind]?.label || '', color: POWERUP_INFO[ev.kind]?.color || '#fff' });
       sfx('powerup', muted); break;
     case 'powerup:spawn':
       fx.rings.push({ x: ev.x, y: ev.y, r: 40, max: 8, life: 0.5, color: '#ffffff' }); break;
@@ -150,7 +244,25 @@ function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: n
     ctx.fillStyle = `rgba(255,255,255,${0.35 * flick})`; ctx.beginPath(); ctx.moveTo(r * 0.8, -r * 0.18); ctx.lineTo(r * 1.5, 0); ctx.lineTo(r * 0.8, r * 0.18); ctx.closePath(); ctx.fill();
     ctx.restore();
   }
+  // щит способности — оранжевый шестигранник
+  if (p.guard && p.guard > elapsed) {
+    const pulse = 0.5 + 0.5 * Math.sin(t / 110);
+    ctx.save(); ctx.rotate(t / 900); ctx.strokeStyle = `rgba(245,158,11,${0.6 + 0.35 * pulse})`; ctx.lineWidth = 4;
+    ctx.beginPath(); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; const px = Math.cos(a) * r * 1.5, py = Math.sin(a) * r * 1.5; if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); } ctx.closePath(); ctx.stroke();
+    ctx.fillStyle = `rgba(245,158,11,${0.10 + 0.10 * pulse})`; ctx.fill(); ctx.restore();
+  }
+  // ярость — красное свечение под корпусом
+  if (p.rage && p.rage > elapsed) {
+    const pulse = 0.5 + 0.5 * Math.sin(t / 70);
+    const rg = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.7);
+    rg.addColorStop(0, `rgba(239,68,68,${0.35 + 0.25 * pulse})`); rg.addColorStop(1, 'rgba(239,68,68,0)');
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, r * 1.7, 0, Math.PI * 2); ctx.fill();
+  }
   const tip = drawTankModel(ctx, p.tankId, r, p.angle, p.turret, color, { t, detail: 1 });
+  // снайперский заряд — светится ствол
+  if (p.sniper && p.sniper > elapsed) {
+    ctx.save(); ctx.rotate(p.turret); ctx.shadowColor = '#fde68a'; ctx.shadowBlur = 18; ctx.fillStyle = `rgba(253,230,138,${0.5 + 0.4 * Math.sin(t / 60)})`; ctx.beginPath(); ctx.arc(tip, 0, 6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
   // вспышка выстрела на кончике ствола
   if (muzzle > 0) {
     const k = muzzle / 0.08;
@@ -181,19 +293,30 @@ function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: n
 /** «Погода» над ареной: снег, пыль, угли, листья или дымка — по теме карты */
 function seedAmbient(fx: Fx, kind: string): void {
   fx.ambientKind = kind; fx.ambient = [];
-  const n = kind === 'snow' ? 90 : kind === 'ember' ? 40 : kind === 'leaf' ? 34 : kind === 'dust' ? 60 : 44;
+  const n = kind === 'snow' ? 90 : kind === 'rain' ? 150 : kind === 'fog' ? 26 : kind === 'ember' ? 40 : kind === 'leaf' ? 34 : kind === 'dust' ? 60 : 44;
   for (let i = 0; i < n; i++) fx.ambient.push({ x: Math.random() * ARENA_W, y: Math.random() * ARENA_H, vx: 0, vy: 0, s: 1 + Math.random() * 2.2, a: 0.25 + Math.random() * 0.5, ph: Math.random() * 6.28 });
 }
 
 function drawAmbient(ctx: CanvasRenderingContext2D, fx: Fx, kind: string, color: string, dt: number, now: number, lights: MapLight[]): void {
   for (const p of fx.ambient) {
     switch (kind) {
+      case 'rain': p.x += 120 * dt; p.y += (900 + p.s * 200) * dt; if (p.y > ARENA_H + 10) { p.y = -10; p.x = Math.random() * ARENA_W; } if (p.x > ARENA_W + 10) p.x = -10; break;
+      case 'fog': p.x += (6 + p.s * 2) * dt + Math.sin(now / 2400 + p.ph) * 4 * dt; p.y += Math.cos(now / 3100 + p.ph) * 3 * dt; if (p.x > ARENA_W + 200) p.x = -200; break;
       case 'snow': p.x += (28 + Math.sin(now / 900 + p.ph) * 18) * dt; p.y += (55 + p.s * 16) * dt; if (p.y > ARENA_H + 10) { p.y = -10; p.x = Math.random() * ARENA_W; } if (p.x > ARENA_W + 10) p.x = -10; break;
       case 'ember': p.y -= (26 + p.s * 10) * dt; p.x += Math.sin(now / 500 + p.ph) * 14 * dt; if (p.y < -10) { const L = lights[Math.floor(Math.random() * lights.length)] || { x: ARENA_W / 2, y: ARENA_H / 2 }; p.x = L.x + (Math.random() - 0.5) * 60; p.y = L.y + (Math.random() - 0.5) * 30; } break;
       case 'leaf': p.x += (22 + Math.sin(now / 700 + p.ph) * 26) * dt; p.y += (24 + Math.cos(now / 500 + p.ph) * 14) * dt; if (p.y > ARENA_H + 10 || p.x > ARENA_W + 10) { p.y = -10; p.x = Math.random() * ARENA_W; } break;
       default: p.x += (kind === 'dust' ? 16 : 5) * dt + Math.sin(now / 1500 + p.ph) * 6 * dt; p.y += Math.cos(now / 1700 + p.ph) * 5 * dt; if (p.x > ARENA_W + 10) p.x = -10;
     }
     const tw = 0.6 + 0.4 * Math.sin(now / 300 + p.ph * 3);
+    if (kind === 'rain') {
+      ctx.globalAlpha = p.a * 0.5; ctx.strokeStyle = '#dbeafe'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 7, p.y - 26); ctx.stroke(); continue;
+    }
+    if (kind === 'fog') {
+      ctx.globalAlpha = p.a * 0.12; const fg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, 220 + p.s * 60);
+      fg.addColorStop(0, 'rgba(220,230,235,1)'); fg.addColorStop(1, 'rgba(220,230,235,0)'); ctx.fillStyle = fg;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 220 + p.s * 60, 0, Math.PI * 2); ctx.fill(); continue;
+    }
     ctx.globalAlpha = p.a * tw * (kind === 'haze' ? 0.35 : 1);
     ctx.fillStyle = color;
     if (kind === 'leaf') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(now / 400 + p.ph); ctx.beginPath(); ctx.ellipse(0, 0, p.s * 2.4, p.s * 1.1, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
@@ -202,6 +325,49 @@ function drawAmbient(ctx: CanvasRenderingContext2D, fx: Fx, kind: string, color:
   ctx.globalAlpha = 1;
 }
 
+const players0 = (g: any) => (g?.players || []) as any[];
+function drawTurret(ctx: CanvasRenderingContext2D, tr: any, now: number, elapsed: number, mode: string): void {
+  const players = players0(tanksFeed.get());
+  if (!tr.alive) {
+    // остов: тёмная тумба, дым, отсчёт возрождения
+    ctx.save(); ctx.translate(tr.x, tr.y);
+    ctx.fillStyle = '#151920'; ctx.beginPath(); ctx.arc(0, 0, TURRET_RADIUS, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3b4250'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(14, 14); ctx.moveTo(14, -14); ctx.lineTo(-14, 14); ctx.stroke();
+    ctx.restore();
+    if (tr.respawnIn > 0) {
+      ctx.font = `800 20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(String(Math.ceil(tr.respawnIn)), tr.x + 1, tr.y - 36);
+      ctx.fillStyle = '#cbd5e1'; ctx.fillText(String(Math.ceil(tr.respawnIn)), tr.x, tr.y - 37);
+    }
+    return;
+  }
+  const owner = tr.ownerId != null ? players.find((q: any) => q.id === tr.ownerId) : null;
+  const col = owner ? tankColor(owner, mode) : '#cbd5e1';
+  ctx.save(); ctx.translate(tr.x, tr.y);
+  drawTurretPad(ctx, 0, 0, mapTheme(Number(tanksFeed.get()?.map?.id ?? 0)));
+  // прогресс захвата — дуга
+  if (tr.capture > 0) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, tr.capture)); ctx.stroke(); ctx.lineCap = 'butt';
+  }
+  // кольцо владельца
+  ctx.strokeStyle = col; ctx.lineWidth = owner ? 4 : 2; ctx.globalAlpha = owner ? 1 : 0.45; ctx.beginPath(); ctx.arc(0, 0, TURRET_RADIUS + 5, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+  // ствол
+  ctx.save(); ctx.rotate(tr.angle);
+  ctx.fillStyle = '#2b3543'; ctx.fillRect(6, -6, TURRET_RADIUS + 14, 12); ctx.fillStyle = '#6b7a8f'; ctx.fillRect(6, -3, TURRET_RADIUS + 10, 6);
+  ctx.restore();
+  // купол
+  ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fillStyle = owner ? col : '#8a94a3'; ctx.fill(); ctx.strokeStyle = '#1b1f26'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(-4, -5, 5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
+  ctx.restore();
+  // полоска прочности, если повреждена
+  if (tr.hp < tr.maxHp) {
+    const bw = 56, frac = Math.max(0, tr.hp / (tr.maxHp || TURRET_HP));
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(ctx, tr.x - bw / 2, tr.y - 48, bw, 6, 3); ctx.fill();
+    ctx.fillStyle = frac > 0.5 ? '#94a3b8' : frac > 0.25 ? '#fbbf24' : '#ef4444'; if (frac > 0) { rr(ctx, tr.x - bw / 2, tr.y - 48, Math.max(6, bw * frac), 6, 3); ctx.fill(); }
+  }
+  void now; void elapsed;
+}
 const rrf = rr;
 function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
@@ -217,12 +383,35 @@ function lerpAngle(a: number, b: number, t: number): number {
   let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * t;
 }
 
+/** Ночь: тёмный слой, в котором «вырезаны» круги света вокруг танков, турелей и вспышек */
+function drawNight(ctx: CanvasRenderingContext2D, ref: React.MutableRefObject<HTMLCanvasElement | null>, W: number, H: number, players: any[], turrets: any[], fx: Fx, s: number, ox: number, oy: number, now: number): void {
+  let cv = ref.current;
+  if (!cv || cv.width !== W || cv.height !== H) { cv = document.createElement('canvas'); cv.width = W; cv.height = H; ref.current = cv; }
+  const nc = cv.getContext('2d'); if (!nc) return;
+  nc.setTransform(1, 0, 0, 1, 0, 0);
+  nc.globalCompositeOperation = 'source-over';
+  nc.fillStyle = 'rgba(3,5,14,0.66)'; nc.fillRect(0, 0, W, H);
+  nc.globalCompositeOperation = 'destination-out';
+  const hole = (x: number, y: number, r: number, a: number) => {
+    const g = nc.createRadialGradient(ox + x * s, oy + y * s, r * s * 0.15, ox + x * s, oy + y * s, r * s);
+    g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+    nc.fillStyle = g; nc.beginPath(); nc.arc(ox + x * s, oy + y * s, r * s, 0, Math.PI * 2); nc.fill();
+  };
+  for (const p of players) if (p.alive) hole(p.x, p.y, 300 + 10 * Math.sin(now / 500 + p.id), 1);
+  for (const tr of turrets) if (tr.alive) hole(tr.x, tr.y, tr.ownerId != null ? 230 : 150, 0.9);
+  for (const q of fx.parts) if (q.kind === 'fire') hole(q.x, q.y, 120 * (q.life / q.max) + 30, 0.9);
+  for (const r of fx.rings) hole(r.x, r.y, 160, 0.5 * (r.life / 0.55));
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(cv, 0, 0);
+}
+
 // ─── Экран ──────────────────────────────────────────────────────────────────────
 
 export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean }) {
   const cur = useSyncExternalStore(tanksFeed.subscribe, tanksFeed.get);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
+  const nightRef = useRef<HTMLCanvasElement | null>(null);
   const fxRef = useRef<Fx>({ parts: [], rings: [], shake: 0, flashes: new Map(), texts: [], lastSmoke: new Map(), ambient: [], ambientKind: '', tracks: [], lastTrack: new Map() });
   const muteRef = useRef(sfxMuted); muteRef.current = sfxMuted;
   const roomRef = useRef(room); roomRef.current = room;
@@ -237,7 +426,9 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       const mode = tanksFeed.get()?.settings?.mode || 'ffa';
       for (const ev of evs) {
         onEvent(fxRef.current, ev, mode, muteRef.current);
-        if (ev.type === 'kill') setBanner({ text: ev.killerName ? `${ev.killerName} уничтожил ${ev.victimName}` : `${ev.victimName} уничтожен`, color: ev.killerName ? (tankColor({ team: '', id: 0 }, mode) && '#facc15') : '#94a3b8', at: Date.now() });
+        if (ev.type === 'kill') setBanner({ text: ev.killerName ? `${ev.killerName} уничтожил ${ev.victimName}` : `${ev.victimName} уничтожен`, color: ev.killerName ? '#facc15' : '#94a3b8', at: Date.now() });
+        else if (ev.type === 'turret:capture') setBanner({ text: `Турель захвачена · ${ev.ownerId >= 0 ? (tanksFeed.get()?.players || []).find((q: any) => q.userId === ev.ownerId)?.nickname || 'Игрок' : 'Никто'}`, color: '#34d399', at: Date.now() });
+        else if (ev.type === 'turret:destroy') setBanner({ text: 'Турель уничтожена', color: '#94a3b8', at: Date.now() });
       }
     }, 30);
     return () => clearInterval(id);
@@ -263,7 +454,8 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       const W = canvas.width, H = canvas.height;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       // поле арены: 16:9, отступы под HUD
-      const s = Math.min(W / (ARENA_W + 500), H / (ARENA_H + 190));
+      // 640 — место под таблицу справа и ленту убийств слева, чтобы HUD не наезжал на поле
+      const s = Math.min(W / (ARENA_W + 640), H / (ARENA_H + 190));
       const ox = (W - ARENA_W * s) / 2, oy = (H - ARENA_H * s) / 2 + 18 * dpr;
       // тряска экрана
       let shx = 0, shy = 0;
@@ -276,20 +468,24 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       const bg = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, H * 0.95);
       bg.addColorStop(0, th.sky[0]); bg.addColorStop(1, th.sky[1]); ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-      // земля, пол, стены и препятствия рисуются один раз на карту и масштаб — в отдельный слой
-      const key = `${mapId}|${s.toFixed(4)}`;
+      // земля, пол, стены и препятствия рисуются один раз на карту, масштаб и версию препятствий — в отдельный слой
+      const weather: string = g.weather || 'clear';
+      const key = `${mapId}|${s.toFixed(4)}|${g.obstaclesVersion ?? 0}|${weather}`;
       if (!layerRef.current || layerRef.current.key !== key) {
         const cv = document.createElement('canvas');
         cv.width = Math.ceil(SCENE.w * s); cv.height = Math.ceil(SCENE.h * s);
         const lc = cv.getContext('2d');
-        if (lc) { lc.setTransform(s, 0, 0, s, MARGIN_X * s, MARGIN_Y * s); paintArena(lc, mapId, { detail: s >= 0.8 ? 2 : 1 }); }
+        // ночь рисуем поверх каждый кадр (с «фарами» танков), поэтому в статичном слое её нет
+        if (lc) { lc.setTransform(s, 0, 0, s, MARGIN_X * s, MARGIN_Y * s); paintArena(lc, mapId, { detail: s >= 0.8 ? 2 : 1, obstacles: g.obstacles || undefined, turrets: false, night: false }); }
         layerRef.current = { key, canvas: cv };
       }
-      if (fx.ambientKind !== th.particle) seedAmbient(fx, th.particle);
+      const particle = weather === 'rain' ? 'rain' : weather === 'fog' ? 'fog' : weather === 'snow' ? 'snow' : th.particle;
+      if (fx.ambientKind !== particle) seedAmbient(fx, particle);
       ctx.drawImage(layerRef.current.canvas, ox - MARGIN_X * s + shx, oy - MARGIN_Y * s + shy);
       ctx.setTransform(s, 0, 0, s, ox + shx, oy + shy);
       if (!g) { raf = requestAnimationFrame(frame); return; }
       const t = alpha;
+      const mode: string = g.settings?.mode || 'ffa';
       // мерцающие источники света: факелы, окна, фонари
       const lights = mapLights(mapId);
       ctx.globalCompositeOperation = 'lighter';
@@ -300,11 +496,11 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         ctx.fillStyle = lg; ctx.fillRect(L.x - L.r, L.y - L.r, L.r * 2, L.r * 2);
       });
       ctx.globalCompositeOperation = 'source-over';
-      // бонусы: аптечка и ускорение покачиваются и светятся
+      // бонусы: покачиваются и светятся; у каждого вида своя фигура
       for (const pu of g.powerups || []) {
         const pulse = 0.5 + 0.5 * Math.sin(now / 180 + pu.id);
         const bob = Math.sin(now / 320 + pu.id) * 3;
-        const col = pu.kind === 'repair' ? '#4ade80' : '#facc15';
+        const col = POWERUP_INFO[pu.kind]?.color || '#facc15';
         ctx.save(); ctx.translate(pu.x, pu.y);
         ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(0, 10, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
         ctx.translate(0, bob);
@@ -312,7 +508,39 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         ctx.fillStyle = col; ctx.globalAlpha = 0.2 + 0.12 * pulse; ctx.beginPath(); ctx.arc(0, 0, 28, 0, Math.PI * 2); ctx.fill();
         ctx.globalAlpha = 1;
         if (pu.kind === 'repair') { rrf(ctx, -13, -13, 26, 26, 6); ctx.fillStyle = '#166534'; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#dcfce7'; ctx.fillRect(-8, -3, 16, 6); ctx.fillRect(-3, -8, 6, 16); }
-        else { ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(16, 0); ctx.lineTo(0, 16); ctx.lineTo(-16, 0); ctx.closePath(); ctx.fillStyle = '#713f12'; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.moveTo(2, -10); ctx.lineTo(-7, 1); ctx.lineTo(-1, 1); ctx.lineTo(-2, 10); ctx.lineTo(7, -1); ctx.lineTo(1, -1); ctx.closePath(); ctx.fill(); }
+        else if (pu.kind === 'boost') { ctx.beginPath(); ctx.moveTo(0, -16); ctx.lineTo(16, 0); ctx.lineTo(0, 16); ctx.lineTo(-16, 0); ctx.closePath(); ctx.fillStyle = '#713f12'; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.moveTo(2, -10); ctx.lineTo(-7, 1); ctx.lineTo(-1, 1); ctx.lineTo(-2, 10); ctx.lineTo(7, -1); ctx.lineTo(1, -1); ctx.closePath(); ctx.fill(); }
+        else if (pu.kind === 'mine') { ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fillStyle = '#3b1d24'; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = col; for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; ctx.fillRect(Math.cos(a) * 14 - 2, Math.sin(a) * 14 - 2, 4, 4); } ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fillStyle = `rgba(255,255,255,${0.5 + 0.5 * pulse})`; ctx.fill(); }
+        else if (pu.kind === 'smoke') { rrf(ctx, -10, -15, 20, 30, 6); ctx.fillStyle = '#475569'; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#e2e8f0'; ctx.fillRect(-10, -6, 20, 5); ctx.globalAlpha = 0.6 + 0.4 * pulse; ctx.beginPath(); ctx.arc(0, -22, 7, 0, Math.PI * 2); ctx.arc(6, -30, 5, 0, Math.PI * 2); ctx.fill(); }
+        else if (pu.kind === 'ap') { ctx.shadowBlur = 0; ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(7, -4); ctx.lineTo(7, 14); ctx.lineTo(-7, 14); ctx.lineTo(-7, -4); ctx.closePath(); ctx.fillStyle = '#cffafe'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#0e7490'; ctx.fillRect(-7, 8, 14, 6); }
+        else if (pu.kind === 'he') { ctx.beginPath(); ctx.arc(0, 2, 13, 0, Math.PI * 2); ctx.fillStyle = '#9a3412'; ctx.fill(); ctx.shadowBlur = 0; ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#ffedd5'; ctx.beginPath(); ctx.arc(-4, -2, 3, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = '#ffedd5'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(4, -10); ctx.lineTo(8, -18); ctx.stroke(); ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(8, -19, 2.5, 0, Math.PI * 2); ctx.fill(); }
+        else { ctx.shadowBlur = 0; ctx.beginPath(); ctx.moveTo(0, 15); ctx.bezierCurveTo(-16, 4, -8, -8, -2, -16); ctx.bezierCurveTo(-1, -8, 4, -10, 4, -15); ctx.bezierCurveTo(12, -4, 14, 6, 0, 15); ctx.fillStyle = '#7f1d1d'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#fecaca'; ctx.beginPath(); ctx.moveTo(0, 10); ctx.bezierCurveTo(-6, 4, -2, -2, 1, -6); ctx.bezierCurveTo(3, 0, 6, 3, 0, 10); ctx.fill(); }
+        ctx.restore();
+      }
+      // турели: тумба, ствол, кольцо владельца, прогресс захвата, полоска прочности
+      for (const tr of g.turrets || []) drawTurret(ctx, tr, now, g.elapsed || 0, mode);
+      // мины: тёмный диск с мигающим огоньком (жёлтый — взводится, красный — готова)
+      for (const m of g.mines || []) {
+        const owner = players0(g).find((q: any) => q.id === m.ownerId);
+        const col = owner ? tankColor(owner, mode) : '#fb7185';
+        const blink = m.armed ? (0.5 + 0.5 * Math.sin(now / 90 + m.id)) : (0.5 + 0.5 * Math.sin(now / 300 + m.id));
+        ctx.save(); ctx.translate(m.x, m.y);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(2, 4, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fillStyle = '#1f2937'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = m.armed ? `rgba(251,113,133,${0.4 + 0.6 * blink})` : `rgba(250,204,21,${0.4 + 0.6 * blink})`; ctx.shadowColor = m.armed ? '#fb7185' : '#facc15'; ctx.shadowBlur = 10;
+        ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+      // дымовые завесы: несколько мягких клубов, у краёв россыпь
+      for (const sm of g.smokes || []) {
+        const left = sm.until - (g.elapsed || 0), age = (g.elapsed || 0) - sm.bornAt;
+        const k = Math.min(1, age / 0.6) * Math.min(1, left / 1.2);
+        ctx.save(); ctx.translate(sm.x, sm.y);
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * Math.PI * 2 + now / 9000, rr = sm.r * 0.42 * (1 + 0.1 * Math.sin(now / 700 + i));
+          const x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+          const gr = ctx.createRadialGradient(x, y, 0, x, y, sm.r * 0.62);
+          gr.addColorStop(0, `rgba(203,213,225,${0.85 * k})`); gr.addColorStop(0.6, `rgba(148,163,184,${0.6 * k})`); gr.addColorStop(1, 'rgba(148,163,184,0)');
+          ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, sm.r * 0.62, 0, Math.PI * 2); ctx.fill();
+        }
         ctx.restore();
       }
       // снаряды
@@ -321,16 +549,19 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       for (const sh of g.shells || []) {
         const p0 = shellPrev.get(sh.id);
         const x = p0 ? lerp(p0.x, sh.x, t) : sh.x, y = p0 ? lerp(p0.y, sh.y, t) : sh.y;
-        const len = 26;
-        const tr = ctx.createLinearGradient(x - sh.vx / Math.hypot(sh.vx, sh.vy) * len, y - sh.vy / Math.hypot(sh.vx, sh.vy) * len, x, y);
-        tr.addColorStop(0, 'rgba(255,200,80,0)'); tr.addColorStop(1, 'rgba(255,200,80,0.9)');
-        ctx.strokeStyle = tr; ctx.lineWidth = 4; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(x - sh.vx / Math.hypot(sh.vx, sh.vy) * len, y - sh.vy / Math.hypot(sh.vx, sh.vy) * len); ctx.lineTo(x, y); ctx.stroke();
-        ctx.shadowColor = '#ffd166'; ctx.shadowBlur = 14; ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+        // цвет и след по типу снаряда: обычный — янтарный, бронебойный — тонкий голубой, фугасный — толстый оранжевый, снайперский — белый, турельный — серый
+        const kind: string = sh.kind || 'std';
+        const col = kind === 'ap' ? ['rgba(165,243,252,', '#cffafe'] : kind === 'he' ? ['rgba(251,146,60,', '#ffedd5'] : kind === 'sniper' ? ['rgba(253,230,138,', '#ffffff'] : kind === 'turret' ? ['rgba(203,213,225,', '#f1f5f9'] : ['rgba(255,200,80,', '#fff3c4'];
+        const len = kind === 'sniper' ? 46 : kind === 'he' ? 18 : kind === 'turret' ? 18 : 26;
+        const sp = Math.hypot(sh.vx, sh.vy) || 1;
+        const tr = ctx.createLinearGradient(x - (sh.vx / sp) * len, y - (sh.vy / sp) * len, x, y);
+        tr.addColorStop(0, col[0] + '0)'); tr.addColorStop(1, col[0] + (sh.bounces ? '0.6)' : '0.9)'));
+        ctx.strokeStyle = tr; ctx.lineWidth = kind === 'ap' ? 2.5 : kind === 'he' ? 6 : 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x - (sh.vx / sp) * len, y - (sh.vy / sp) * len); ctx.lineTo(x, y); ctx.stroke();
+        ctx.shadowColor = col[1]; ctx.shadowBlur = kind === 'sniper' ? 22 : 14; ctx.fillStyle = col[1]; ctx.beginPath(); ctx.arc(x, y, kind === 'he' ? 5.5 : 4.5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
       }
       // танки: сначала мёртвые (обломки), затем живые
       const prevById = new Map<number, any>(); for (const p of a?.g?.players || []) prevById.set(p.id, p);
-      const mode = g.settings?.mode || 'ffa';
       const players: any[] = g.players || [];
       // следы гусениц: пара меток через каждые 26 единиц пути, медленно тают
       for (const p of players) {
@@ -426,7 +657,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         <div className="lg lg--quiet" style={{ padding: '8px 22px', borderRadius: 999, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(10,14,22,0.6)', fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: (cur?.timeLeft ?? 99) <= 10 && status === 'playing' ? '#f87171' : '#fff' }}>
           {status === 'countdown' ? 'Подготовка' : fmtTime(cur?.timeLeft ?? 0)}
         </div>
-        <div style={{ fontSize: 16, opacity: 0.75 }}>{mode === 'teams' ? 'Команды' : 'Каждый за себя'} · {cur?.map?.name || ''}{roomName ? ` · ${roomName}` : ''}</div>
+        <div style={{ fontSize: 16, opacity: 0.75 }}>{mode === 'teams' ? 'Команды' : 'Каждый за себя'} · {cur?.map?.name || ''}{cur?.weather ? ` · ${WEATHER[cur.weather as keyof typeof WEATHER]?.label || ''}` : ''}{roomName ? ` · ${roomName}` : ''}</div>
       </div>
       {/* лента убийств */}
       <div style={{ position: 'absolute', top: 70, left: 18, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -451,6 +682,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
               <span style={{ width: 10, height: 10, borderRadius: 3, background: tankColor(p, mode), boxShadow: p.id === leader?.id ? '0 0 10px #facc15' : 'none' }} />
               <span style={{ flex: 1, fontWeight: 700, fontSize: 17, whiteSpace: 'nowrap' }}>{p.id === leader?.id ? '👑 ' : ''}{p.nickname}</span>
               <span style={{ opacity: 0.6, fontSize: 13 }}>{def?.name || p.tankId}</span>
+              <span style={{ opacity: 0.7, fontSize: 13, width: 28, textAlign: 'right' }}>{p.captures ? `⚑${p.captures}` : ''}</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 17, width: 56, textAlign: 'right' }}>{p.kills} / {p.deaths}</span>
             </div>
           );
@@ -470,9 +702,16 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
           <div style={{ fontFamily: 'var(--tv-font-display, Georgia), serif', fontSize: 24, marginTop: 2 }}>{cur.map?.name}</div>
           <div style={{ fontSize: 12, opacity: 0.6, fontStyle: 'italic', marginTop: 2 }}>{mapSummary(cur.map?.id ?? 0).tagline}</div>
           <div style={{ fontSize: 12, opacity: 0.75, marginTop: 4, lineHeight: 1.4 }}>{mapSummary(cur.map?.id ?? 0).hint}</div>
+          <div style={{ fontSize: 12, opacity: 0.8, marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span><span style={{ color: '#cbd5e1' }}>◉</span> турелей: {(cur.turrets || []).length} — постойте рядом 2,5 с, чтобы захватить</span>
+            <span><span style={{ color: '#fb7185' }}>●</span> лоб ×0,8 · борт ×1,15 · корма ×1,4 — подставляйте лоб</span>
+            <span><span style={{ color: '#a5f3fc' }}>✧</span> скользящие снаряды рикошетят от стали, скал и льда</span>
+            <span><span style={{ color: '#d6c9a8' }}>▣</span> кирпич, дерево и мешки разрушаются; сталь и скала — нет</span>
+            <span style={{ color: WEATHER[cur.weather as keyof typeof WEATHER]?.label ? '#e2e8f0' : undefined }}>Погода: <b>{WEATHER[cur.weather as keyof typeof WEATHER]?.label || '—'}</b>{cur.weather === 'rain' ? ' — машины скользят' : cur.weather === 'fog' ? ' — дальность −18 %' : cur.weather === 'night' ? ' — темно, турели видят ближе' : cur.weather === 'snow' ? ' — ход −10 %' : ''}</span>
+            {(cur.zones || []).some((z: any) => z.kind === 'water') && <span><span style={{ color: '#38bdf8' }}>≈</span> вода ×0,55 к скорости · <span style={{ color: '#a16207' }}>▒</span> грязь ×0,7</span>}
+          </div>
           <div style={{ fontSize: 12, opacity: 0.7, marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span><span style={{ color: '#4ade80' }}>●</span> аптечка +35 %</span>
-            <span><span style={{ color: '#facc15' }}>●</span> ускорение ×1,45</span>
+            {(Object.keys(POWERUP_INFO) as Array<keyof typeof POWERUP_INFO>).map(k => <span key={k}><span style={{ color: POWERUP_INFO[k].color }}>●</span> {POWERUP_INFO[k].label.toLowerCase()}</span>)}
             <span><span style={{ color: '#7dd3fc' }}>◌</span> защита 2,5 с после возрождения</span>
           </div>
           <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, marginTop: 10 }}>МАШИНЫ В БОЮ</div>
@@ -510,8 +749,8 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
                 {cur?.result?.winnerTeam ? (cur.result.winnerTeam === 'red' ? 'Победила Красная команда' : 'Победила Синяя команда') : 'Ничья между командами'}
               </div>
             )}
-            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr repeat(3, auto)', gap: '6px 18px', alignItems: 'center', fontSize: 20, marginTop: 8, textAlign: 'left' }}>
-              <span style={{ opacity: 0.5, fontSize: 13 }}>#</span><span style={{ opacity: 0.5, fontSize: 13 }}>Игрок</span><span style={{ opacity: 0.5, fontSize: 13 }}>Уничтожено</span><span style={{ opacity: 0.5, fontSize: 13 }}>Смертей</span><span style={{ opacity: 0.5, fontSize: 13 }}>Урон</span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr repeat(4, auto)', gap: '6px 18px', alignItems: 'center', fontSize: 20, marginTop: 8, textAlign: 'left' }}>
+              <span style={{ opacity: 0.5, fontSize: 13 }}>#</span><span style={{ opacity: 0.5, fontSize: 13 }}>Игрок</span><span style={{ opacity: 0.5, fontSize: 13 }}>Уничтожено</span><span style={{ opacity: 0.5, fontSize: 13 }}>Смертей</span><span style={{ opacity: 0.5, fontSize: 13 }}>Урон</span><span style={{ opacity: 0.5, fontSize: 13 }}>Турели</span>
               {sorted.map((p: any, i: number) => (
                 <React.Fragment key={p.id}>
                   <span style={{ fontSize: 24 }}>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`}</span>
@@ -519,6 +758,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.kills}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.deaths}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.dmg ?? 0}</span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 15 }}>⚑ {p.captures ?? 0}</span>
                 </React.Fragment>
               ))}
             </div>

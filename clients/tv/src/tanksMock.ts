@@ -15,7 +15,7 @@ export function startTanksMock(): () => void {
   const names = ['Аслан', 'Нарт', 'Тамара', 'Марьян', 'Бэда', 'Къэрал', 'Джэгу', 'Адыиф'];
   const state: TanksState = createTanksState(
     Array.from({ length: n }, (_, i) => ({ userId: 100 + i, nickname: names[i], loadout: { tankId: tanks[i], upgrades: { engine: i % 3, armor: i % 2, gun: 0, reload: 0 } } })),
-    { mode, durationS: 180, powerups: true, mapId: Number(params.get('map')) || 0 }, 7,
+    { mode, durationS: 180, powerups: true, mapId: Number(params.get('map')) || 0, weather: params.get('weather') || 'auto' }, 7,
   );
   tanksFeed.reset();
   let alive = true;
@@ -37,14 +37,25 @@ export function startTanksMock(): () => void {
       const aim = Math.atan2(dy, dx) + Math.sin(state.elapsed * 2 + p.id * 2) * 0.12;
       const fire = d < 700 && (fireAt.get(p.id) ?? 0) <= state.elapsed;
       if (fire) fireAt.set(p.id, state.elapsed + 0.15 + Math.random() * 0.4);
-      p.input = { move: { x: mx / m * Math.min(1, m), y: my / m * Math.min(1, m) }, aim, fire };
+      // боты иногда пользуются способностью, минами и дымом
+      const ability = Math.sin(state.elapsed * 0.7 + p.id * 2) > 0.995;
+      const drop = Math.sin(state.elapsed * 0.5 + p.id) > 0.997 ? (p.mines > 0 ? 'mine' : 'smoke') : null;
+      // к ближайшей нейтральной или чужой турели, если она рядом
+      const tr = state.turrets.find(q => q.alive && q.ownerId !== p.id && Math.hypot(q.x - p.x, q.y - p.y) < 320);
+      const mvx = tr ? (tr.x - p.x) / 320 : mx / m * Math.min(1, m), mvy = tr ? (tr.y - p.y) / 320 : my / m * Math.min(1, m);
+      p.input = { move: { x: mvx, y: mvy }, aim, fire, ability, drop, ammo: p.ammoSel };
       p.lastInputAt = state.elapsed;
     }
     const events = advance(state, STEP, performance.now());
+    const t = state.elapsed;
     tanksFeed.push({
-      game: 'tanks', status: state.status, settings: state.settings, arena: state.arena, map: state.map, obstacles: state.obstacles,
-      players: state.players.map(p => ({ id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, x: p.x, y: p.y, angle: p.angle, turret: p.turret, hp: p.hp, maxHp: p.stats.hp, alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - state.elapsed), shield: p.shieldUntil, boost: p.boostUntil, flash: p.flash, radius: p.stats.radius, kills: p.score.kills, deaths: p.score.deaths })),
-      shells: state.shells, powerups: state.powerups, killFeed: state.killFeed, elapsed: state.elapsed, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft, serverNow: Date.now(),
+      game: 'tanks', status: state.status, settings: state.settings, arena: state.arena, map: state.map, obstacles: state.obstacles, obstaclesVersion: state.obstaclesVersion,
+      zones: state.zones, weather: state.weather,
+      players: state.players.map(p => ({ id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, x: p.x, y: p.y, angle: p.angle, turret: p.turret, hp: p.hp, maxHp: p.stats.hp, alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - t), shield: p.shieldUntil, boost: p.boostUntil, guard: p.guardUntil, rage: p.rageUntil, dash: p.dashUntil, fastReload: p.fastReloadUntil, sniper: p.sniperUntil, ammo: p.ammoSel, flash: p.flash, radius: p.stats.radius, kills: p.score.kills, deaths: p.score.deaths, captures: p.score.captures })),
+      shells: state.shells, powerups: state.powerups,
+      mines: state.mines.map(m => ({ id: m.id, ownerId: m.ownerId, x: m.x, y: m.y, armed: t - m.placedAt >= 1 })),
+      smokes: state.smokes, turrets: state.turrets.map(tr => ({ id: tr.id, x: tr.x, y: tr.y, hp: tr.hp, maxHp: 220, alive: tr.alive, respawnIn: tr.alive ? 0 : Math.max(0, tr.respawnAt - t), ownerId: tr.ownerId, team: tr.team, angle: tr.angle, capture: tr.capture / 2.5, capturer: tr.capturer })),
+      killFeed: state.killFeed, elapsed: t, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft, serverNow: Date.now(),
     });
     for (const ev of events) tanksFeed.event(ev);
     if (state.status === 'finished') { setTimeout(() => { if (alive) startTanksMock(); }, 6000); alive = false; return; }

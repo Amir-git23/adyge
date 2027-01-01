@@ -104,10 +104,16 @@ console.log('== Реальное время: вход и тик ==')
     const t0 = match.state.lastTickAt ?? Date.now();
     M.tickRealtimeMatches();
     ok('тик продвигает время и шлёт состояние', (match.state.lastTickAt ?? 0) >= t0 && sent.some(([ev]) => ev === 'game:public'));
-    ok('вход не меняет позицию мгновенно — только тик', match.state.players[0].x === 120 || match.state.players[0].x === 800);
+    const spawns = await import('../games/tanks/engine.ts');
+    ok('вход не меняет позицию мгновенно — только тик (танк на точке возрождения)', spawns.SPAWN_POINTS.some(pt => pt.x === match.state.players[0].x && pt.y === match.state.players[0].y), match.state.players[0].x);
     // прогнать 4 секунды по 50 мс: отсчёт 3 с, затем движение
     for (let i = 0; i < 80; i++) { M.handleGameInput(rid, u1, { move: { x: 1, y: 0 }, aim: 0, fire: false }); match.rate!.clear(); M.tickRealtimeMatches(); await new Promise(r => setTimeout(r, 50)); }
-    ok('после отсчёта танк едет', match.state.status === 'playing' && match.state.players[0].x > 121, match.state.players[0].x);
+    ok('после отсчёта танк едет', match.state.status === 'playing' && match.state.players[0].x > 151, match.state.players[0].x);
+    const pub = tanks.getPublicView!(match.state);
+    ok('публичная вьюха несёт турели, зоны, мины, дым, погоду и версию препятствий', Array.isArray(pub.turrets) && Array.isArray(pub.zones) && Array.isArray(pub.mines) && Array.isArray(pub.smokes) && typeof pub.weather === 'string' && typeof pub.obstaclesVersion === 'number' && pub.players.every((p: any) => typeof p.guard === 'number' && typeof p.captures === 'number'), Object.keys(pub));
+    const priv = tanks.getPrivateView!(match.state, u1);
+    ok('приватная вьюха несёт способность, боеприпас, мины и дым', !!priv.tank?.ability && !!priv.tank?.ammo && typeof priv.tank?.mines === 'number' && typeof priv.tank?.smokes === 'number', priv.tank);
+    ok('вход со способностью и миной принимается', M.handleGameInput(rid, u1, { move: { x: 0, y: 0 }, ability: true, drop: 'mine', ammo: 'ap' }) === true);
     sent = [];
     match.paused = true;
     const x = match.state.players[0].x;

@@ -45,9 +45,9 @@ const fakeCanvas = (w = 640, h = 360) => ({ width: w, height: h, getContext: () 
 
 console.log('== Карты: сцена целиком ==');
 {
-  ok('в каталоге пять карт с разными именами', E.MAPS.length === 5 && new Set(E.MAPS.map(m => m.name)).size === 5, E.MAPS.map(m => m.name));
+  ok('в каталоге восемь карт с разными именами', E.MAPS.length === 8 && new Set(E.MAPS.map(m => m.name)).size === 8, E.MAPS.map(m => m.name));
   ok('у каждой карты есть тема и строка-настроение', E.MAPS.every(m => !!A.MAP_PALETTES[m.theme] && m.tagline.length > 10));
-  const kinds = new Set(['wall', 'rock', 'building', 'stall', 'house', 'tower', 'fence', 'hay', 'ice', 'boulder']);
+  const kinds = new Set(['wall', 'rock', 'building', 'stall', 'house', 'tower', 'fence', 'hay', 'ice', 'boulder', 'crate', 'sandbag', 'steel']);
   ok('у каждого препятствия указан допустимый вид', E.MAPS.every(m => m.obstacles.every(o => kinds.has(o.kind || 'wall'))));
   for (const m of E.MAPS) {
     let err = '';
@@ -61,7 +61,22 @@ console.log('== Карты: сцена целиком ==');
     ok(`${m.name}: есть источники света`, A.mapLights(m.id).length > 0);
     const s = P.mapSummary(m.id);
     ok(`${m.name}: краткое описание заполнено`, s.hint.length > 20 && s.tagline === m.tagline && s.theme.length > 0, s);
+    // живое состояние: препятствия с прочностью, турели владельца, мины и дым
+    let err3 = '';
+    try {
+      const st = E.createTanksState([{ userId: 1, nickname: 'a' }], { mapId: m.id }, 1);
+      if (st.obstacles[0]) st.obstacles[0].hp = Math.round(st.obstacles[0].maxHp / 2);
+      const cv = fakeCanvas() as any;
+      P.drawMapPreview(cv, m.id, { obstacles: st.obstacles, turrets: st.turrets.map(t => ({ x: t.x, y: t.y, color: t.ownerId == null ? null : '#fff', dead: false })), mines: [{ x: 500, y: 500, own: true }], smokes: [{ x: 700, y: 400, r: 120 }] });
+      A.paintArena(fakeCtx(), m.id, { obstacles: st.obstacles, turrets: false, night: false });
+    } catch (e: any) { err3 = e.message; }
+    ok(`${m.name}: превью живого состояния (поломанные укрытия, турели, мины, дым)`, !err3, err3);
+    let err4 = '';
+    try { for (const k of ['wall', 'crate', 'sandbag', 'steel', 'hay', 'fence'] as const) A.drawObstacle(fakeCtx(), { x: 100, y: 100, w: 120, h: 80, kind: k, hp: 10, maxHp: 40 }, m.theme, A.MAP_PALETTES[m.theme], A.seeded(1), 2); } catch (e: any) { err4 = e.message; }
+    ok(`${m.name}: новые виды укрытий с трещинами рисуются`, !err4, err4);
   }
+  ok('ночная карта затемняется в превью и не темнеет, когда ночь рисует ТВ', E.MAPS[5].weather === 'night');
+  ok('у каждой карты с зонами есть вода или грязь', E.MAPS.filter(m => m.zones.length).every(m => m.zones.every(z => ['water', 'mud', 'ice'].includes(z.kind))) && E.MAPS.some(m => m.zones.some(z => z.kind === 'water')));
   // одна и та же карта рисуется одинаково: генератор детерминирован
   const r1 = A.seeded(42), r2 = A.seeded(42);
   ok('случайность от seed повторяется', [0, 1, 2, 3].every(() => r1() === r2()));

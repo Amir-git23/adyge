@@ -9,9 +9,9 @@ import { toast } from './components/Toast';
 import { tanksFeed } from './tanksFeed';
 import { cardCss } from './screens/ui';
 import {
-  TANK_CATALOG, CLASS_NAMES, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine,
+  TANK_CATALOG, CLASS_NAMES, CLASS_ABILITY, abilityOfClass, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine,
 } from '../../../games/tanks/catalog';
-import type { TanksEvent } from '../../../games/tanks/engine';
+import { POWERUP_INFO, WEATHER, MAPS, type TanksEvent } from '../../../games/tanks/engine';
 import { drawMapPreview, mapSummary } from '../../../shared/src/tanks/mapPreview';
 import { paintTankPortrait, tankDesign } from '../../../shared/src/tanks/models';
 
@@ -19,6 +19,7 @@ const FFA_COLORS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#fb923c', '#a78
 const VIBRATE = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* не поддерживается */ } };
 const MODE_NAMES: Record<string, string> = { ffa: 'Каждый за себя', teams: 'Команды' };
 const UPGRADES_MODE_NAMES: Record<string, string> = { full: 'Улучшения учитываются', cap2: 'Улучшения не выше 2-го уровня', off: 'Только навык — без улучшений' };
+const WEATHER_LABEL = (w: string) => (WEATHER as any)[w]?.label || '';
 
 // ─── Виртуальный джойстик ───────────────────────────────────────────────────────
 
@@ -73,7 +74,18 @@ function Stick({ label, color, onChange, size = 132, ring, threshold, onRing }: 
 export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input: unknown) => void }) {
   const priv = useSyncExternalStore(tanksFeed.subscribePriv, tanksFeed.getPriv);
   const pub = useSyncExternalStore(tanksFeed.subscribePub, tanksFeed.getPub);
-  const input = useRef<{ move: { x: number; y: number }; aim: number | null; fire: boolean }>({ move: { x: 0, y: 0 }, aim: null, fire: false });
+  const input = useRef<{ move: { x: number; y: number }; aim: number | null; fire: boolean; ability: boolean; drop: 'mine' | 'smoke' | null; ammo: 'std' | 'ap' | 'he' }>({ move: { x: 0, y: 0 }, aim: null, fire: false, ability: false, drop: null, ammo: 'std' });
+  // разовое нажатие: кнопка держит сигнал ~2 тика, чтобы сервер увидел фронт
+  const pulse = (set: (v: typeof input.current) => void, clear: (v: typeof input.current) => void) => { set(input.current); setTimeout(() => clear(input.current), 110); };
+  const pressAbility = () => pulse(v => { v.ability = true; }, v => { v.ability = false; });
+  const pressDrop = (kind: 'mine' | 'smoke') => pulse(v => { v.drop = kind; }, v => { v.drop = null; });
+  const cycleAmmo = () => {
+    const t = tanksFeed.getPriv()?.tank;
+    const ap = t?.ammo?.ap ?? 0, he = t?.ammo?.he ?? 0;
+    const order: Array<'std' | 'ap' | 'he'> = ['std', ...(ap > 0 ? ['ap' as const] : []), ...(he > 0 ? ['he' as const] : [])];
+    const i = order.indexOf(input.current.ammo);
+    input.current.ammo = order[(i + 1) % order.length];
+  };
   const [lastKill, setLastKill] = useState<{ text: string; at: number } | null>(null);
   const [hits, setHits] = useState<Array<{ id: number; angle: number; at: number }>>([]);
   const [log, setLog] = useState<Array<{ id: number; text: string; color?: string }>>([]);
@@ -96,6 +108,11 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
           if (me) setHits(h => [...h.slice(-5), { id: Date.now() + Math.random(), angle: Math.atan2(ev.y - me.y, ev.x - me.x), at: Date.now() }]);
         }
         else if (ev.type === 'hit' && ev.ownerId === myUserId) VIBRATE(10);
+        else if (ev.type === 'hit' && ev.targetId === myUserId && ev.ricochet) { VIBRATE([20, 30, 20]); setLog(l => [...l.slice(-3), { id: Date.now() + Math.random(), text: 'Рикошет! Лобовая плита отбила снаряд', color: '#a5f3fc' }]); }
+        else if (ev.type === 'hit' && ev.targetId === myUserId && ev.zone === 'rear') setLog(l => [...l.slice(-3), { id: Date.now() + Math.random(), text: 'Попадание в корму — берегите тыл!', color: '#fb7185' }]);
+        else if (ev.type === 'ability' && ev.userId === myUserId) { VIBRATE(35); const ab = Object.values(CLASS_ABILITY).find(a => a.kind === ev.kind); setLog(l => [...l.slice(-3), { id: Date.now() + Math.random(), text: `${ab?.icon || ''} ${ab?.name || 'Способность'}`, color: '#fbbf24' }]); }
+        else if (ev.type === 'turret:capture' && ev.ownerId === myUserId) { VIBRATE([30, 40, 60]); setLog(l => [...l.slice(-3), { id: Date.now() + Math.random(), text: '◉ Турель ваша — она стреляет по врагам', color: '#34d399' }]); }
+        else if (ev.type === 'powerup:pick' && ev.userId === myUserId) setLog(l => [...l.slice(-3), { id: Date.now() + Math.random(), text: POWERUP_INFO[ev.kind]?.label || ev.kind, color: POWERUP_INFO[ev.kind]?.color }]);
         else if (ev.type === 'kill') {
           setLog(l => [...l.slice(-3), { id: Date.now() + Math.random(), text: ev.killerName && ev.killerId !== ev.victimId ? `${ev.killerName} уничтожил ${ev.victimName}` : `${ev.victimName} подорвался`, color: ev.killerId === myUserId || ev.victimId === myUserId ? '#fbbf24' : undefined }]);
           if (ev.killerId === myUserId && ev.victimId !== myUserId) { VIBRATE([40, 40, 80]); setLastKill({ text: `Вы уничтожили: ${ev.victimName}`, at: Date.now() }); }
@@ -114,8 +131,13 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
   const sorted = [...board].sort((a, b) => b.k - a.k || b.hp - a.hp);
   const mode = pub?.settings?.mode || 'ffa';
   const def = tank ? TANK_CATALOG.find(t => t.id === tank.tankId) : null;
-  const shieldLeft = tank && tank.shield > (pub?.elapsed ?? 0) ? tank.shield - (pub?.elapsed ?? 0) : 0;
-  const boostLeft = tank && tank.boost > (pub?.elapsed ?? 0) ? tank.boost - (pub?.elapsed ?? 0) : 0;
+  const now = pub?.elapsed ?? 0;
+  const left = (until?: number) => (until && until > now ? until - now : 0);
+  const shieldLeft = left(tank?.shield), boostLeft = left(tank?.boost), guardLeft = left(tank?.guard), rageLeft = left(tank?.rage), fastLeft = left(tank?.fastReload), sniperLeft = left(tank?.sniper);
+  const ab = tank?.ability;
+  const ammo = tank?.ammo || { sel: 'std', ap: 0, he: 0 };
+  const ammoName = ammo.sel === 'ap' ? 'бронебойные' : ammo.sel === 'he' ? 'фугасные' : 'обычные';
+  const weather = pub?.weather || 'clear';
 
   return (
     <div style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', color: 'var(--text)', fontFamily: 'var(--font-body)', overflow: 'hidden', touchAction: 'none' }}>
@@ -125,7 +147,7 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontWeight: 800, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tank?.nickname || 'Танк'}</div>
             <div style={{ fontSize: 11, opacity: 0.65, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {def ? `${def.name} · ${CLASS_NAMES[def.class]}` : ''} · {mode === 'teams' ? 'Команды' : 'Каждый за себя'}{pub?.map?.name ? ` · ${pub.map.name}` : ''}
+              {def ? `${def.name} · ${CLASS_NAMES[def.class]}` : ''} · {mode === 'teams' ? 'Команды' : 'Каждый за себя'}{pub?.map?.name ? ` · ${pub.map.name}` : ''}{weather !== 'clear' ? ` · ${WEATHER_LABEL(weather)}` : ''}
             </div>
           </div>
           <div style={{ fontSize: 22, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>{fmtTime(priv?.timeLeft ?? 0)}</div>
@@ -138,9 +160,14 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
           <span style={{ opacity: 0.8 }}>Уничтожено <b>{tank?.kills ?? 0}</b> · Смертей <b>{tank?.deaths ?? 0}</b></span>
           <span style={{ color: reloadFrac >= 1 ? '#4ade80' : undefined, fontWeight: 700 }}>{reloadFrac >= 1 ? '● Орудие готово' : `Перезарядка ${((tank?.reload ?? 0)).toFixed(1)} с`}</span>
         </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-          {shieldLeft > 0 && <span style={{ fontSize: 12, color: '#7dd3fc', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(125,211,252,0.12)' }}>🛡 Защита {shieldLeft.toFixed(1)} с — выстрел снимает</span>}
-          {boostLeft > 0 && <span style={{ fontSize: 12, color: '#facc15', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(250,204,21,0.12)' }}>⚡ Ускорение {boostLeft.toFixed(1)} с</span>}
+        <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+          {shieldLeft > 0 && <Chip color="#7dd3fc">🛡 Защита {shieldLeft.toFixed(1)} с</Chip>}
+          {boostLeft > 0 && <Chip color="#facc15">⚡ Ускорение {boostLeft.toFixed(1)} с</Chip>}
+          {guardLeft > 0 && <Chip color="#f59e0b">⬡ Щит {guardLeft.toFixed(1)} с</Chip>}
+          {rageLeft > 0 && <Chip color="#ef4444">🔥 Ярость {rageLeft.toFixed(1)} с</Chip>}
+          {fastLeft > 0 && <Chip color="#c084fc">⚡ Адреналин {fastLeft.toFixed(1)} с</Chip>}
+          {sniperLeft > 0 && <Chip color="#fde68a">◎ Снайперский заряжен</Chip>}
+          {ammo.sel !== 'std' && <Chip color={ammo.sel === 'ap' ? '#a5f3fc' : '#fb923c'}>{ammo.sel === 'ap' ? 'Бронебойные' : 'Фугасные'} ×{ammo[ammo.sel]}</Chip>}
         </div>
       </div>
 
@@ -172,6 +199,15 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
         </div>
       </div>
 
+      {/* панель действий: способность класса, мина, дым, тип снаряда */}
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 10, padding: '0 12px 8px' }}>
+        <ActionButton icon={ab?.icon || '⚡'} label={ab?.short || 'способность'} color={ab?.kind === 'dash' ? '#a5f3fc' : ab?.kind === 'guard' ? '#f59e0b' : ab?.kind === 'sniper' ? '#fde68a' : '#c084fc'}
+          ready={!!ab && ab.readyIn <= 0} cooldown={ab?.cooldown || 1} readyIn={ab?.readyIn ?? 0} activeUntil={ab?.activeUntil ?? 0} now={now} onTap={pressAbility} />
+        <ActionButton icon="●" label="мина" color="#fb7185" count={tank?.mines ?? 0} ready={(tank?.mines ?? 0) > 0 && (tank?.deployReadyIn ?? 0) <= 0} cooldown={0.8} readyIn={tank?.deployReadyIn ?? 0} activeUntil={0} now={now} onTap={() => pressDrop('mine')} />
+        <ActionButton icon="☁" label="дым" color="#cbd5e1" count={tank?.smokes ?? 0} ready={(tank?.smokes ?? 0) > 0 && (tank?.deployReadyIn ?? 0) <= 0} cooldown={0.8} readyIn={tank?.deployReadyIn ?? 0} activeUntil={0} now={now} onTap={() => pressDrop('smoke')} />
+        <ActionButton icon={ammo.sel === 'ap' ? '➤' : ammo.sel === 'he' ? '◉' : '•'} label={ammoName} color={ammo.sel === 'ap' ? '#a5f3fc' : ammo.sel === 'he' ? '#fb923c' : '#fde68a'}
+          count={ammo.sel === 'std' ? (ammo.ap + ammo.he > 0 ? ammo.ap + ammo.he : -1) : ammo[ammo.sel]} ready={ammo.ap + ammo.he > 0} cooldown={0} readyIn={0} activeUntil={0} now={now} onTap={cycleAmmo} />
+      </div>
       {/* низ: джойстики */}
       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0 18px calc(18px + env(safe-area-inset-bottom, 0px))', alignItems: 'flex-end' }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
@@ -205,6 +241,11 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
             <div style={{ fontFamily: 'var(--font-display, inherit)', fontSize: 26, fontWeight: 900, textAlign: 'center', marginTop: 2 }}>{pub?.map?.name || 'Арена'}</div>
             <div style={{ margin: '10px auto', width: 'min(100%, 360px)' }}><MapPreview mapId={pub?.map?.id ?? 0} spawns={mode === 'teams' ? 'teams' : 'ffa'} /></div>
             <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.7 }}>{mapSummary(pub?.map?.id ?? 0).hint}</div>
+            <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.85, marginTop: 6 }}>
+              <span style={{ color: '#cbd5e1' }}>Погода: <b>{WEATHER_LABEL(pub?.weather || 'clear')}</b></span>
+              {' · '}<span style={{ color: '#34d399' }}>◉ турели — постойте рядом 2,5 с</span>
+            </div>
+            {ab && <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.75, marginTop: 6, lineHeight: 1.4 }}>{ab.icon} <b style={{ color: '#fbbf24' }}>{ab.name}</b> — {abilityOfClass(def?.class).description}. Кнопка слева внизу.</div>}
             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: 12, marginTop: 10 }}>
               <div style={{ fontSize: 64, fontWeight: 900, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{Math.ceil(priv?.countdownLeft ?? 3)}</div>
               <div style={{ opacity: 0.8, fontSize: 14 }}>приготовьтесь</div>
@@ -226,10 +267,15 @@ function Minimap({ pub, myId }: { pub: any; myId?: number }) {
   useEffect(() => {
     const c = ref.current; if (!c || !pub) return;
     const ctx = c.getContext('2d'); if (!ctx) return;
-    const W = 1600, H = 900;
-    drawMapPreview(c, pub.map?.id ?? 0, {});
+    drawMapPreview(c, pub.map?.id ?? 0, {
+      obstacles: pub.obstacles, powerups: pub.powerups || [], smokes: pub.smokes || [],
+      turrets: (pub.turrets || []).map((t: any) => ({ x: t.x, y: t.y, dead: !t.alive, color: t.ownerId == null ? null : (mode === 'teams' ? (t.team === 'blue' ? '#3b82f6' : '#ef4444') : FFA_COLORS[t.ownerId % FFA_COLORS.length]) })),
+      mines: (pub.mines || []).map((m: any) => ({ x: m.x, y: m.y, own: m.ownerId === myId })),
+    });
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    for (const pu of pub.powerups || []) { ctx.fillStyle = pu.kind === 'repair' ? '#4ade80' : '#facc15'; ctx.beginPath(); ctx.arc(pu.x, pu.y, 18, 0, Math.PI * 2); ctx.fill(); }
+    const s = Math.min(c.width / (2000 + 60), c.height / (1125 + 60));
+    const ox = (c.width - 2000 * s) / 2, oy = (c.height - 1125 * s) / 2;
+    ctx.setTransform(s, 0, 0, s, ox, oy);
     const mode = pub.settings?.mode || 'ffa';
     for (const p of pub.players || []) {
       if (!p.alive) continue;
@@ -239,7 +285,32 @@ function Minimap({ pub, myId }: { pub: any; myId?: number }) {
       if (me) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + Math.cos(p.turret) * 70, p.y + Math.sin(p.turret) * 70); ctx.stroke(); ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(p.x, p.y, 44, 0, Math.PI * 2); ctx.stroke(); }
     }
   }, [pub, myId]);
-  return <canvas ref={ref} width={1600} height={900} style={{ width: '100%', aspectRatio: '16 / 9', height: 'auto', borderRadius: 14, display: 'block', border: '1px solid rgba(255,255,255,0.12)' }} />;
+  return <canvas ref={ref} width={1000} height={563} style={{ width: '100%', aspectRatio: '16 / 9', height: 'auto', borderRadius: 14, display: 'block', border: '1px solid rgba(255,255,255,0.12)' }} />;
+}
+
+function Chip({ color, children }: { color: string; children: ReactNode }) {
+  return <span style={{ fontSize: 12, color, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: `${color}1f`, border: `1px solid ${color}55` }}>{children}</span>;
+}
+
+/** Круглая кнопка действия: кольцо перезарядки, счётчик зарядов, подпись */
+function ActionButton({ icon, label, color, ready, cooldown, readyIn, activeUntil, now, onTap, count, sub }: { icon: string; label: string; color: string; ready: boolean; cooldown: number; readyIn: number; activeUntil: number; now: number; onTap: () => void; count?: number; sub?: string }) {
+  const frac = cooldown > 0 ? Math.max(0, Math.min(1, 1 - readyIn / cooldown)) : 1;
+  const active = activeUntil > now;
+  return (
+    <button type="button" onPointerDown={e => { e.preventDefault(); if (ready) { VIBRATE(12); onTap(); } }} disabled={!ready}
+      aria-label={label}
+      style={{ width: 62, height: 62, borderRadius: '50%', position: 'relative', border: `2px solid ${ready || active ? color : 'rgba(255,255,255,0.18)'}`, background: ready ? `${color}22` : 'rgba(10,14,22,0.5)', color: ready ? color : 'rgba(255,255,255,0.35)', cursor: ready ? 'pointer' : 'default', padding: 0, touchAction: 'none', boxShadow: active ? `0 0 18px ${color}` : 'none', transition: 'box-shadow 120ms, border-color 120ms' }}>
+      {cooldown > 0 && !ready && (
+        <svg viewBox="0 0 100 100" style={{ position: 'absolute', inset: -3, width: 'calc(100% + 6px)', height: 'calc(100% + 6px)', transform: 'rotate(-90deg)', pointerEvents: 'none' }} aria-hidden>
+          <circle cx="50" cy="50" r="47" fill="none" stroke={color} strokeWidth="5" strokeDasharray={`${frac * 295.3} 295.3`} strokeLinecap="round" opacity={0.7} />
+        </svg>
+      )}
+      <div style={{ fontSize: 22, lineHeight: 1 }}>{icon}</div>
+      {count != null && count >= 0 && <span style={{ position: 'absolute', right: -2, top: -2, minWidth: 20, height: 20, borderRadius: 10, background: color, color: '#0b1220', fontSize: 11, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 5px' }}>×{count}</span>}
+      {cooldown > 0 && !ready && <span style={{ position: 'absolute', left: 0, right: 0, bottom: -18, fontSize: 10, color: 'rgba(255,255,255,0.6)', textAlign: 'center' }}>{readyIn.toFixed(1)}</span>}
+      <span style={{ position: 'absolute', left: -20, right: -20, top: '100%', marginTop: 18, fontSize: 10, color: ready ? 'rgba(255,255,255,0.8)' : 'rgba(255,255,255,0.4)', textAlign: 'center', whiteSpace: 'nowrap' }}>{sub || label}</span>
+    </button>
+  );
 }
 
 function Overlay({ children }: { children: ReactNode }) {
@@ -284,7 +355,8 @@ export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage
       <div>
         <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>🗺 Карта «{info.name}» · {info.theme}</div>
         <MapPreview mapId={mapId} spawns={s.mode === 'teams' ? 'teams' : 'ffa'} />
-        <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>{info.hint}. Кружки — точки возрождения.</div>
+        <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>{info.hint}. Кружки — точки возрождения, восьмиугольники — нейтральные турели.</div>
+        <div style={{ fontSize: 11, opacity: 0.75, marginTop: 2 }}>Погода: <b>{WEATHER_LABEL(s.weather === 'auto' || !s.weather ? (MAPS[mapId]?.weather || 'clear') : s.weather)}</b> · лоб ×0,8 / борт ×1,15 / корма ×1,4 · рикошеты от стали и льда</div>
       </div>
       {g && cur && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
@@ -343,7 +415,7 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
               opacity: t.owned ? 1 : 0.85, fontFamily: 'inherit',
             }}>
               <TankPortrait tankId={t.id} size={96} />
-              <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{CLASS_NAMES[d.class]}</div>
+              <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{CLASS_NAMES[d.class]} · {CLASS_ABILITY[d.class].icon} {CLASS_ABILITY[d.class].short}</div>
               <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>{d.name}</div>
               <div style={{ fontSize: 12, marginTop: 4, opacity: t.owned ? 0.9 : 0.75, color: t.owned ? (t.selected ? '#4ade80' : undefined) : '#fbbf24' }}>
                 {t.owned ? (t.selected ? '✓ Выбрана' : 'В гараже') : `${d.price} жьгъе`}
@@ -362,6 +434,7 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>{def.name}</div>
                 <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3, color: tankDesign(def.id).accent }}>{tankDesign(def.id).title}</div>
                 <div style={{ fontSize: 12, opacity: 0.65, marginTop: 4 }}>{CLASS_NAMES[def.class]} · {def.description}</div>
+                <div style={{ fontSize: 12, opacity: 0.85, marginTop: 4, color: '#fbbf24' }}>{CLASS_ABILITY[def.class].icon} <b>{CLASS_ABILITY[def.class].name}</b> — {CLASS_ABILITY[def.class].description} <span style={{ opacity: 0.7 }}>· перезарядка {CLASS_ABILITY[def.class].cooldown} с</span></div>
                 <div style={{ fontSize: 12, opacity: 0.75, marginTop: 4, fontStyle: 'italic' }}>{tankDesign(def.id).feature}</div>
               </div>
               <div style={{ textAlign: 'right', fontSize: 12, opacity: 0.8 }}>
@@ -464,7 +537,7 @@ export function ShopTanks({ onOpenGarage, onBalance }: { onOpenGarage?: () => vo
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 15, lineHeight: 1.2 }}>{t.name}</div>
                 <div style={{ fontSize: 11, fontWeight: 700, marginTop: 1, color: tankDesign(t.id).accent }}>{tankDesign(t.id).title}</div>
-                <div style={{ fontSize: 11, opacity: 0.6, fontWeight: 600 }}>{t.className} · сила {power ?? '—'}</div>
+                <div style={{ fontSize: 11, opacity: 0.6, fontWeight: 600 }}>{t.className} · {abilityOfClass(t.className === 'Лёгкий' ? 'light' : t.className === 'Тяжёлый' ? 'heavy' : t.className === 'Истребитель' ? 'td' : 'medium').name} · сила {power ?? '—'}</div>
                 <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>{t.description}</div>
                 <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>Прочность {t.stats.hp} · скорость {t.stats.speed} · урон {t.stats.damage} · перезарядка {t.stats.reload} с</div>
               </div>

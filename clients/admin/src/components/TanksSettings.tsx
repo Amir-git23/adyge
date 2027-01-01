@@ -8,7 +8,8 @@ import { mapSummary } from '../../../../shared/src/tanks/mapPreview';
 // ─── «Танки»: настройки комнаты (создание и лобби) ───────────────────────────────
 // Те же ключи, что читает mergeSettings в games/tanks/engine.ts.
 
-export const TANKS_FORM_DEFAULTS = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0 };
+export const TANKS_FORM_DEFAULTS = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0, weather: 'auto' };
+const WEATHER_NAMES: Record<string, string> = { auto: 'Как на карте', clear: 'Ясно', rain: 'Дождь (скольжение)', fog: 'Туман (дальность −18 %)', night: 'Ночь (турели видят ближе)', snow: 'Снег (ход −10 %)' };
 export const TANK_MAPS = MAPS.map(m => m.name);
 
 const inp: CSSProperties = {
@@ -42,8 +43,13 @@ export function TanksSettingsFields({ form, set }: { form: Record<string, any>; 
         </div>
         <div style={{ fontSize: 12, fontWeight: 500, opacity: 0.65, marginTop: 4 }}>{mapSummary(Number(form.mapId) || 0).hint}</div>
       </div>
+      <label style={{ fontSize: 13, fontWeight: 700 }}>Погода
+        <select value={form.weather || 'auto'} onChange={e => set('weather', e.target.value)} style={inp}>
+          {Object.keys(WEATHER_NAMES).map(w => <option key={w} value={w}>{WEATHER_NAMES[w]}</option>)}
+        </select>
+      </label>
       <label style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}>
-        <input type="checkbox" checked={!!form.powerups} onChange={e => set('powerups', e.target.checked)} /> Бонусы на поле (аптечка, ускорение)
+        <input type="checkbox" checked={!!form.powerups} onChange={e => set('powerups', e.target.checked)} /> Бонусы на поле (аптечка, ускорение, мины, дым, бронебойные и фугасные снаряды, ярость)
       </label>
     </div>
   );
@@ -55,6 +61,7 @@ export function tanksSummary(f: Record<string, any>): string {
     `${f.durationS} с`,
     f.upgrades === 'off' ? 'только навык' : f.upgrades === 'cap2' ? 'улучшения ≤ 2 ур.' : 'с улучшениями',
     TANK_MAPS[f.mapId] || TANK_MAPS[0],
+    WEATHER_NAMES[f.weather || 'auto'] ? (f.weather && f.weather !== 'auto' ? WEATHER_NAMES[f.weather].replace(/ \(.*\)/, '').toLowerCase() : 'погода по карте') : 'погода по карте',
     f.powerups ? 'с бонусами' : 'без бонусов',
   ].join(' · ');
 }
@@ -83,8 +90,9 @@ export function TanksRoomSettings({ room, onSaved }: { room: any; onSaved: () =>
         <span style={{ fontSize: 12, opacity: 0.7 }}>Итог: {tanksSummary(form)}</span>
       </div>
       <div style={{ marginTop: 10, fontSize: 12, opacity: 0.65 }}>
-        Матч идёт 20 раз в секунду на сервере: телефоны шлют только намерение (вектор хода, угол прицела, «огонь»), урон и скорость считает сервер.
-        Возрождение — 3 с, защита после возрождения — 2,5 с (выстрел снимает её).
+        Матч идёт 20 раз в секунду на сервере: телефоны шлют только намерение (вектор хода, угол прицела, «огонь», способность, мина, дым, тип снаряда), урон и скорость считает сервер.
+        Возрождение — 3 с, защита после возрождения — 2,5 с (выстрел снимает её). Зоны поражения: лоб ×0,8, борт ×1,15, корма ×1,4.
+        Турели на карте нейтральные: танк, постоявший рядом 2,5 с, захватывает их (в командах — на команду); разрушенная турель возрождается через 18 с.
       </div>
     </div>
   );
