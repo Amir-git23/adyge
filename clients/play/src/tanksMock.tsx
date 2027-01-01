@@ -30,6 +30,7 @@ export function TanksMockHarness() {
       const m = state.players.find(p => p.userId === me)!;
       return {
         game: 'tanks', you: m.id, status: state.status, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft,
+        elapsed: state.elapsed, weather: state.weather, map: { id: state.map.id, name: state.map.name }, mode: state.settings.mode,
         tank: {
           ...pub().players[m.id], respawnIn: m.alive ? 0 : Math.max(0, m.respawnAt - state.elapsed), reload: m.reloadLeft, reloadTotal: m.stats.reload,
           ammo: { sel: m.ammoSel, ap: m.ammo.ap, he: m.ammo.he }, mines: m.mines, smokes: m.smokes, deployReadyIn: Math.max(0, m.deployReadyAt - state.elapsed),

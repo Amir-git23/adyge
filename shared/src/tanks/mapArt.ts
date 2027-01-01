@@ -362,6 +362,16 @@ function paintFloor(ctx: CanvasRenderingContext2D, map: TankMap, th: MapPalette,
         ctx.strokeStyle = 'rgba(255,215,160,0.09)'; ctx.lineWidth = 2;
         for (let i = 0; i < 90; i++) { const x = R() * ARENA_W, y = R() * ARENA_H; ctx.beginPath(); ctx.arc(x, y, 18 + R() * 26, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke(); }
         for (let i = 0; i < 110; i++) { ctx.fillStyle = R() > 0.5 ? '#2a1c12' : '#5b412a'; ellipse(ctx, R() * ARENA_W, R() * ARENA_H, 2 + R() * 5, 1.5 + R() * 3.5, R() * Math.PI); ctx.fill(); }
+        // высохшие трещины земли и кости — следы старых боёв
+        ctx.strokeStyle = 'rgba(30,16,8,0.35)'; ctx.lineWidth = 1.5;
+        for (let i = 0; i < 26; i++) { let x = R() * ARENA_W, y = R() * ARENA_H; ctx.beginPath(); ctx.moveTo(x, y); for (let k = 0; k < 3; k++) { x += (R() - 0.5) * 50; y += (R() - 0.5) * 50; ctx.lineTo(x, y); } ctx.stroke(); }
+        for (let i = 0; i < 7; i++) {
+          const x = 120 + R() * (ARENA_W - 240), y = 120 + R() * (ARENA_H - 240), a = R() * Math.PI;
+          ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.strokeStyle = 'rgba(235,222,190,0.75)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(-12, 0); ctx.lineTo(12, 0); ctx.stroke(); ctx.fillStyle = 'rgba(235,222,190,0.8)';
+          for (const [ex, ey] of [[-14, -3], [-14, 3], [14, -3], [14, 3]]) { ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill(); }
+          ctx.restore();
+        }
       }
       break;
     }
@@ -425,6 +435,10 @@ function paintFloor(ctx: CanvasRenderingContext2D, map: TankMap, th: MapPalette,
         ctx.strokeRect(60, 60, ARENA_W - 120, ARENA_H - 120); ctx.setLineDash([]);
         for (let i = 0; i < 26; i++) { ctx.fillStyle = `rgba(5,8,12,${0.25 + R() * 0.3})`; ellipse(ctx, R() * ARENA_W, R() * ARENA_H, 20 + R() * 50, 10 + R() * 24, R()); ctx.fill(); }
         for (let i = 0; i < 12; i++) { ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fillRect(R() * ARENA_W, R() * ARENA_H, 10 + R() * 30, 2); }
+        // решётки стока и стрелки-указатели по полу
+        for (let i = 0; i < 8; i++) { const x = 60 + R() * (ARENA_W - 140), y = 60 + R() * (ARENA_H - 140); ctx.fillStyle = 'rgba(10,14,20,0.5)'; rrect(ctx, x, y, 36, 18, 2); ctx.fill(); ctx.strokeStyle = 'rgba(140,153,171,0.5)'; ctx.lineWidth = 1.5; for (let k = 5; k < 36; k += 6) { ctx.beginPath(); ctx.moveTo(x + k, y + 2); ctx.lineTo(x + k, y + 16); ctx.stroke(); } }
+        ctx.fillStyle = 'rgba(250,200,60,0.22)';
+        for (const [ax, ay, rot] of [[420, 562, 0], [1580, 562, Math.PI], [1000, 170, Math.PI / 2], [1000, 955, -Math.PI / 2]]) { ctx.save(); ctx.translate(ax, ay); ctx.rotate(rot); ctx.beginPath(); ctx.moveTo(-30, -14); ctx.lineTo(10, -14); ctx.lineTo(10, -24); ctx.lineTo(34, 0); ctx.lineTo(10, 24); ctx.lineTo(10, 14); ctx.lineTo(-30, 14); ctx.closePath(); ctx.fill(); ctx.restore(); }
       }
       break;
     }
@@ -434,8 +448,14 @@ function paintFloor(ctx: CanvasRenderingContext2D, map: TankMap, th: MapPalette,
         // колеи двух дорог — крестом через поле
         ctx.strokeStyle = 'rgba(110,85,50,0.35)'; ctx.lineWidth = 22;
         ctx.beginPath(); ctx.moveTo(0, ARENA_H / 2); ctx.lineTo(ARENA_W, ARENA_H / 2); ctx.moveTo(ARENA_W / 2, 0); ctx.lineTo(ARENA_W / 2, ARENA_H); ctx.stroke();
-        ctx.strokeStyle = 'rgba(255,235,160,0.10)'; ctx.lineWidth = 2;
-        for (let i = 0; i < 400; i++) { const x = R() * ARENA_W, y = R() * ARENA_H; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (R() - 0.5) * 6, y - 5 - R() * 6); ctx.stroke(); }
+        ctx.strokeStyle = 'rgba(255,235,160,0.14)'; ctx.lineWidth = 2;
+        for (let i = 0; i < 700; i++) { const x = R() * ARENA_W, y = R() * ARENA_H; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (R() - 0.5) * 6, y - 5 - R() * 6); ctx.stroke(); }
+        // полевые цветы: маки, васильки, ромашки — куртинами
+        const flowers: Array<[string, string]> = [['#ef4444', '#fecaca'], ['#3b82f6', '#bfdbfe'], ['#facc15', '#fef9c3'], ['#f8fafc', '#fde68a']];
+        for (let c = 0; c < 26; c++) {
+          const fx = R() * ARENA_W, fy = R() * ARENA_H, [col, core] = flowers[Math.floor(R() * flowers.length)];
+          for (let i = 0; i < 6 + R() * 10; i++) { const x = fx + (R() - 0.5) * 90, y = fy + (R() - 0.5) * 60; ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill(); ctx.fillStyle = core; ctx.beginPath(); ctx.arc(x, y, 0.9, 0, Math.PI * 2); ctx.fill(); }
+        }
       }
       break;
     }
@@ -524,6 +544,17 @@ export function paintZones(ctx: CanvasRenderingContext2D, zones: Zone[], R: () =
           ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + len / 2, y - 4, x + len, y); ctx.stroke();
         }
         for (let i = 0; i < (z.w * z.h) / 12000; i++) { ctx.fillStyle = 'rgba(52,211,153,0.35)'; ellipse(ctx, z.x + R() * z.w, z.y + R() * z.h, 6 + R() * 6, 4 + R() * 4, R()); ctx.fill(); }
+        // кувшинки: зелёные «пирожки» с вырезом и редкие белые цветы
+        for (let i = 0; i < (z.w * z.h) / 26000; i++) {
+          const x = z.x + 14 + R() * (z.w - 28), y = z.y + 14 + R() * (z.h - 28), r = 7 + R() * 6, a = R() * Math.PI * 2;
+          ctx.fillStyle = 'rgba(0,0,0,0.25)'; ellipse(ctx, x + 2, y + 3, r, r * 0.75, a); ctx.fill();
+          ctx.fillStyle = R() > 0.5 ? '#3f7a3a' : '#4c8a44'; ellipse(ctx, x, y, r, r * 0.75, a); ctx.fill();
+          ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.75); ctx.lineTo(x + Math.cos(a + 0.5) * r * 0.3, y + Math.sin(a + 0.5) * r * 0.3); ctx.closePath(); ctx.fill();
+          if (R() > 0.72) { ctx.fillStyle = '#f1f5f9'; for (let k = 0; k < 5; k++) { const b = (k / 5) * Math.PI * 2; ellipse(ctx, x + Math.cos(b) * 4, y + Math.sin(b) * 3, 3, 2, b); ctx.fill(); } ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill(); }
+        }
+        // блики: светлые штрихи под углом
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 2;
+        for (let i = 0; i < (z.w * z.h) / 18000; i++) { const x = z.x + R() * z.w, y = z.y + R() * z.h; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 18 + R() * 22, y); ctx.stroke(); }
       }
     } else if (z.kind === 'mud') {
       ctx.fillStyle = '#3d2d1c'; ctx.fillRect(z.x, z.y, z.w, z.h);
@@ -570,6 +601,13 @@ function paintBorder(ctx: CanvasRenderingContext2D, map: TankMap, th: MapPalette
       ctx.fillStyle = shade(th.wallTop, 1.1);
       for (let x = 10; x < ARENA_W - 20; x += 64) { ctx.fillRect(x, y0 - 9, 34, 11); ctx.fillRect(x, ARENA_H + WALL - 2, 34, 11); }
       for (let y = 10; y < ARENA_H - 20; y += 64) { ctx.fillRect(x0 - 9, y, 11, 34); ctx.fillRect(ARENA_W + WALL - 2, y, 11, 34); }
+      // жаровни на углах стены: чаша с углями (свет над ними мерцает — mapLights)
+      for (const [bx, by] of [[70, 70], [ARENA_W - 70, 70], [70, ARENA_H - 70], [ARENA_W - 70, ARENA_H - 70]]) {
+        ctx.fillStyle = '#1f2530'; ctx.beginPath(); ctx.arc(bx + 3, by + 4, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#3b4452'; ctx.beginPath(); ctx.arc(bx, by, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.arc(bx - 2, by - 2, 3, 0, Math.PI * 2); ctx.fill();
+      }
       break;
     }
     case 'canyon': {
@@ -856,21 +894,38 @@ function drawRock(ctx: CanvasRenderingContext2D, o: ObstacleDef, th: MapPalette,
   const R = seeded(Math.round(o.x * 3 + o.y * 7 + o.w));
   const pts = blob(rectPts(o.x, o.y, o.w, o.h, round ? 14 : 4), o.x, o.y, o.w, o.h, round ? 0.1 : 0.05, R);
   const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
-  const base = theme === 'snow' ? '#47535f' : th.wallTop;
-  const g = ctx.createRadialGradient(cx - o.w * 0.2, cy - o.h * 0.2, 4, cx, cy, Math.max(o.w, o.h) * 0.7);
-  g.addColorStop(0, shade(base, 1.25)); g.addColorStop(0.6, base); g.addColorStop(1, shade(th.wall, theme === 'snow' ? 0.7 : 0.9));
+  // свет сверху-слева, тёмная грань снизу-справа — глыба читается объёмной
+  const base = theme === 'snow' ? '#47535f' : theme === 'field' ? '#6f6650' : th.wall;
+  const g = ctx.createRadialGradient(cx - o.w * 0.25, cy - o.h * 0.3, 2, cx + o.w * 0.05, cy + o.h * 0.1, Math.max(o.w, o.h) * 0.8);
+  g.addColorStop(0, shade(base, 1.55)); g.addColorStop(0.45, shade(base, 1.1)); g.addColorStop(0.8, base); g.addColorStop(1, shade(base, theme === 'snow' ? 0.6 : 0.7));
   smoothPoly(ctx, pts); ctx.fillStyle = g; ctx.fill();
-  ctx.strokeStyle = theme === 'snow' ? '#243039' : th.wallEdge; ctx.lineWidth = 3; ctx.stroke();
+  ctx.strokeStyle = theme === 'snow' ? '#243039' : shade(th.wallEdge, 0.8); ctx.lineWidth = 3.5; ctx.stroke();
+  // тёмная грань снизу-справа
+  ctx.save(); smoothPoly(ctx, pts); ctx.clip();
+  const sg = ctx.createLinearGradient(cx, cy, cx + o.w * 0.6, cy + o.h * 0.6);
+  sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,0,0,0.28)');
+  ctx.fillStyle = sg; ctx.fillRect(o.x - 12, o.y - 12, o.w + 24, o.h + 24);
+  ctx.restore();
   if (detail === 0) return;
   // пласты
   ctx.save(); smoothPoly(ctx, pts); ctx.clip();
-  ctx.strokeStyle = theme === 'snow' ? 'rgba(0,0,0,0.25)' : 'rgba(40,20,8,0.35)'; ctx.lineWidth = 2.5;
-  for (let i = 1; i <= 3; i++) {
-    const yy = o.y + (o.h * i) / 4;
+  // слоистые пласты: чередующиеся тёмные и светлые полосы, разделённые волнистыми швами
+  const bands = 4;
+  for (let i = 1; i <= bands; i++) {
+    const yy = o.y + (o.h * i) / (bands + 1);
+    ctx.beginPath(); ctx.moveTo(o.x - 10, yy);
+    for (let x = o.x - 10; x <= o.x + o.w + 10; x += 20) ctx.lineTo(x, yy + Math.sin(x / 23 + i) * 5);
+    if (i % 2) { ctx.lineTo(o.x + o.w + 10, yy + o.h / (bands + 1)); ctx.lineTo(o.x - 10, yy + o.h / (bands + 1)); ctx.closePath(); ctx.fillStyle = theme === 'snow' ? 'rgba(0,0,0,0.10)' : 'rgba(0,0,0,0.13)'; ctx.fill(); }
+  }
+  ctx.strokeStyle = theme === 'snow' ? 'rgba(0,0,0,0.28)' : 'rgba(25,12,5,0.55)'; ctx.lineWidth = 3.5;
+  for (let i = 1; i <= bands; i++) {
+    const yy = o.y + (o.h * i) / (bands + 1);
     ctx.beginPath(); ctx.moveTo(o.x - 10, yy);
     for (let x = o.x - 10; x <= o.x + o.w + 10; x += 20) ctx.lineTo(x, yy + Math.sin(x / 23 + i) * 5);
     ctx.stroke();
   }
+  // светлая верхняя кромка
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(o.x + 6, o.y + 5); ctx.lineTo(o.x + o.w - 6, o.y + 5); ctx.stroke();
   if (theme === 'snow') {
     // снежная шапка
     ctx.fillStyle = 'rgba(240,248,255,0.92)';

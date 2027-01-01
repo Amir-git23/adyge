@@ -15,6 +15,8 @@ import { drawTankModel, drawTankShadow, TANK_DESIGNS } from '../../../shared/src
 const FFA_COLORS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#fb923c', '#a78bfa', '#f87171', '#2dd4bf'];
 const TEAM_COLORS: Record<string, string> = { red: '#ef4444', blue: '#3b82f6' };
 const FONT = 'var(--tv-font-body, system-ui), system-ui, sans-serif';
+/** canvas не понимает css-переменные в font — только конкретное семейство (иначе подписи падают до 10 px по умолчанию) */
+const CANVAS_FONT = '"Golos Text", "Segoe UI", Roboto, system-ui, sans-serif';
 
 export function tankColor(p: { team: string; id: number }, mode: string): string {
   return mode === 'teams' ? TEAM_COLORS[p.team] || '#fff' : FFA_COLORS[p.id % FFA_COLORS.length];
@@ -277,7 +279,7 @@ function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: n
   ctx.restore();
   // вспышка попадания
   if (flash > 0) {
-    ctx.save(); ctx.translate(p.x, p.y); ctx.fillStyle = `rgba(255,255,255,${Math.min(0.7, flash / 0.18 * 0.7)})`;
+    ctx.save(); ctx.translate(p.x, p.y); ctx.fillStyle = `rgba(255,255,255,${Math.min(0.45, flash / 0.18 * 0.45)})`;
     ctx.beginPath(); ctx.arc(0, 0, r * 1.15, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   }
   // щит возрождения
@@ -335,7 +337,7 @@ function drawTurret(ctx: CanvasRenderingContext2D, tr: any, now: number, elapsed
     ctx.strokeStyle = '#3b4250'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(14, 14); ctx.moveTo(14, -14); ctx.lineTo(-14, 14); ctx.stroke();
     ctx.restore();
     if (tr.respawnIn > 0) {
-      ctx.font = `800 20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `800 20px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(String(Math.ceil(tr.respawnIn)), tr.x + 1, tr.y - 36);
       ctx.fillStyle = '#cbd5e1'; ctx.fillText(String(Math.ceil(tr.respawnIn)), tr.x, tr.y - 37);
     }
@@ -426,7 +428,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       const mode = tanksFeed.get()?.settings?.mode || 'ffa';
       for (const ev of evs) {
         onEvent(fxRef.current, ev, mode, muteRef.current);
-        if (ev.type === 'kill') setBanner({ text: ev.killerName ? `${ev.killerName} уничтожил ${ev.victimName}` : `${ev.victimName} уничтожен`, color: ev.killerName ? '#facc15' : '#94a3b8', at: Date.now() });
+        if (ev.type === 'kill') setBanner({ text: ev.killerName ? `💥 ${ev.killerName}  ✕  ${ev.victimName}` : `💥 ${ev.victimName} — подорван`, color: ev.killerName ? '#facc15' : '#94a3b8', at: Date.now() });
         else if (ev.type === 'turret:capture') setBanner({ text: `Турель захвачена · ${ev.ownerId >= 0 ? (tanksFeed.get()?.players || []).find((q: any) => q.userId === ev.ownerId)?.nickname || 'Игрок' : 'Никто'}`, color: '#34d399', at: Date.now() });
         else if (ev.type === 'turret:destroy') setBanner({ text: 'Турель уничтожена', color: '#94a3b8', at: Date.now() });
       }
@@ -590,7 +592,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
           const lastS = fx.lastSmoke.get(p.id) || 0;
           if (now - lastS > 260) { fx.lastSmoke.set(p.id, now); fx.parts.push({ x: pp.x + (Math.random() - 0.5) * 20, y: pp.y, vx: 0, vy: -30 - Math.random() * 20, life: 1.4, max: 1.4, size: 10, color: '#555', kind: 'smoke' }); }
           if (p.respawnIn > 0) {
-            ctx.font = `800 ${Math.round(p.radius * 0.8)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.font = `800 ${Math.round(Math.max(p.radius * 0.8, 16 / s))}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
             ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(String(Math.ceil(p.respawnIn)), pp.x + 2, pp.y + 2);
             ctx.fillStyle = '#fbbf24'; ctx.fillText(String(Math.ceil(p.respawnIn)), pp.x, pp.y);
           }
@@ -604,15 +606,18 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         drawTank(ctx, pp, color, p.flash || 0, fx.flashes.get(p.userId) || 0, now, g.elapsed || 0);
         for (const [k, v] of fx.flashes) { const nv = v - dt; if (nv <= 0) fx.flashes.delete(k); else fx.flashes.set(k, nv); }
         // имя и полоска HP
+        // подписи не мельче 13 px на экране независимо от масштаба арены
         const r = p.radius || 40;
-        ctx.font = `700 ${Math.max(14, r * 0.5)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(p.nickname, pp.x + 1, pp.y - r - 15);
-        ctx.fillStyle = color; ctx.fillText(p.nickname, pp.x, pp.y - r - 16);
-        const bw = r * 2.4, bh = 7, frac = Math.max(0, Math.min(1, p.hp / p.maxHp));
-        ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(ctx, pp.x - bw / 2, pp.y - r - 12, bw, bh, 3.5); ctx.fill();
+        const namePx = Math.max(14, r * 0.5, 13 / s), bh = Math.max(7, 4 / s), bw = Math.max(r * 2.4, 54 / s);
+        const ny = r + 14 / s + bh;
+        ctx.font = `700 ${namePx}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(p.nickname, pp.x + 1, pp.y - ny - 1);
+        ctx.fillStyle = color; ctx.fillText(p.nickname, pp.x, pp.y - ny - 2);
+        const frac = Math.max(0, Math.min(1, p.hp / p.maxHp));
+        ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(ctx, pp.x - bw / 2, pp.y - r - 12 / s, bw, bh, 3.5); ctx.fill();
         const hg = ctx.createLinearGradient(pp.x - bw / 2, 0, pp.x + bw / 2, 0);
         hg.addColorStop(0, frac > 0.5 ? '#4ade80' : '#facc15'); hg.addColorStop(1, frac > 0.5 ? '#22c55e' : frac > 0.25 ? '#f59e0b' : '#ef4444');
-        ctx.fillStyle = hg; if (frac > 0) { rr(ctx, pp.x - bw / 2, pp.y - r - 12, Math.max(bh, bw * frac), bh, 3.5); ctx.fill(); }
+        ctx.fillStyle = hg; if (frac > 0) { rr(ctx, pp.x - bw / 2, pp.y - r - 12 / s, Math.max(bh, bw * frac), bh, 3.5); ctx.fill(); }
       }
       // эффекты
       for (let i = fx.parts.length - 1; i >= 0; i--) {
@@ -631,7 +636,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       for (let i = fx.texts.length - 1; i >= 0; i--) {
         const tx = fx.texts[i]; tx.life -= dt; if (tx.life <= 0) { fx.texts.splice(i, 1); continue; }
         const k = tx.life / tx.max;
-        ctx.globalAlpha = Math.min(1, k * 2); ctx.font = `900 ${Math.round(26 + (1 - k) * 8)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.globalAlpha = Math.min(1, k * 2); ctx.font = `900 ${Math.round(Math.max(24, 18 / s) + (1 - k) * 8)}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText(tx.text, tx.x, tx.y - (1 - k) * 40);
         ctx.fillStyle = tx.color; ctx.fillText(tx.text, tx.x, tx.y - (1 - k) * 40); ctx.globalAlpha = 1;
       }
@@ -666,22 +671,21 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
           return (
             <div key={k.id} className="lg lg--quiet" style={{ padding: '7px 14px', borderRadius: 10, background: 'rgba(10,14,22,0.75)', border: '1px solid rgba(255,255,255,0.14)', fontSize: 17, opacity: 1 - i * 0.2, display: 'flex', gap: 8, alignItems: 'center', alignSelf: 'flex-start' }}>
               <span style={{ color: kp ? tankColor(kp, mode) : '#94a3b8', fontWeight: 700 }}>{k.killerName || 'Поле боя'}</span>
-              <span style={{ opacity: 0.6 }}>уничтожил</span>
+              <span style={{ opacity: 0.6 }}>✕</span>
               <span style={{ color: vp ? tankColor(vp, mode) : '#94a3b8', fontWeight: 700 }}>{k.victimName}</span>
             </div>
           );
         })}
       </div>
       {/* таблица */}
-      <div className="lg lg--quiet" style={{ position: 'absolute', top: 70, right: 12, padding: 10, borderRadius: 14, background: 'rgba(10,14,22,0.78)', border: '1px solid rgba(255,255,255,0.14)', minWidth: 214 }}>
+      <div className="lg lg--quiet" style={{ position: 'absolute', top: 70, right: 12, padding: '8px 12px', borderRadius: 14, background: 'rgba(10,14,22,0.78)', border: '1px solid rgba(255,255,255,0.14)', minWidth: 0 }}>
         <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 6, letterSpacing: 1 }}>ТАБЛИЦА · K / D</div>
         {sorted.map((p: any) => {
           const def = tankById(p.tankId);
           return (
             <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', opacity: p.alive ? 1 : 0.55 }}>
               <span style={{ width: 10, height: 10, borderRadius: 3, background: tankColor(p, mode), boxShadow: p.id === leader?.id ? '0 0 10px #facc15' : 'none' }} />
-              <span style={{ flex: 1, fontWeight: 700, fontSize: 17, whiteSpace: 'nowrap' }}>{p.id === leader?.id ? '👑 ' : ''}{p.nickname}</span>
-              <span style={{ opacity: 0.6, fontSize: 13 }}>{def?.name || p.tankId}</span>
+              <span style={{ flex: 1, fontWeight: 700, fontSize: 17, whiteSpace: 'nowrap' }} title={def?.name || p.tankId}>{p.id === leader?.id ? '👑 ' : ''}{p.nickname}</span>
               <span style={{ opacity: 0.7, fontSize: 13, width: 28, textAlign: 'right' }}>{p.captures ? `⚑${p.captures}` : ''}</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 17, width: 56, textAlign: 'right' }}>{p.kills} / {p.deaths}</span>
             </div>
@@ -697,7 +701,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       )}
       {/* разведка: карта и игроки на точках перед боем */}
       {status === 'countdown' && cur && (
-        <div className="lg lg--quiet" style={{ position: 'absolute', right: 12, top: 300, width: 214, padding: 12, borderRadius: 14, background: 'rgba(10,14,22,0.8)', border: '1px solid rgba(255,255,255,0.14)' }}>
+        <div className="lg lg--quiet" style={{ position: 'absolute', right: 12, top: 300, width: 228, padding: 12, borderRadius: 14, background: 'rgba(10,14,22,0.8)', border: '1px solid rgba(255,255,255,0.14)', maxHeight: 'calc(100vh - 320px)', overflow: 'auto', fontSize: 11 }}>
           <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1 }}>РАЗВЕДКА · КАРТА</div>
           <div style={{ fontFamily: 'var(--tv-font-display, Georgia), serif', fontSize: 24, marginTop: 2 }}>{cur.map?.name}</div>
           <div style={{ fontSize: 12, opacity: 0.6, fontStyle: 'italic', marginTop: 2 }}>{mapSummary(cur.map?.id ?? 0).tagline}</div>

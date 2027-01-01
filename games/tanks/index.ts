@@ -116,6 +116,11 @@ const MOD: GameModule = {
       status: state.status,
       timeLeft: state.timeLeft,
       countdownLeft: state.countdownLeft,
+      // телефону хватает приватного снимка: время матча, погода и карта — тоже здесь
+      elapsed: t,
+      weather: state.weather,
+      map: { id: state.map.id, name: state.map.name },
+      mode: state.settings.mode,
       // свой танк — целиком (для полоски HP, перезарядки, отсчёта возрождения)
       tank: me ? {
         ...publicTank(me, t), respawnIn: me.alive ? 0 : Math.max(0, me.respawnAt - t), reload: me.reloadLeft, reloadTotal: me.stats.reload,

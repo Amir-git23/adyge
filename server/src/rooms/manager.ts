@@ -690,11 +690,27 @@ export function broadcastGameState(roomId: number, io: any): void {
   if (!mod) return;
   const pv = mod.getPublicView(match.state);
   pv.rain = equippedRainMap(roomId);
-  io.to(`room:${roomId}`).emit('game:public', pv);
+  emitRealtimeAware(roomId, mod, pv, io);
   const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(roomId) as { user_id: number }[];
   for (const p of players) {
     io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(match.state, p.user_id));
   }
+}
+
+/**
+ * Публичный снимок 20 раз в секунду тяжёлый (арена, препятствия, снаряды) — он нужен только ТВ.
+ * Для модулей в реальном времени телефоны получают лёгкую выжимку: телефон в бою рисует лишь своё
+ * состояние из game:private, а парсить десятки килобайт JSON двадцать раз в секунду ему ни к чему.
+ */
+function emitRealtimeAware(roomId: number, mod: GameModule, pv: any, io: any): void {
+  if (!mod.realtime) { io.to(`room:${roomId}`).emit('game:public', pv); return; }
+  io.to(`tv:${roomId}`).emit('game:public', pv);
+  const slim: Record<string, unknown> = {};
+  for (const k of ['game', 'status', 'elapsed', 'timeLeft', 'countdownLeft', 'map', 'weather', 'settings', 'rain']) if (pv[k] !== undefined) slim[k] = pv[k];
+  const phones = io.to(`room:${roomId}`);
+  // except() есть у Socket.IO ≥ 4; в тестовых дублях его может не быть — тогда выжимка уходит всей комнате
+  if (typeof phones.except === 'function') phones.except(`tv:${roomId}`).emit('game:public', slim);
+  else phones.emit('game:public', slim);
 }
 
 export function broadcastMatchUpdate(
@@ -722,7 +738,7 @@ export function broadcastMatchUpdate(
       ev.data.rain = rain[ev.data.userId] || null;
     }
   }
-  io.to(`room:${roomId}`).emit('game:public', pv);
+  emitRealtimeAware(roomId, mod, pv, io);
 
   const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL')
     .all(roomId) as { user_id: number }[];

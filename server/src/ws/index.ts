@@ -332,12 +332,14 @@ export function setupWS(httpServer: HttpServer) {
     // экран партии с открытым обзором «Доски турнира» должен получать и ходы комнаты, и сводку досок.
     socket.on('tv:subscribe', (payload: { roomId?: number | null }, ack?: (r: any) => void) => {
       for (const r of socket.rooms) {
-        if (r.startsWith('room:')) socket.leave(r);
+        if (r.startsWith('room:') || r.startsWith('tv:')) socket.leave(r);
       }
       if (payload?.roomId) {
         const state = getRoomPublicState(payload.roomId);
         if (state) {
           socket.join(`room:${payload.roomId}`);
+          // отдельная комната ТВ: тяжёлые снимки реального времени («Танки») уходят только сюда
+          socket.join(`tv:${payload.roomId}`);
           emitOut(null, 'room:state', state);
           const match = activeMatches.get(payload.roomId);
           if (match) {

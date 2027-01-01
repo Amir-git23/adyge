@@ -88,7 +88,13 @@ console.log('== Реальное время: вход и тик ==')
     for (const u of [u1, u2]) db.prepare('INSERT INTO room_players (room_id, user_id, joined_at) VALUES (?, ?, ?)').run(rid, u, Date.now());
     G.selectTank(u1, 'aslan');
     let sent: any[] = [];
-    (globalThis as any).__io = { to: () => ({ emit: (ev: string, p: any) => { sent.push([ev, p]); } }) };
+    // дубль Socket.IO: полные снимки — в комнаты ТВ, выжимки — телефонам комнаты (кроме ТВ)
+    (globalThis as any).__io = {
+      to: (room: string) => ({
+        emit: (ev: string, p: any) => { sent.push([ev, p, room]); },
+        except: () => ({ emit: (ev: string, p: any) => { sent.push([ev, p, room + '|phones']); } }),
+      }),
+    };
     M.startMatch(rid);
     const match = M.activeMatches.get(rid)!;
     ok('createState получил гаражи и каталог', match.state.players.length === 2 && match.state.players[0].tankId === 'aslan' && match.state.players[1].tankId === 'sokol' && typeof match.state.seed === 'number', match.state.players.map((p: any) => p.tankId));
@@ -104,6 +110,9 @@ console.log('== Реальное время: вход и тик ==')
     const t0 = match.state.lastTickAt ?? Date.now();
     M.tickRealtimeMatches();
     ok('тик продвигает время и шлёт состояние', (match.state.lastTickAt ?? 0) >= t0 && sent.some(([ev]) => ev === 'game:public'));
+    const full = sent.find(([ev, , room]) => ev === 'game:public' && String(room).startsWith('tv:'));
+    const slim = sent.find(([ev, , room]) => ev === 'game:public' && String(room).endsWith('|phones'));
+    ok('ТВ получает полный снимок арены (препятствия, турели), телефоны — лёгкую выжимку', !!full && Array.isArray(full[1].obstacles) && !!slim && slim[1].obstacles === undefined && typeof slim[1].elapsed === 'number', { full: !!full, slimKeys: slim ? Object.keys(slim[1]) : null });
     const spawns = await import('../games/tanks/engine.ts');
     ok('вход не меняет позицию мгновенно — только тик (танк на точке возрождения)', spawns.SPAWN_POINTS.some(pt => pt.x === match.state.players[0].x && pt.y === match.state.players[0].y), match.state.players[0].x);
     // прогнать 4 секунды по 50 мс: отсчёт 3 с, затем движение

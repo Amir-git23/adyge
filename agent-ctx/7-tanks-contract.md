@@ -56,7 +56,11 @@
 - Вход игрока: `game:input { input: { move: {x,y}, aim: number|null, fire: boolean, ability?: boolean,
   drop?: 'mine'|'smoke'|null, ammo?: 'std'|'ap'|'he' } }` → `onInput`; без ack, без рассылки. `ability` и `drop`
   срабатывают на фронт (false → true), `ammo` хранится пока приходит во входе.
-- Сервер → клиенты 20 Гц: `game:public` и `game:private` (см. вьюхи выше). События: countdown, start, fire (`kind`),
+- Сервер → клиенты 20 Гц: `game:public` и `game:private` (см. вьюхи выше). Для модулей `realtime` полный
+  `game:public` уходит только в комнату `tv:${roomId}` (ТВ подключаются к ней в `tv:subscribe`), а телефонам в
+  `room:${roomId}` — выжимка (`game, status, elapsed, timeLeft, countdownLeft, map, weather, settings, rain`);
+  телефон в бою пользуется только `game:private` (там есть `elapsed`, `weather`, `map`, `mode`). Лента телефона
+  (`clients/play/src/tanksFeed.ts`) уведомляет подписчиков не чаще ~10 Гц. События: countdown, start, fire (`kind`),
   hit (`zone`, `ricochet`, `kind`, `splash?`), kill (`byTurret?`), shellLost (`kind`), ricochet, obstacle:hit,
   obstacle:destroy, respawn, powerup:spawn, powerup:pick, ability, mine:place, mine:explode, smoke, turret:hit,
   turret:destroy, turret:respawn, turret:capture, turret:fire, finish. Во всех событиях `ownerId` — **userId** игрока
@@ -79,6 +83,9 @@
   от препятствий (R = 54) и BFS-проходимость («центр» — 12 клеток по 20 ед).
 - В e2e боты должны использовать `transports: ['polling','websocket']` с cookie в extraHeaders.
 - `#tanks-mock` работает только под vite dev; у телефона хэш должен быть ровно `#tanks-mock` (параметры — у ТВ).
+- Canvas на ТВ: в `ctx.font` нельзя использовать css-переменные (`var(--tv-font-body)`) — строка шрифта становится
+  невалидной и подписи падают до 10 px. Для canvas — `CANVAS_FONT`, для DOM — `FONT`.
+- Экран боя на телефоне намеренно без класса `lg` (backdrop-filterblur на телефоне дорог) — стиль `HUD`.
 - Ник для QA-игроков — не длиннее 16 символов.
 
 ## Verification
