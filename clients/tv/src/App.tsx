@@ -31,6 +31,8 @@ import { brandSfx } from '../../../shared/src/brand/intro';
 
 /** Партии один на один (шахматы, шашки) — общий ТВ-экран ChessTvScreen с финальным оверлеем */
 const isDuelModule = (gameModuleId: string | null | undefined): boolean => gameModuleId === 'chess' || gameModuleId === 'checkers';
+import { TanksTvScreen } from './Tanks';
+import { tanksFeed } from './tanksFeed';
 
 interface EmotePopup { id: number; nickname: string; emoteId: string; left: number; drift: number; dur: number; size: number; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
@@ -428,8 +430,10 @@ function App() {
 
     s.on('connect', () => loadActive(s));
     s.on('tv:active-changed', () => loadActive(s));
-    s.on('room:state', (st: any) => { roomRef.current = st; setRoom(st); if (st?.status === 'lobby') setGamePublic(null); });
+    s.on('room:state', (st: any) => { roomRef.current = st; setRoom(st); if (st?.status === 'lobby') { setGamePublic(null); if (st?.gameModuleId === 'tanks') tanksFeed.reset(); } });
     s.on('game:public', (g: any) => {
+      // «Танки»: 20 снимков в секунду — в ленту для экрана танков, без перерисовки всего приложения
+      if (g?.game === 'tanks') { tanksFeed.push(g); return; }
       setGamePublic(g);
     });
     s.on('game:finished', () => {
@@ -457,6 +461,7 @@ function App() {
     });
 
     s.on('game:event', (ev: any) => {
+      if (roomRef.current?.gameModuleId === 'tanks' && typeof ev?.type === 'string') { tanksFeed.event(ev); return; }
       // Экран шахмат/шашек живёт событиями: щелчок/удар, «Шах!», «Дамка!», слайд фигуры.
       // Счётчик seq — чтобы два одинаковых события подряд сработали оба.
       if (isDuelModule(roomRef.current?.gameModuleId)) {
@@ -764,6 +769,8 @@ function App() {
           />
         ) : !room ? (
           <WaitingScreen playUrl={playLink?.url} />
+        ) : room.gameModuleId === 'tanks' && (room.status === 'playing' || tanksFeed.get()?.status === 'finished') ? (
+          <TanksTvScreen room={room} sfxMuted={sfxMuted} />
         ) : (room.status === 'playing' || gamePublic?.winner
              // шахматы/шашки: финальный оверлей остаётся на экране, пока комната не сменится
              || (isDuelModule(room.gameModuleId) && gamePublic?.status === 'finished')) && gamePublic ? (

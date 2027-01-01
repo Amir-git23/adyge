@@ -33,6 +33,8 @@ import { isAllowedOrigin, getLanIps } from './net.ts';
 import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActiveMatches, } from './rooms/manager.ts';
 import { buildLiveBoard } from './tv/live-board.ts';
 import { appearancePublic } from './admin/appearance-settings.ts';
+import { tanksRouter, tanksLoadoutProvider } from './tanks/garage.ts';
+import { registerLoadoutProvider, tickRealtimeMatches, REALTIME_TICK_MS } from './rooms/manager.ts';
 import { getTournamentForTv } from './tournaments/manager.ts';
 
 async function main() {
@@ -89,6 +91,7 @@ async function main() {
   app.use('/api/bets', betsRouter);
   app.use('/api/predictions', predictionsRouter);
   app.use('/api/users', usersRouter);
+  app.use('/api/tanks', tanksRouter);
 
   app.get('/api/tv/active', (_req, res) => {
     const room = getActiveRoom();
@@ -158,6 +161,7 @@ async function main() {
   });
 
   const server = http.createServer(app);
+  registerLoadoutProvider('tanks', tanksLoadoutProvider);
   const io = setupWS(server);
   (globalThis as any).__io = io;
 
@@ -191,6 +195,10 @@ async function main() {
     setInterval(() => {
     try { tickActiveMatches(); } catch (e) { console.error('[tick]', e); }
   }, 1000);
+  // Модули реального времени («Танки»): 20 раз в секунду
+  setInterval(() => {
+    try { tickRealtimeMatches(); } catch (e) { console.error('[tick-rt]', e); }
+  }, REALTIME_TICK_MS);
 
   process.on('SIGINT', () => {
     console.log('\n[server] Остановка...');

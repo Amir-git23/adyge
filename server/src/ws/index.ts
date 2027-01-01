@@ -4,7 +4,7 @@ import { resolveSession } from '../auth/session.ts';
 import { db } from '../db/db.ts';
 import {
   joinRoom, leaveRoom, setRoomReady, getRoomPublicState, getUserActiveRoom,
-  onlineUsers, handleGameAction, activeMatches, gameModules,
+  onlineUsers, handleGameAction, handleGameInput, activeMatches, gameModules,
   broadcastMatchUpdate, restartRoom, getUserFinishedRoom,
 } from '../rooms/manager.ts';
 import { performModAction, type ModAction } from '../rooms/moderation.ts';
@@ -160,6 +160,14 @@ export function setupWS(httpServer: HttpServer) {
       const state = getRoomPublicState(room.id);
       emitOut(`room:${room.id}`, 'room:state', state);
       ack?.({ ok: true });
+    });
+
+    // Джойстик («Танки»): быстрый вход без подтверждения; состояние придёт тиком (20 Гц)
+    socket.on('game:input', (payload: { input: any } = { input: null }) => {
+      if (!userId) return;
+      const room = getUserActiveRoom(userId);
+      if (!room || room.status !== 'playing') return;
+      try { handleGameInput(room.id, userId, payload?.input); } catch (e) { console.error('[game:input]', e); }
     });
 
     socket.on('game:action', (payload: { action: string; data: any }, ack?: (r: any) => void) => {

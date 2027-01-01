@@ -25,6 +25,11 @@ const root = ReactDOM.createRoot(document.getElementById('root')!);
 async function bootstrap() {
   if ((import.meta as any).env?.DEV) {
     const hash = window.location.hash;
+    if (hash === '#tanks-mock') {
+      const m = await import('./tanksMock');
+      root.render(<React.StrictMode><m.TanksMockHarness /></React.StrictMode>);
+      return;
+    }
     if (hash === '#chess-mock' || hash === '#tournament-mock' || hash === '#lobby-mock') {
       const m = await import('./chessMock');
       const view = hash === '#chess-mock' ? <m.ChessMockHarness /> : hash === '#tournament-mock' ? <m.TournamentMockHarness /> : <m.LobbyMockHarness />;

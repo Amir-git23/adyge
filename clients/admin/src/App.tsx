@@ -9,6 +9,7 @@ import { TournamentsTab } from './tabs/TournamentsTab';
 import { CollectiveCasesTab } from './tabs/CollectiveCasesTab';
 import { CasesTab } from './tabs/CasesTab';
 import { PromosTab } from './tabs/PromosTab';
+import { TanksTab } from './tabs/TanksTab';
 import { HistoryTab } from './tabs/HistoryTab';
 import { AnalyticsTab } from './tabs/AnalyticsTab';
 import { SettingsTab } from './tabs/SettingsTab';
@@ -40,7 +41,7 @@ function applyTheme(t: Theme) {
   try { localStorage.setItem(THEME_KEY, t); } catch {}
 }
 
-type Tab = 'overview' | 'analytics' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'achievements' | 'guides' | 'history' | 'settings';
+type Tab = 'overview' | 'analytics' | 'users' | 'nickname-requests' | 'bazaar' | 'rooms' | 'tanks' | 'tournaments' | 'collective-cases' | 'economy' | 'items' | 'cases' | 'promos' | 'achievements' | 'guides' | 'history' | 'settings';
 type GroupId = 'game' | 'people' | 'shop' | 'rare';
 
 interface NavItem { id: Tab; label: string; icon: (p: { size?: number }) => JSX.Element }
@@ -57,6 +58,7 @@ const GROUPS: Record<GroupId, NavGroup> = {
     items: [
       { id: 'overview', label: 'Главная', icon: IconHome },
       { id: 'rooms', label: 'Комнаты и игры', icon: IconGamepad },
+      { id: 'tanks', label: 'Танки', icon: IconGamepad },
       { id: 'tournaments', label: 'Турниры', icon: IconTrophy },
       { id: 'guides', label: 'Гайды', icon: IconBook },
     ],
@@ -239,6 +241,7 @@ export default function App() {
           {tab === 'items' && <ItemsTab />}
           {tab === 'cases' && <CasesTab />}
           {tab === 'promos' && <PromosTab />}
+          {tab === 'tanks' && <TanksTab />}
           {tab === 'achievements' && <AchievementsTab />}
           {tab === 'guides' && <GuidesTab />}
           {tab === 'history' && <HistoryTab />}

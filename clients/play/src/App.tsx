@@ -15,6 +15,8 @@ import { AreaChart, MiniBarChart, Sparkline } from './components/charts';
 import { MountainAulPhone } from './MountainAul';
 import { ChessPhone, ChessLobbyCard, chessSoundForEvent } from './Chess';
 import { CheckersPhone, CheckersLobbyCard, CheckersDisc } from './Checkers';
+import { TanksPhone, TanksLobbyCard, TanksGarageScreen } from './Tanks';
+import { tanksFeed } from './tanksFeed';
 import { GuidesScreen } from './screens/GuidesScreen';
 import { MatchAwardsModal } from './components/MatchAwards';
 import { Icon } from './icons';
@@ -22,7 +24,7 @@ import { roleLabel, fmtPoints } from './screens/ui';
 import { resolveGlass, GLASS_DEFAULTS, type LiquidGlassConfig } from '../../../shared/src/liquid-glass/config';
 import { applyLiquidGlass } from '../../../shared/src/liquid-glass/runtime';
 
-type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished' | 'chronicle' | 'player' | 'guides';
+type Screen = 'auth' | 'change-pin' | 'main' | 'lobby' | 'game' | 'finished' | 'chronicle' | 'player' | 'guides' | 'tanks';
 type Tab = 'home' | 'inventory' | 'shop' | 'achievements' | 'profile' | 'tournaments' | 'guides';
 
 interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achievement' | 'error' | 'emote'; }
@@ -30,7 +32,7 @@ interface Toast { id: number; text: string; kind: 'info' | 'reward' | 'achieveme
 // Базовые реакции — бесплатны у всех (совпадает с FREE_EMOTES на сервере)
 const DEFAULT_EMOTES = ['😀', '😂', '😢', '🔥', '👍', '❤️', '😱', '👏'];
 // Имена игр для списка турниров: /api/tournaments отдаёт только id модуля
-const GAME_NAMES: Record<string, string> = { chess: 'Шахматы', checkers: 'Шашки', mountain_aul: 'Тайна горного аула' };
+const GAME_NAMES: Record<string, string> = { chess: 'Шахматы', checkers: 'Шашки', mountain_aul: 'Тайна горного аула', tanks: 'Танки' };
 /** Партия один на один (шахматы, шашки): экран партии, цвета, контроль времени, ничья/сдача */
 const isDuelModule = (gameModuleId: string | null | undefined): boolean => gameModuleId === 'chess' || gameModuleId === 'checkers';
 const gameNameOf = (id: string, fallback?: string) => fallback || GAME_NAMES[id] || id;
@@ -210,6 +212,8 @@ function AppInner() {
     return () => { delete (window as any).adygeBack; };
   }, []);
 
+  // Джойстик «Танков»: быстрый вход в сокет без подтверждения (состояние придёт тиком)
+  const sendInput = useCallback((input: unknown) => { socketRef.current?.emit('game:input', { input }); }, []);
   const addToast = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     const id = Date.now() + Math.random();
     setToasts(t => [...t, { id, text, kind }]);
@@ -275,8 +279,9 @@ function AppInner() {
       if (reason !== 'io client disconnect') setConnLost(true);
     });
     s.on('connect_error', () => setConnLost(true));
-    s.on('game:private', (gp: any) => setGamePrivate(gp));
-    s.on('game:public', (gp: any) => setGamePublic(gp));
+    // «Танки»: 20 снимков в секунду — в ленту экрана танков, без перерисовки всего приложения
+    s.on('game:private', (gp: any) => { if (gp?.game === 'tanks') { tanksFeed.pushPriv(gp); return; } setGamePrivate(gp); });
+    s.on('game:public', (gp: any) => { if (gp?.game === 'tanks') { tanksFeed.pushPub(gp); return; } setGamePublic(gp); });
     s.on('game:finished', ({ results }: any) => { setResults(results); setScreen('finished'); });
     s.on('room:closed', () => { setRoom(null); setGamePrivate(null); setGamePublic(null); setLastGameEvent(null); setResults(null); setScreen('main'); setTab('home'); });
     s.on('session:end-all', () => { socketRef.current?.disconnect(); socketRef.current = null; setUser(null); setScreen('auth'); });
@@ -303,6 +308,7 @@ function AppInner() {
       if (userRef.current && a.userId === userRef.current.id) setAchUnlock(a);
     });
     s.on('game:event', (ev: any) => {
+      if (roomRef.current?.gameModuleId === 'tanks' && typeof ev?.type === 'string') { tanksFeed.event(ev); return; }
       // Шахматы и шашки: событие уходит в экран партии (звуки, «Шах!», «Дамка!», ошибки). Звук
       // играем и здесь, сразу: вслед за последним событием приходит game:finished и экран партии
       // закрывается, не успев отреагировать; chessSoundForEvent не даёт одному событию прозвучать дважды.
@@ -559,7 +565,8 @@ function AppInner() {
           setRoom(null); setScreen('main');
         }}
         onEmote={sendEmote}
-        onOpenGuides={() => { prevScreenRef.current = 'lobby'; setScreen('guides'); }} />
+        onOpenGuides={() => { prevScreenRef.current = 'lobby'; setScreen('guides'); }}
+        onOpenTanks={() => { prevScreenRef.current = 'lobby'; setScreen('tanks'); }} />
     </div>
   );
 
@@ -568,7 +575,7 @@ function AppInner() {
       {ToastLayer}<ToastHost />
         {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
-      <GameScreen room={room} priv={gamePrivate} myUserId={user.id} emojis={emojis}
+      <GameScreen room={room} onInput={sendInput} priv={gamePrivate} myUserId={user.id} emojis={emojis}
         pub={gamePublic} lastEvent={lastGameEvent}
         onAction={(action: string, data: any) => {
           socketRef.current?.emit('game:action', { action, data }, (res: any) => {
@@ -623,6 +630,14 @@ function AppInner() {
     </div>
   );
 
+  if (screen === 'tanks') return (
+    <div style={rootStyle}>
+      {ToastLayer}<ToastHost />
+      {AwardsLayer}
+      <TanksGarageScreen onBack={() => setScreen(prevScreenRef.current || 'main')} onBalance={setBalance} onToast={(t, k) => addToast(t, (k as Toast['kind']) || 'info')} />
+    </div>
+  );
+
   if (screen === 'guides') return (
     <div style={rootStyle}>
       {ToastLayer}<ToastHost />
@@ -648,7 +663,7 @@ function AppInner() {
       )}
       <div style={{ minHeight: '100vh', paddingBottom: 84 }}>
         {tab === 'home' && (
-          <HomeTab user={user} balance={balance} avatar={avatar} theme={theme}
+          <HomeTab user={user} balance={balance} avatar={avatar} theme={theme} onOpenTanks={() => { prevScreenRef.current = 'main'; setScreen('tanks'); }}
             tournaments={tournaments}
             tournamentsUnread={tournamentsUnread}
             onOpenTournaments={() => setTab('tournaments')}
@@ -729,7 +744,7 @@ function BottomNav({ tab, setTab, accent }: { tab: Tab; setTab: (t: Tab) => void
   );
 }
 
-function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, tournamentsUnread, onOpenTournaments }: any) {
+function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, tournamentsUnread, onOpenTournaments, onOpenTanks }: any) {
   const [dash, setDash] = useState<any>(null);
   const [codeInput, setCodeInput] = useState('');
   const [nowTime, setNowTime] = useState(new Date());
@@ -742,7 +757,7 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, to
   const tourneyStatus = !tourney ? ''
     : tourney.status === 'active' ? `Идёт · раунд ${tourney.currentRound}/${tourney.roundsPlanned}`
     : 'Набор участников';
-  const tourneyGameIcon = tourney?.gameModuleId === 'chess' ? '♞' : tourney?.gameModuleId === 'checkers' ? '◉' : '🏔';
+  const tourneyGameIcon = tourney?.gameModuleId === 'chess' ? '♞' : tourney?.gameModuleId === 'checkers' ? '◉' : tourney?.gameModuleId === 'tanks' ? '🪖' : '🏔';
 
   useEffect(() => { const t = setInterval(() => setNowTime(new Date()), 30000); return () => clearInterval(t); }, []);
 
@@ -911,8 +926,9 @@ function HomeTab({ user, balance, avatar, theme, onJoin, setTab, tournaments, to
             { icon: '👤', label: 'Профиль', tab: 'profile' },
             { icon: '🎁', label: 'Кейсы', tab: 'inventory' },
             { icon: '📊', label: 'Статистика', tab: 'profile' },
+            { icon: '🪖', label: 'Танки', tab: '__tanks' },
           ].map((s, i) => (
-            <button key={i} onClick={() => setTab(s.tab as any)} style={{
+            <button key={i} onClick={() => s.tab === '__tanks' ? onOpenTanks() : setTab(s.tab as any)} style={{
               padding: '12px 8px', background: `${theme.accent}11`,
               border: `1px solid ${theme.accent}44`, borderRadius: 12,
               display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
@@ -1656,7 +1672,7 @@ function EmoteBar({ onEmote, emojis }: { onEmote: (e: string) => void; emojis: s
   );
 }
 
-function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
+function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides, onOpenTanks }: any) {
   const [showEmotes, setShowEmotes] = useState(false);
   const isAul = room.gameModuleId === 'mountain_aul';
 
@@ -1711,6 +1727,7 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
       {/* Шахматы: контроль времени, вариант, игроки и цвета */}
       {room.gameModuleId === 'chess' && <ChessLobbyCard room={room} />}
       {room.gameModuleId === 'checkers' && <CheckersLobbyCard room={room} />}
+      {room.gameModuleId === 'tanks' && <TanksLobbyCard room={room} onOpenGarage={onOpenTanks} />}
 
       <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игроки ({room.players.length})</div>
@@ -1760,7 +1777,11 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides }: any) {
   );
 }
 
-function GameScreen({ room, priv, myUserId, onAction, onMod, onEmote, emojis, onBet, onPredict, balance, pub, lastEvent }: any) {
+function GameScreen({ room, priv, myUserId, onAction, onInput, onMod, onEmote, emojis, onBet, onPredict, balance, pub, lastEvent }: any) {
+  // Танки: телефон — джойстик; вход уходит в сокет 20 раз в секунду, состояние — из ленты
+  if (room.gameModuleId === 'tanks') {
+    return <TanksPhone myUserId={myUserId} send={onInput} />;
+  }
   if (room.gameModuleId === 'mountain_aul') {
     return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} onPredict={onPredict} balance={balance} />;
   }
@@ -1865,6 +1886,7 @@ function FinishedScreen({ results, room, onBack, onRematch }: any) {
         </div>
       )}
       <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
+        {rows.length === 0 && <div style={{ textAlign: 'center', opacity: 0.7, fontSize: 14 }}>Итоги боя — на общем экране</div>}
         {rows.map((r: any, i: number) => (
           <div key={r.userId} style={{
             display: 'flex', alignItems: 'center', gap: 10,
@@ -1884,6 +1906,9 @@ function FinishedScreen({ results, room, onBack, onRematch }: any) {
               <CheckersDisc piece={r.stats.color === 'w' ? 'w' : 'b'} />
             )}
             <span style={{ flex: 1, fontWeight: 700 }}>{nickOf(r.userId)}</span>
+            {room?.gameModuleId === 'tanks' && r.stats?.kills != null && (
+              <span style={{ opacity: 0.65, fontSize: 13, marginRight: 8 }}>{r.stats.kills} уничтожено · {r.stats.damage} урона</span>
+            )}
             <span style={{ color: 'var(--accent)' }}>{fmtPoints(r.score)}</span>
           </div>
         ))}

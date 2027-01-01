@@ -39,6 +39,7 @@ import { adminGuidesRouter } from '../guides/admin.ts';
 import { adminAwardsRouter } from '../awards/admin.ts';
 import { adminBetsRouter } from '../bets/admin.ts';
 import { appearanceSettingsRouter } from './appearance-settings.ts';
+import { adminTanksRouter } from '../tanks/garage.ts';
 import { queryChronicle } from '../chronicle/index.ts';
 
 export const adminRouter = Router();
@@ -61,6 +62,7 @@ adminRouter.use('/analytics', adminAnalyticsRouter);
 adminRouter.use('/reverts', revertsRouter);
 adminRouter.use('/settings/auth', authSettingsRouter);
 adminRouter.use('/settings/appearance', appearanceSettingsRouter);
+adminRouter.use('/tanks', adminTanksRouter);
 adminRouter.use('/blocks', blocksRouter);
 adminRouter.use('/nickname-requests', nicknameRequestsRouter);
 adminRouter.use('/accounts', accountsRouter);

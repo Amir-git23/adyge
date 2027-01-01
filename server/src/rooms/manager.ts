@@ -85,7 +85,20 @@ export interface MatchEndInfo {
 
 export const onlineUsers = new Map<number, Set<string>>();
 export const gameModules = new Map<string, GameModule>();
-export const activeMatches = new Map<number, { moduleId: string; state: any; matchId: number; paused?: boolean }>();
+export const activeMatches = new Map<number, {
+  moduleId: string; state: any; matchId: number; paused?: boolean;
+  /** лимит частоты входов для модулей реального времени: userId → окно */
+  rate?: Map<number, { start: number; n: number }>;
+}>();
+
+/** Такт для модулей реального времени (realtime.tickHz = 20) */
+export const REALTIME_TICK_MS = 50;
+
+/** Провайдеры гаражей: модуль с полем loadouts получает в createState __loadouts и __catalog */
+export const loadoutProviders = new Map<string, { loadouts(userIds: number[]): Record<number, unknown>; catalog?(): unknown }>();
+export function registerLoadoutProvider(key: string, provider: { loadouts(userIds: number[]): Record<number, unknown>; catalog?(): unknown }): void {
+  loadoutProviders.set(key, provider);
+}
 
 export function isOnline(userId: number): boolean {
   return (onlineUsers.get(userId)?.size || 0) > 0;
@@ -375,10 +388,23 @@ export function startMatch(roomId: number): void {
   if (players.length < mod.minPlayers) throw new AppError('VALIDATION', `Нужно минимум ${mod.minPlayers} игроков`, 422);
   if (players.length > mod.maxPlayers) throw new AppError('VALIDATION', `Максимум ${mod.maxPlayers} игроков`, 422);
 
+  const options: Record<string, any> = room.settings_json ? JSON.parse(room.settings_json) : {};
+  // Модуль может отказаться стартовать (например, «команды» с нечётным числом игроков)
+  const why = mod.validateStart?.(players.map(p => ({ userId: p.user_id, nickname: p.nickname })), options);
+  if (why) throw new AppError('VALIDATION', why, 422);
+  // Гаражи (танки и т. п.): модуль объявляет ключ провайдера, менеджер отдаёт ему загрузки игроков
+  if (mod.loadouts) {
+    const provider = loadoutProviders.get(mod.loadouts);
+    if (provider) {
+      options.__loadouts = provider.loadouts(players.map(p => p.user_id));
+      if (provider.catalog) options.__catalog = provider.catalog();
+    }
+  }
+
   const ts = now();
   const state = mod.createState(
     players.map(p => ({ userId: p.user_id, nickname: p.nickname, avatarItemId: p.avatar_item_id })),
-    room.settings_json ? JSON.parse(room.settings_json) : {},
+    options,
   );
 
   const info = db.prepare('INSERT INTO matches (room_id, game_module_id, started_at, player_count) VALUES (?, ?, ?, ?)')
@@ -427,6 +453,24 @@ export function handleGameAction(
     return { state: match.state, events: res.events, ended };
   }
   return { state: match.state, events: res.events };
+}
+
+/** Быстрый вход модуля реального времени (джойстик): сохранить намерение игрока без рассылки */
+export function handleGameInput(roomId: number, userId: number, input: unknown): boolean {
+  const match = activeMatches.get(roomId);
+  if (!match || match.paused) return false;
+  const mod = gameModules.get(match.moduleId);
+  if (!mod?.onInput || !mod.realtime) return false;
+  // Лимит частоты: не больше inputHz сообщений в секунду от игрока — лишние отбрасываются
+  const limit = mod.realtime.inputHz || 30;
+  const t = now();
+  if (!match.rate) match.rate = new Map();
+  const w = match.rate.get(userId);
+  if (!w || t - w.start >= 1000) match.rate.set(userId, { start: t, n: 1 });
+  else { w.n++; if (w.n > limit) return false; }
+  const res = mod.onInput(match.state, userId, input, t);
+  match.state = res.state;
+  return true;
 }
 
 export function finishMatch(
@@ -793,10 +837,31 @@ export function broadcastMatchUpdate(
   }
 }
 
+/** Модули реального времени: тик каждые 50 мс, пауза замораживает бой, состояние — всем в комнате */
+export function tickRealtimeMatches(): void {
+  for (const [roomId, match] of Array.from(activeMatches.entries())) {
+    const mod = gameModules.get(match.moduleId);
+    if (!mod?.onTick || !mod.realtime) continue;
+    if (match.paused) continue;
+    try {
+      const res = mod.onTick(match.state, now());
+      match.state = res.state;
+      if (mod.isFinished(res.state)) {
+        const ended = finishMatch(roomId, mod, match);
+        broadcastMatchUpdate(roomId, match.moduleId, res.state, res.events || [], ended);
+      } else {
+        broadcastMatchUpdate(roomId, match.moduleId, res.state, res.events || []);
+      }
+    } catch (e) {
+      console.error('[tick-rt]', e);
+    }
+  }
+}
+
 export function tickActiveMatches(): void {
   for (const [roomId, match] of Array.from(activeMatches.entries())) {
     const mod = gameModules.get(match.moduleId);
-    if (!mod?.onTick) continue;
+    if (!mod?.onTick || mod.realtime) continue;
 
     try {
       const res = mod.onTick(match.state, now());

@@ -1,0 +1,55 @@
+/**
+ * Демо-бои «Танков» на ТВ без сервера (только в разработке): /tv/#tanks-mock.
+ * Двигатель гоняется локально с ботами и кладёт снимки в tanksFeed — так же, как это
+ * делает сервер. Для проверки отрисовки и эффектов.
+ */
+import { createTanksState, advance, STEP, type TanksState } from '../../../games/tanks/engine';
+import { tanksFeed } from './tanksFeed';
+
+export function startTanksMock(): () => void {
+  // параметры демо — в хэше после #tanks-mock: /tv/#tanks-mock?n=6&mode=teams&map=1
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const mode = params.get('mode') === 'teams' ? 'teams' : 'ffa';
+  const n = Math.min(8, Math.max(2, Number(params.get('n')) || 4));
+  const tanks = ['aslan', 'veter', 'shtorm', 'sokol', 'nart', 'grom', 'aslan', 'veter'];
+  const names = ['Аслан', 'Нарт', 'Тамара', 'Марьян', 'Бэда', 'Къэрал', 'Джэгу', 'Адыиф'];
+  const state: TanksState = createTanksState(
+    Array.from({ length: n }, (_, i) => ({ userId: 100 + i, nickname: names[i], loadout: { tankId: tanks[i], upgrades: { engine: i % 3, armor: i % 2, gun: 0, reload: 0 } } })),
+    { mode, durationS: 180, powerups: true, mapId: Number(params.get('map')) || 0 }, 7,
+  );
+  tanksFeed.reset();
+  let alive = true;
+  const fireAt = new Map<number, number>();
+  const tick = () => {
+    if (!alive) return;
+    // боты: едут к ближайшему врагу, целятся с ошибкой, стреляют
+    for (const p of state.players) {
+      if (!p.alive) continue;
+      const foes = state.players.filter(q => q.alive && (mode !== 'teams' || q.team !== p.team));
+      const target = foes.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+      if (!target) continue;
+      const dx = target.x - p.x, dy = target.y - p.y, d = Math.hypot(dx, dy) || 1;
+      const wobble = Math.sin(state.elapsed * 0.9 + p.id) * 0.6;
+      const keep = 260 + 60 * Math.sin(p.id + state.elapsed * 0.3);
+      const toward = d > keep ? 1 : -0.6;
+      const mx = (dx / d) * toward + (-dy / d) * wobble * 0.6, my = (dy / d) * toward + (dx / d) * wobble * 0.6;
+      const m = Math.hypot(mx, my) || 1;
+      const aim = Math.atan2(dy, dx) + Math.sin(state.elapsed * 2 + p.id * 2) * 0.12;
+      const fire = d < 700 && (fireAt.get(p.id) ?? 0) <= state.elapsed;
+      if (fire) fireAt.set(p.id, state.elapsed + 0.15 + Math.random() * 0.4);
+      p.input = { move: { x: mx / m * Math.min(1, m), y: my / m * Math.min(1, m) }, aim, fire };
+      p.lastInputAt = state.elapsed;
+    }
+    const events = advance(state, STEP, performance.now());
+    tanksFeed.push({
+      game: 'tanks', status: state.status, settings: state.settings, arena: state.arena, map: state.map, obstacles: state.obstacles,
+      players: state.players.map(p => ({ id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, x: p.x, y: p.y, angle: p.angle, turret: p.turret, hp: p.hp, maxHp: p.stats.hp, alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - state.elapsed), shield: p.shieldUntil, boost: p.boostUntil, flash: p.flash, radius: p.stats.radius, kills: p.score.kills, deaths: p.score.deaths })),
+      shells: state.shells, powerups: state.powerups, killFeed: state.killFeed, elapsed: state.elapsed, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft, serverNow: Date.now(),
+    });
+    for (const ev of events) tanksFeed.event(ev);
+    if (state.status === 'finished') { setTimeout(() => { if (alive) startTanksMock(); }, 6000); alive = false; return; }
+    setTimeout(tick, STEP * 1000);
+  };
+  tick();
+  return () => { alive = false; };
+}

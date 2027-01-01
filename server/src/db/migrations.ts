@@ -817,4 +817,25 @@ export function ensureAlterMigrations(db: any): void {
   if (!hasCol('cases', 'color')) {
     db.exec(`ALTER TABLE cases ADD COLUMN color TEXT`);
   }
+
+  // ─── Танки: гараж игроков (купленные машины, улучшения, выбранная машина) ───
+  db.exec(`CREATE TABLE IF NOT EXISTS tank_garage (
+    user_id INTEGER NOT NULL,
+    tank_id TEXT NOT NULL,
+    acquired_at INTEGER NOT NULL,
+    acquired_by TEXT NOT NULL DEFAULT 'default',
+    PRIMARY KEY (user_id, tank_id)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS tank_upgrades (
+    user_id INTEGER NOT NULL,
+    tank_id TEXT NOT NULL,
+    line TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    PRIMARY KEY (user_id, tank_id, line)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS tank_selected (
+    user_id INTEGER PRIMARY KEY,
+    tank_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`);
 }

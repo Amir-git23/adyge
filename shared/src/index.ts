@@ -40,9 +40,17 @@ export interface GameModule {
   minPlayers: number;
   maxPlayers: number;
 
+  /** Проверка перед стартом: вернуть текст ошибки или null (например, «нужно чётное число игроков») */
+  validateStart?(players: PlayerInfo[], options: Record<string, any>): string | null;
   createState(players: PlayerInfo[], options: Record<string, any>): any;
   onAction(state: any, playerId: number, action: string, data: any): { state: any; events: GameEvent[] };
   onTick?(state: any, now: number): { state: any; events: GameEvent[] };
+  /** Реальное время: сервер тикает модуль tickHz раз в секунду и рассылает состояние всем */
+  realtime?: { tickHz: number; inputHz: number };
+  /** Ключ провайдера гаража: createState получит options.__loadouts (userId → загрузка) и options.__catalog */
+  loadouts?: string;
+  /** Быстрый вход игрока (джойстик): только сохранить намерение, без мгновенной рассылки */
+  onInput?(state: any, playerId: number, input: unknown, now: number): { state: any; events: GameEvent[] };
   getPublicView(state: any): any;
   getPrivateView(state: any, playerId: number): any;
   isFinished(state: any): boolean;

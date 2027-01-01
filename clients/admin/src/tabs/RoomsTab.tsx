@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
+import { TanksSettingsFields, TANKS_FORM_DEFAULTS, tanksSummary, TanksRoomSettings } from '../components/TanksSettings';
 import { toast } from '../components/Toast';
 import {
   ChessSettingsFields, CHESS_DEFAULTS, chessSettingsFrom, chessRoomLabel, formatTimeControl, isDuelModule, DUEL_GAME_META,
@@ -76,6 +77,8 @@ export function RoomsTab() {
   const [settingsRoomId, setSettingsRoomId] = useState<number | null>(null);
   // Настройки шахмат для создаваемой комнаты (ключи — как в контракте §1)
   const [chessForm, setChessForm] = useState<any>(() => ({ ...CHESS_DEFAULTS }));
+  const [tanksForm, setTanksForm] = useState<any>(() => ({ ...TANKS_FORM_DEFAULTS }));
+  const isTanks = selModule === 'tanks';
   const isDuel = isDuelModule(selModule);
   const duelMeta = isDuel ? DUEL_GAME_META[selModule as 'chess' | 'checkers'] : null;
   const mock = isAdminMockHash();
@@ -106,7 +109,7 @@ export function RoomsTab() {
       if (mock) { toast(`Комната «${modules.find(m => m.id === selModule)?.name || selModule}» создана (мок, без сервера)`, 'info'); return; }
       await api('/api/admin/rooms', {
         method: 'POST',
-        body: JSON.stringify({ gameModuleId: selModule, settings: isDuel ? { ...chessForm } : {} }),
+        body: JSON.stringify({ gameModuleId: selModule, settings: isDuel ? { ...chessForm } : isTanks ? { ...tanksForm } : {} }),
       });
       await loadAll();
     } catch (e: any) { toast(e.message, 'error'); }
@@ -147,6 +150,16 @@ export function RoomsTab() {
       </div>
 
       {/* Шахматы и шашки: настройки задаются сразу при создании — контроль, цвет, тай-брейк */}
+      {isTanks && (
+        <div style={{ ...cardStyle, marginBottom: 20, borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
+          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>🪖 Танки — настройки новой комнаты</div>
+          <TanksSettingsFields form={tanksForm} set={(k, val) => setTanksForm((f: any) => ({ ...f, [k]: val }))} />
+          <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, fontSize: 12, opacity: 0.85, marginTop: 10 }}>
+            Итог: <b>{tanksSummary(tanksForm)}</b>. Все настройки можно изменить в лобби комнаты (кнопка «⚙ Настройки»).
+          </div>
+        </div>
+      )}
+
       {isDuel && duelMeta && (
         <div style={{ ...cardStyle, marginBottom: 20, borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
           <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>{duelMeta.icon} {duelMeta.name} — настройки новой комнаты</div>
@@ -289,6 +302,7 @@ function RoomSettingsPanel({ room, onSaved }: { room: any; onSaved: () => void }
   }
 
   if (isDuelModule(room.gameModuleId)) return <ChessRoomSettings room={room} onSaved={onSaved} game={room.gameModuleId} />;
+  if (room.gameModuleId === 'tanks') return <TanksRoomSettings room={room} onSaved={onSaved} />;
 
   if (!isAul) {
     return (

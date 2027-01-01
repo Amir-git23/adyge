@@ -1,0 +1,86 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+import { api } from '../api';
+import { toast } from './Toast';
+
+// ─── «Танки»: настройки комнаты (создание и лобби) ───────────────────────────────
+// Те же ключи, что читает mergeSettings в games/tanks/engine.ts.
+
+export const TANKS_FORM_DEFAULTS = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0 };
+export const TANK_MAPS = ['Крепость', 'Ущелье', 'Площадь'];
+
+const inp: CSSProperties = {
+  width: '100%', padding: '8px 10px', fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
+  border: '1px solid var(--border)', borderRadius: 8, outline: 'none',
+};
+
+export function TanksSettingsFields({ form, set }: { form: Record<string, any>; set: (k: string, v: any) => void }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+      <label style={{ fontSize: 13, fontWeight: 700 }}>Режим
+        <select value={form.mode} onChange={e => set('mode', e.target.value)} style={inp}>
+          <option value="ffa">Каждый за себя (2–8 игроков)</option>
+          <option value="teams">Команды (чётное число игроков)</option>
+        </select>
+      </label>
+      <label style={{ fontSize: 13, fontWeight: 700 }}>Длительность боя: {form.durationS} с
+        <input type="range" min={30} max={600} step={15} value={form.durationS} onChange={e => set('durationS', +e.target.value)} style={{ width: '100%', accentColor: 'var(--accent)' }} />
+      </label>
+      <label style={{ fontSize: 13, fontWeight: 700 }}>Улучшения гаража
+        <select value={form.upgrades} onChange={e => set('upgrades', e.target.value)} style={inp}>
+          <option value="full">Учитывать полностью</option>
+          <option value="cap2">Не выше 2-го уровня</option>
+          <option value="off">Только навык — без улучшений (для турниров)</option>
+        </select>
+      </label>
+      <label style={{ fontSize: 13, fontWeight: 700 }}>Карта
+        <select value={form.mapId} onChange={e => set('mapId', +e.target.value)} style={inp}>
+          {TANK_MAPS.map((m, i) => <option key={m} value={i}>{m}</option>)}
+        </select>
+      </label>
+      <label style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}>
+        <input type="checkbox" checked={!!form.powerups} onChange={e => set('powerups', e.target.checked)} /> Бонусы на поле (аптечка, ускорение)
+      </label>
+    </div>
+  );
+}
+
+export function tanksSummary(f: Record<string, any>): string {
+  return [
+    f.mode === 'teams' ? 'команды' : 'каждый за себя',
+    `${f.durationS} с`,
+    f.upgrades === 'off' ? 'только навык' : f.upgrades === 'cap2' ? 'улучшения ≤ 2 ур.' : 'с улучшениями',
+    TANK_MAPS[f.mapId] || TANK_MAPS[0],
+    f.powerups ? 'с бонусами' : 'без бонусов',
+  ].join(' · ');
+}
+
+/** Настройки уже созданной комнаты (лобби): сохраняются PATCH /api/admin/rooms/:id/settings */
+export function TanksRoomSettings({ room, onSaved }: { room: any; onSaved: () => void }) {
+  const [form, setForm] = useState<Record<string, any>>({ ...TANKS_FORM_DEFAULTS, ...(room.settings || {}) });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setForm({ ...TANKS_FORM_DEFAULTS, ...(room.settings || {}) }); }, [room.id, room.settings]);
+  const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }));
+  async function save() {
+    setBusy(true);
+    try {
+      await api(`/api/admin/rooms/${room.id}/settings`, { method: 'PATCH', body: JSON.stringify({ settings: form }) });
+      toast('Настройки танков сохранены');
+      onSaved();
+    } catch (e: any) { toast(e.message, 'error'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div>
+      <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>🪖 Танки — настройки комнаты</div>
+      <TanksSettingsFields form={form} set={set} />
+      <div style={{ display: 'flex', gap: 10, marginTop: 14, alignItems: 'center' }}>
+        <button type="button" className="btn-logout" onClick={save} disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить'}</button>
+        <span style={{ fontSize: 12, opacity: 0.7 }}>Итог: {tanksSummary(form)}</span>
+      </div>
+      <div style={{ marginTop: 10, fontSize: 12, opacity: 0.65 }}>
+        Матч идёт 20 раз в секунду на сервере: телефоны шлют только намерение (вектор хода, угол прицела, «огонь»), урон и скорость считает сервер.
+        Возрождение — 3 с, защита после возрождения — 2,5 с (выстрел снимает её).
+      </div>
+    </div>
+  );
+}
