@@ -25,11 +25,19 @@
   `MapPicker`); тот же каталог — раздел «Танки» в `ItemsTab`; `components/TanksSettings.tsx` — настройки комнаты
   при создании и в лобби с выбором карты по превью.
 - Магазин телефона: раздел «Танки» (`ShopTanks` в `clients/play/src/Tanks.tsx`, вкладка в `ShopScreen.tsx`).
-- `shared/src/tanks/mapPreview.ts` — `drawMapPreview`/`mapSummary`/`MAP_THEMES`: превью карты в лобби телефона,
+- `shared/src/tanks/mapArt.ts` — палитры тем (`MAP_PALETTES`), `paintArena` (земля, пол, разметка, стена, препятствия
+  по `kind`), `mapLights`, `seeded`. Статичный слой ТВ рисует один раз на карту и масштаб (`layerRef`).
+- `shared/src/tanks/models.ts` — `TANK_DESIGNS` (звание, черта, акцент, фирменный цвет), `drawTankModel`
+  (корпус в координатах корпуса, башня отдельно; возвращает длину ствола для вспышки), `paintTankPortrait`.
+- Карты: 5 штук (0 Крепость, 1 Ущелье, 2 Площадь, 3 Аул, 4 Перевал); у препятствий поле `kind` — только для
+  отрисовки, столкновения по прямоугольнику. Точки возрождения сверху/снизу — (800, 80) и (800, 820).
+- `shared/src/tanks/mapPreview.ts` — `drawMapPreview`/`mapSummary`: превью карты в лобби телефона,
   в отсчёте на телефоне, в панели «Разведка» на ТВ и в `MapPicker` админки. Импортирует движок с расширением `.ts` —
   в `shared/tsconfig.json` включено `allowImportingTsExtensions`.
-- Тесты: `scripts/test-tanks.mts` (91), `scripts/test-tanks-server.mts` (46), сквозные `scripts/qa-tanks-e2e.mjs` (17)
-  и `scripts/qa-tanks-visual.mjs` (10).
+- Тесты: `scripts/test-tanks.mts` (102, включая проходимость карт BFS для r = 48), `scripts/test-tanks-server.mts` (46),
+  `scripts/test-tanks-art.mts` (48: отрисовка через поддельный canvas без NaN), сквозные `scripts/qa-tanks-e2e.mjs` (17)
+  и `scripts/qa-tanks-visual.mjs` (12); `scripts/qa-tanks-sheet.mjs` — лист моделей и карт (нужен vite dev ТВ, модули
+  берутся через `/tv/@fs/<путь>`).
 
 ## Контракт
 - Вход игрока: `game:input { input: { move: {x,y}, aim: number|null, fire: boolean } }` → `onInput`; без ack, без рассылки.

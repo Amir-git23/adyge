@@ -81,6 +81,12 @@ async function main() {
   await phone.screenshot({ path: path.join(OUT, 'phone-3-shop-tanks.png') });
   ok('телефон: раздел «Танки» в магазине', (await phone.locator('text=Машины для «Танков»').count()) > 0);
   ok('телефон: в разделе 6 машин', (await phone.locator('text=сила').count()) >= 5);
+  // гараж: живые портреты машин
+  await phone.locator('button', { hasText: 'Открыть гараж' }).first().click().catch(() => {});
+  await sleep(1300);
+  await phone.screenshot({ path: path.join(OUT, 'phone-4-garage.png') });
+  ok('телефон: гараж с портретами машин', (await phone.locator('canvas').count()) >= 6, await phone.locator('canvas').count());
+  ok('телефон: звания машин в гараже', (await phone.locator('text=Царь зверей').count()) > 0);
 
   // ── админка
   const admin = await mk('admin', { width: 1440, height: 900 }, false);
@@ -89,7 +95,7 @@ async function main() {
   await admin.locator('button', { hasText: 'Танки' }).first().click();
   await sleep(1200);
   await admin.screenshot({ path: path.join(OUT, 'admin-1-tanks-cards.png') });
-  ok('админка: карточки каталога (6 силуэтов)', (await admin.locator('svg[aria-hidden]').count()) >= 6);
+  ok('админка: карточки каталога (6 портретов)', (await admin.locator('canvas').count()) >= 6);
   const change = admin.locator('button', { hasText: 'Изменить' }).first();
   await change.click().catch(() => {});
   await sleep(400);

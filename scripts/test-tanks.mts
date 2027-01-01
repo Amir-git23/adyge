@@ -70,6 +70,30 @@ console.log('== Карты: точки возрождения безопасны
     ok(`${m.name}: препятствия симметричны — никому не выгоднее`, sym);
     ok(`${m.name}: в пределах арены`, m.obstacles.every(o => o.x >= 0 && o.y >= 0 && o.x + o.w <= E.ARENA_W && o.y + o.h <= E.ARENA_H));
   }
+  // проходимость: самый крупный танк («Гром», r = 48) должен доехать от каждой точки
+  // возрождения до центра — карта не запирает никого
+  {
+    const R2 = 48 + 2, cell = 20;
+    const cols = Math.ceil(E.ARENA_W / cell), rows = Math.ceil(E.ARENA_H / cell);
+    for (const m of E.MAPS) {
+      const free = (c: number, r: number) => {
+        const x = c * cell + cell / 2, y = r * cell + cell / 2;
+        if (Math.min(x, y, E.ARENA_W - x, E.ARENA_H - y) < R2) return false;
+        return !m.obstacles.some(o => Math.hypot(x - Math.max(o.x, Math.min(x, o.x + o.w)), y - Math.max(o.y, Math.min(y, o.y + o.h))) < R2);
+      };
+      const seen = new Set<string>();
+      const q: Array<[number, number]> = [];
+      // центр может быть занят (башня, скала) — стартуем от свободных клеток рядом с ним
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (free(c, r) && Math.hypot(c - (cols - 1) / 2, r - (rows - 1) / 2) < 8) { q.push([c, r]); seen.add(c + ',' + r); }
+      while (q.length) {
+        const [c, r] = q.pop()!;
+        for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nc = c + dc, nr = r + dr; if (nc < 0 || nr < 0 || nc >= cols || nr >= rows || seen.has(nc + ',' + nr) || !free(nc, nr)) continue; seen.add(nc + ',' + nr); q.push([nc, nr]); }
+      }
+      const pts = [...E.SPAWN_POINTS, ...E.TEAM_SPAWNS.red, ...E.TEAM_SPAWNS.blue];
+      const stuck = pts.filter(p => !seen.has(Math.floor(p.x / cell) + ',' + Math.floor(p.y / cell)));
+      ok(`${m.name}: от каждой точки возрождения можно доехать до центра`, stuck.length === 0, stuck);
+    }
+  }
   // стартовые позиции: ни один танк не пересекается с другим на старте
   const s = E.createTanksState(Array.from({ length: 8 }, (_, i) => ({ userId: i + 1, nickname: 'P' + i, loadout: { tankId: 'grom', upgrades: C.EMPTY_UPGRADES } })), { mode: 'ffa' }, 1);
   let overlap = false;

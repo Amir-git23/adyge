@@ -68,30 +68,67 @@ export function mergeSettings(input: unknown): TanksSettings {
 
 export interface Obstacle { x: number; y: number; w: number; h: number }
 
-/** Симметричные препятствия (по горизонтали и вертикали) — никому не выгоднее */
-export type MapTheme = 'stone' | 'canyon' | 'plaza';
-export const MAPS: Array<{ id: number; name: string; theme: MapTheme; obstacles: Obstacle[] }> = [
+/** Вид препятствия — только для отрисовки; столкновения всегда по прямоугольнику x/y/w/h */
+export type ObstacleKind = 'wall' | 'rock' | 'building' | 'stall' | 'house' | 'tower' | 'fence' | 'hay' | 'ice' | 'boulder';
+export interface Obstacle { x: number; y: number; w: number; h: number; kind: ObstacleKind }
+
+/** Оформление карты: пол, стены, освещение и «погода» — палитры в shared/src/tanks/mapArt.ts */
+export type MapTheme = 'stone' | 'canyon' | 'plaza' | 'aul' | 'snow';
+
+export interface TankMap {
+  id: number;
+  name: string;
+  theme: MapTheme;
+  /** короткая строка-настроение для лобби и экрана перед боем */
+  tagline: string;
+  /** Симметричные препятствия (по горизонтали и вертикали) — никому не выгоднее */
+  obstacles: Obstacle[];
+}
+
+const H = (o: Obstacle[]): Obstacle[] => o; // помощник типизации
+
+export const MAPS: TankMap[] = [
   {
-    id: 0, name: 'Крепость', theme: 'stone',
-    obstacles: [
-      { x: 300, y: 230, w: 160, h: 100 }, { x: 1140, y: 230, w: 160, h: 100 }, { x: 300, y: 570, w: 160, h: 100 }, { x: 1140, y: 570, w: 160, h: 100 },
-      { x: 720, y: 170, w: 160, h: 130 }, { x: 720, y: 600, w: 160, h: 130 },
-      { x: 600, y: 410, w: 400, h: 80 },
-    ],
+    id: 0, name: 'Крепость', theme: 'stone', tagline: 'Старые стены помнят каждую осаду',
+    obstacles: H([
+      { x: 300, y: 230, w: 160, h: 100, kind: 'wall' }, { x: 1140, y: 230, w: 160, h: 100, kind: 'wall' }, { x: 300, y: 570, w: 160, h: 100, kind: 'wall' }, { x: 1140, y: 570, w: 160, h: 100, kind: 'wall' },
+      { x: 720, y: 160, w: 160, h: 130, kind: 'tower' }, { x: 720, y: 610, w: 160, h: 130, kind: 'tower' },
+      { x: 600, y: 410, w: 400, h: 80, kind: 'wall' },
+    ]),
   },
   {
-    id: 1, name: 'Ущелье', theme: 'canyon',
-    obstacles: [
-      { x: 510, y: 0, w: 90, h: 260 }, { x: 1000, y: 0, w: 90, h: 260 }, { x: 510, y: 640, w: 90, h: 260 }, { x: 1000, y: 640, w: 90, h: 260 },
-      { x: 750, y: 370, w: 100, h: 160 },
-    ],
+    id: 1, name: 'Ущелье', theme: 'canyon', tagline: 'Скалы гудят от каждого выстрела',
+    obstacles: H([
+      { x: 510, y: 0, w: 90, h: 260, kind: 'rock' }, { x: 1000, y: 0, w: 90, h: 260, kind: 'rock' }, { x: 510, y: 640, w: 90, h: 260, kind: 'rock' }, { x: 1000, y: 640, w: 90, h: 260, kind: 'rock' },
+      { x: 750, y: 370, w: 100, h: 160, kind: 'boulder' },
+    ]),
   },
   {
-    id: 2, name: 'Площадь', theme: 'plaza',
-    obstacles: [
-      { x: 400, y: 310, w: 220, h: 280 }, { x: 980, y: 310, w: 220, h: 280 },
-      { x: 680, y: 160, w: 240, h: 70 }, { x: 680, y: 670, w: 240, h: 70 },
-    ],
+    id: 2, name: 'Площадь', theme: 'plaza', tagline: 'Крыши дрожат, торговцы спрятались',
+    obstacles: H([
+      { x: 380, y: 320, w: 220, h: 260, kind: 'building' }, { x: 1000, y: 320, w: 220, h: 260, kind: 'building' },
+      { x: 700, y: 145, w: 200, h: 45, kind: 'stall' }, { x: 700, y: 710, w: 200, h: 45, kind: 'stall' },
+    ]),
+  },
+  {
+    // аул: дома по углам, глинобитная башня в центре, заборы и стога сена
+    id: 3, name: 'Аул', theme: 'aul', tagline: 'Дым над крышами и сторожевая башня в центре',
+    obstacles: H([
+      { x: 250, y: 140, w: 190, h: 140, kind: 'house' }, { x: 1160, y: 140, w: 190, h: 140, kind: 'house' }, { x: 250, y: 620, w: 190, h: 140, kind: 'house' }, { x: 1160, y: 620, w: 190, h: 140, kind: 'house' },
+      { x: 745, y: 395, w: 110, h: 110, kind: 'tower' },
+      { x: 620, y: 170, w: 360, h: 36, kind: 'fence' }, { x: 620, y: 694, w: 360, h: 36, kind: 'fence' },
+      { x: 440, y: 415, w: 70, h: 70, kind: 'hay' }, { x: 1090, y: 415, w: 70, h: 70, kind: 'hay' },
+    ]),
+  },
+  {
+    // перевал: ледяные глыбы по углам и скала в центре — четыре обходных пути
+    id: 4, name: 'Перевал', theme: 'snow', tagline: 'Метель стихает только перед выстрелом',
+    obstacles: H([
+      { x: 330, y: 200, w: 140, h: 110, kind: 'ice' }, { x: 1130, y: 200, w: 140, h: 110, kind: 'ice' }, { x: 330, y: 590, w: 140, h: 110, kind: 'ice' }, { x: 1130, y: 590, w: 140, h: 110, kind: 'ice' },
+      { x: 700, y: 330, w: 200, h: 240, kind: 'boulder' },
+      { x: 765, y: 160, w: 70, h: 80, kind: 'ice' }, { x: 765, y: 660, w: 70, h: 80, kind: 'ice' },
+      { x: 330, y: 410, w: 110, h: 80, kind: 'ice' }, { x: 1160, y: 410, w: 110, h: 80, kind: 'ice' },
+    ]),
   },
 ];
 
@@ -99,8 +136,8 @@ export const MAP_COUNT = MAPS.length;
 
 /** Точки возрождения: 8 по периметру (для «каждого за себя») */
 export const SPAWN_POINTS: Array<{ x: number; y: number }> = [
-  { x: 120, y: 120 }, { x: 800, y: 90 }, { x: 1480, y: 120 }, { x: 1510, y: 450 },
-  { x: 1480, y: 780 }, { x: 800, y: 810 }, { x: 120, y: 780 }, { x: 90, y: 450 },
+  { x: 120, y: 120 }, { x: 800, y: 80 }, { x: 1480, y: 120 }, { x: 1510, y: 450 },
+  { x: 1480, y: 780 }, { x: 800, y: 820 }, { x: 120, y: 780 }, { x: 90, y: 450 },
 ];
 /** Для команд: красные слева, синие справа */
 export const TEAM_SPAWNS: Record<Team, Array<{ x: number; y: number }>> = {
@@ -169,7 +206,7 @@ export interface TanksState {
   status: GameStatus;
   settings: TanksSettings;
   arena: { w: number; h: number };
-  map: { id: number; name: string };
+  map: { id: number; name: string; theme: MapTheme; tagline: string };
   obstacles: Obstacle[];
   players: Tank[];
   shells: Shell[];
@@ -260,7 +297,7 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
   const map = MAPS[settings.mapId];
   const teams = assignTeams(players.length, settings.mode);
   const state: TanksState = {
-    game: 'tanks', status: 'countdown', settings, arena: { w: ARENA_W, h: ARENA_H }, map: { id: map.id, name: map.name },
+    game: 'tanks', status: 'countdown', settings, arena: { w: ARENA_W, h: ARENA_H }, map: { id: map.id, name: map.name, theme: map.theme, tagline: map.tagline },
     obstacles: map.obstacles.map(o => ({ ...o })), players: [], shells: [], powerups: [], killFeed: [],
     elapsed: 0, timeLeft: settings.durationS, lastTickAt: null, countdownLeft: COUNTDOWN_S,
     nextPowerupAt: POWERUP_INTERVAL_S, nextShellId: 1, nextPowerupId: 1, nextFeedId: 1,

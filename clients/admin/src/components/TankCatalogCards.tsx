@@ -4,6 +4,7 @@ import { toast } from './Toast';
 import { CLASS_NAMES, STAT_SCALE, type TankClass } from '../../../../games/tanks/catalog';
 import { MAPS } from '../../../../games/tanks/engine';
 import { drawMapPreview, mapSummary } from '../../../../shared/src/tanks/mapPreview';
+import { paintTankPortrait, tankDesign } from '../../../../shared/src/tanks/models';
 
 // ─── «Танки»: каталог машин простыми карточками ─────────────────────────────────
 // Одна карточка = одна машина: силуэт, класс, цена, пять главных характеристик
@@ -21,23 +22,11 @@ export type TankDraft = Record<string, Partial<TankRow> & { stats?: Partial<Tank
 
 const CLASS_COLOR: Record<TankClass, string> = { light: '#34d399', medium: '#38bdf8', heavy: '#f59e0b', td: '#a78bfa' };
 
-/** Силуэт машины по классу: размеры зависят от класса, поэтому карточки читаются с одного взгляда */
-export function TankSilhouette({ cls, color, size = 72 }: { cls: string; color?: string; size?: number }) {
-  const c = color || CLASS_COLOR[(cls as TankClass) || 'medium'];
-  const w = cls === 'heavy' ? 42 : cls === 'light' ? 28 : 34, l = cls === 'td' ? 58 : cls === 'light' ? 48 : 52;
-  const barrel = cls === 'td' ? 34 : cls === 'heavy' ? 24 : 28;
-  const m = size / 2;
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden style={{ flexShrink: 0, filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.5))' }}>
-      <rect x={m - l / 2 - 2} y={m - w / 2 - 6} width={l + 4} height={7} rx={3} fill="#0b0f15" />
-      <rect x={m - l / 2 - 2} y={m + w / 2 - 1} width={l + 4} height={7} rx={3} fill="#0b0f15" />
-      <rect x={m - l / 2} y={m - w / 2} width={l} height={w} rx={6} fill={c} stroke="rgba(0,0,0,0.55)" strokeWidth={1.5} />
-      <rect x={m - l / 2 + 3} y={m - w / 2 + 3} width={l - 6} height={w * 0.3} rx={3} fill="rgba(255,255,255,0.18)" />
-      <rect x={m} y={m - (cls === 'heavy' ? 5 : 4)} width={barrel} height={cls === 'heavy' ? 10 : 8} rx={2} fill="#1b2230" stroke="rgba(0,0,0,0.6)" />
-      <circle cx={m} cy={m} r={cls === 'heavy' ? 15 : cls === 'light' ? 10 : 12} fill={c} stroke="rgba(0,0,0,0.55)" strokeWidth={1.5} />
-      <circle cx={m - 3} cy={m - 3} r={3.5} fill="rgba(255,255,255,0.45)" />
-    </svg>
-  );
+/** Портрет машины — та же модель, что и в бою (общая отрисовка shared/src/tanks/models.ts) */
+export function TankPortrait({ tankId, size = 84 }: { tankId: string; size?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => { if (ref.current) paintTankPortrait(ref.current, tankId, { t: 900, sweep: false }); }, [tankId]);
+  return <canvas ref={ref} width={220} height={220} style={{ width: size, height: size, display: 'block', flexShrink: 0 }} aria-hidden />;
 }
 
 /** Полоска характеристики: длина = значение / максимум по каталогу */
@@ -87,9 +76,9 @@ function TankCard({ row, d, edit, onReset, disabled }: { row: TankRow; d: Partia
   return (
     <div style={{ padding: 16, borderRadius: 16, background: 'var(--surface-2)', border: `1px solid ${isOff ? 'var(--border)' : 'var(--border-soft)'}`, opacity: isOff ? 0.55 : 1, display: 'flex', flexDirection: 'column', gap: 12, transition: 'opacity 200ms' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <TankSilhouette cls={row.class} />
+        <TankPortrait tankId={row.id} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.15 }}>{name}</div>
+          <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.15 }}>{name} <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary, inherit)', opacity: 0.7 }}>· {tankDesign(row.id).title}</span></div>
           <div style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 999, color: '#0b0f15', background: CLASS_COLOR[row.class] }}>{row.className}</span>
             <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.08)' }}>сила {row.power?.base ?? '—'} → {row.power?.maxed ?? '—'}</span>
@@ -98,7 +87,7 @@ function TankCard({ row, d, edit, onReset, disabled }: { row: TankRow; d: Partia
         </div>
         <Toggle on={!isOff} onChange={v => edit(row.id, { disabled: !v })} label={isOff ? 'Включить машину' : 'Выключить машину'} />
       </div>
-      <div style={{ fontSize: 12, opacity: 0.75, lineHeight: 1.45 }}>{row.description}</div>
+      <div style={{ fontSize: 12, opacity: 0.75, lineHeight: 1.45 }}>{row.description} <span style={{ fontStyle: 'italic', opacity: 0.8 }}>Снаружи: {tankDesign(row.id).feature.toLowerCase()}.</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
         <StatBar label="Прочность" value={stats.hp} max={maxHp} />
         <StatBar label="Скорость" value={stats.speed} max={maxSpeed} />
@@ -214,7 +203,7 @@ export function TanksTools() {
           {rows.filter(r => !r.disabled).map(r => (
             <button key={r.id} type="button" onClick={() => setGrant({ ...grant, tankId: r.id })} title={r.description}
               style={{ padding: 6, borderRadius: 10, cursor: 'pointer', border: `2px solid ${grant.tankId === r.id ? 'var(--accent)' : 'transparent'}`, background: grant.tankId === r.id ? 'rgba(255,255,255,0.08)' : 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, color: 'var(--text)' }}>
-              <TankSilhouette cls={r.class} size={40} />
+              <TankPortrait tankId={r.id} size={44} />
               <span style={{ fontSize: 11, fontWeight: 700 }}>{r.name}</span>
             </button>
           ))}
@@ -232,7 +221,7 @@ export function TanksTools() {
           {rows.map(r => (
             <button key={r.id} type="button" onClick={() => setReset({ ...reset, tankId: r.id })}
               style={{ padding: 6, borderRadius: 10, cursor: 'pointer', border: `2px solid ${reset.tankId === r.id ? 'var(--accent)' : 'transparent'}`, background: reset.tankId === r.id ? 'rgba(255,255,255,0.08)' : 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, color: 'var(--text)' }}>
-              <TankSilhouette cls={r.class} size={40} />
+              <TankPortrait tankId={r.id} size={44} />
               <span style={{ fontSize: 11, fontWeight: 700 }}>{r.name}</span>
             </button>
           ))}

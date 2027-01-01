@@ -13,6 +13,7 @@ import {
 } from '../../../games/tanks/catalog';
 import type { TanksEvent } from '../../../games/tanks/engine';
 import { drawMapPreview, mapSummary } from '../../../shared/src/tanks/mapPreview';
+import { paintTankPortrait, tankDesign } from '../../../shared/src/tanks/models';
 
 const FFA_COLORS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#fb923c', '#a78bfa', '#f87171', '#2dd4bf'];
 const VIBRATE = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* не поддерживается */ } };
@@ -287,7 +288,7 @@ export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage
       </div>
       {g && cur && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
-          <TankIcon cls={def?.class || 'medium'} color="#38bdf8" size={40} />
+          <TankPortrait tankId={def?.id || 'aslan'} size={56} />
           <span>Ваша машина: <b>{def?.name || cur.id}</b>{def ? ` · ${CLASS_NAMES[def.class]}` : ''}</span>
           <span style={{ marginLeft: 'auto', opacity: 0.7 }}>{cur.upgrades.gun + cur.upgrades.armor + cur.upgrades.engine + cur.upgrades.reload}/20 ур.</span>
         </div>
@@ -341,8 +342,9 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
               background: active ? undefined : 'var(--card-bg)', color: 'var(--text)', border: active ? `2px solid var(--accent)` : '1px solid var(--card-border)',
               opacity: t.owned ? 1 : 0.85, fontFamily: 'inherit',
             }}>
-              <div style={{ fontSize: 13, opacity: 0.65 }}>{CLASS_NAMES[d.class]}</div>
-              <div style={{ fontWeight: 800, fontSize: 16 }}>{d.name}</div>
+              <TankPortrait tankId={t.id} size={96} />
+              <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{CLASS_NAMES[d.class]}</div>
+              <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>{d.name}</div>
               <div style={{ fontSize: 12, marginTop: 4, opacity: t.owned ? 0.9 : 0.75, color: t.owned ? (t.selected ? '#4ade80' : undefined) : '#fbbf24' }}>
                 {t.owned ? (t.selected ? '✓ Выбрана' : 'В гараже') : `${d.price} жьгъе`}
               </div>
@@ -355,9 +357,12 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
         <div style={{ padding: '0 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="lg" style={{ ...cardCss, padding: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-              <div>
-                <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700 }}>{def.name}</div>
-                <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{CLASS_NAMES[def.class]} · {def.description}</div>
+              <TankPortrait tankId={def.id} size={124} animate />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>{def.name}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3, color: tankDesign(def.id).accent }}>{tankDesign(def.id).title}</div>
+                <div style={{ fontSize: 12, opacity: 0.65, marginTop: 4 }}>{CLASS_NAMES[def.class]} · {def.description}</div>
+                <div style={{ fontSize: 12, opacity: 0.75, marginTop: 4, fontStyle: 'italic' }}>{tankDesign(def.id).feature}</div>
               </div>
               <div style={{ textAlign: 'right', fontSize: 12, opacity: 0.8 }}>
                 <div>Индекс силы</div>
@@ -455,10 +460,11 @@ export function ShopTanks({ onOpenGarage, onBalance }: { onOpenGarage?: () => vo
           const power = t.power?.base;
           return (
             <div key={t.id} className="lg" style={{ display: 'flex', gap: 12, padding: 14, borderRadius: 14, alignItems: 'center' }}>
-              <TankIcon cls={t.class} color={mine?.selected ? '#4ade80' : '#38bdf8'} />
+              <TankPortrait tankId={t.id} size={72} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 15, lineHeight: 1.2 }}>{t.name}</div>
-                <div style={{ fontSize: 11, opacity: 0.6, fontWeight: 600, marginTop: 1 }}>{t.className} · сила {power ?? '—'}</div>
+                <div style={{ fontSize: 11, fontWeight: 700, marginTop: 1, color: tankDesign(t.id).accent }}>{tankDesign(t.id).title}</div>
+                <div style={{ fontSize: 11, opacity: 0.6, fontWeight: 600 }}>{t.className} · сила {power ?? '—'}</div>
                 <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>{t.description}</div>
                 <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>Прочность {t.stats.hp} · скорость {t.stats.speed} · урон {t.stats.damage} · перезарядка {t.stats.reload} с</div>
               </div>
@@ -478,19 +484,16 @@ export function ShopTanks({ onOpenGarage, onBalance }: { onOpenGarage?: () => vo
   );
 }
 
-/** Значок машины сверху (силуэт по классу) */
-export function TankIcon({ cls, color, size = 52 }: { cls: string; color: string; size?: number }) {
-  const w = cls === 'heavy' ? 40 : cls === 'light' ? 28 : 34, l = cls === 'td' ? 54 : cls === 'light' ? 46 : 50;
-  const barrel = cls === 'td' ? 30 : cls === 'heavy' ? 22 : 26;
-  const c = size / 2;
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden style={{ flexShrink: 0 }}>
-      <rect x={c - l / 2} y={c - w / 2} width={l} height={w} rx={5} fill={color} stroke="rgba(0,0,0,0.5)" />
-      <rect x={c - l / 2} y={c - w / 2 - 4} width={l} height={6} rx={2} fill="#0f141b" />
-      <rect x={c - l / 2} y={c + w / 2 - 2} width={l} height={6} rx={2} fill="#0f141b" />
-      <rect x={c} y={c - (cls === 'heavy' ? 5 : 3.5)} width={barrel} height={cls === 'heavy' ? 10 : 7} rx={2} fill="#1b2230" />
-      <circle cx={c} cy={c} r={cls === 'heavy' ? 13 : cls === 'light' ? 9 : 11} fill={color} stroke="rgba(0,0,0,0.5)" />
-      <circle cx={c - 3} cy={c - 3} r={3} fill="rgba(255,255,255,0.4)" />
-    </svg>
-  );
+/** Портрет машины: та же модель, что и в бою. В крупном виде башня плавно «осматривается» */
+export function TankPortrait({ tankId, size = 96, animate = false, color }: { tankId: string; size?: number | string; animate?: boolean; color?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current; if (!c) return;
+    if (!animate) { paintTankPortrait(c, tankId, { t: 900, sweep: false, color }); return; }
+    let raf = 0; const t0 = performance.now();
+    const loop = (now: number) => { paintTankPortrait(c, tankId, { t: now - t0, color }); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [tankId, animate, color]);
+  return <canvas ref={ref} width={220} height={220} style={{ width: size, height: size, display: 'block' }} aria-hidden />;
 }
