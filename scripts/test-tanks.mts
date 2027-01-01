@@ -12,6 +12,7 @@ process.env.DB_PATH = path.join(TMP, 'adyge.db');
 
 const E = await import('../games/tanks/engine.ts');
 const C = await import('../games/tanks/catalog.ts');
+const MOD = (await import('../games/tanks/index.ts')).default;
 
 let passed = 0, failed = 0;
 function ok(name: string, cond: boolean, extra?: unknown) {
@@ -519,7 +520,7 @@ console.log('== Мины ==');
   b.x = mine.x - 150; b.y = mine.y;
   run(s, 1.1);
   const hp0 = b.hp;
-  drive(s, b.userId, { move: { x: 1, y: 0 } }, 1.5);
+  drive(s, b.userId, { move: { x: 1, y: 0 } }, 0.5);
   ok('враг подорвался, мина исчезла', b.hp < hp0 && !s.mines.some(m => m.id === mine.id) && a.score.kills === 0, { hp: hp0 - b.hp, mines: s.mines.length });
   ok('владелец мины не страдает', a.hp === a.stats.hp);
   // владелец проезжает свою мину — ничего
@@ -769,7 +770,20 @@ console.log('== Конец боя и детерминизм ==');
   const s = E.createTanksState([1, 2].map(i => ({ userId: i, nickname: 'P' + i })), { durationS: 30 }, 3);
   run(s, E.COUNTDOWN_S + 0.05);
   const ev = run(s, 31);
-  ok('бой закончен по времени', s.status === 'finished' && ev.some(e => e.type === 'finish') && s.result?.reason === 'time');
+  ok('при равенстве — внезапная смерть (+30 с)', s.status === 'playing' && s.suddenDeath && ev.some(e => e.type === 'suddenDeath') && s.timeLeft > 28 && s.timeLeft <= 30, s.timeLeft);
+  const ev2 = run(s, 31);
+  ok('бой закончен: внезапная смерть без убийств — ничья', s.status === 'finished' && ev2.some(e => e.type === 'finish') && s.result?.reason === 'sudden_death' && s.result.winnerUserId === null);
+  {
+    const st = clearArena(match(2, { durationS: 30 }));
+    duel(st); const [x, y] = st.players;
+    y.hp = 1;
+    const ev3: E.TanksEvent[] = [];
+    run(st, 31, ev3);
+    x.turret = 0; x.angle = 0; x.reloadLeft = 0; y.x = 600; y.y = 562; y.angle = Math.PI / 2; y.turret = Math.PI; y.shieldUntil = 0; y.hp = 1;
+    E.setInput(st, x.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, st.elapsed);
+    run(st, 1.0, ev3);
+    ok('убийство во внезапной смерти завершает бой', st.status === 'finished' && st.result?.reason === 'sudden_death' && st.result.winnerUserId === x.userId && ev3.some(e => e.type === 'modeWin' && e.reason === 'sudden_death'));
+  }
   ok('время не уходит в минус', s.timeLeft === 0);
   const snap = JSON.stringify(s);
   run(s, 5);
@@ -818,6 +832,151 @@ console.log('== Улучшения и баланс ==');
   ok('уникальные id', new Set(C.TANK_CATALOG.map(t => t.id)).size === C.TANK_CATALOG.length);
   ok('дальность и DPS считаются', near(C.range(def.stats), 560 * 1.3) && near(C.dps(def.stats), 26 / 1.1));
   ok('способность определяется классом, неизвестный класс — как у среднего', C.abilityOfClass('td').kind === 'sniper' && C.abilityOfClass(undefined).kind === 'adrenaline');
+}
+console.log('\n== Драма матча: серии, первая кровь, баунти, месть, финальная минута ==');
+{
+  const s = match(3, { durationS: 120 });
+  const [a, b, c] = s.players;
+  const ev: E.TanksEvent[] = [];
+  frag(s, a, b, ev);
+  ok('первая кровь — событие и флаг', ev.some(e => e.type === 'firstBlood' && e.userId === a.userId) && a.score.firstBlood === 1);
+  ok('серия убийств начата', a.score.streak === 1 && a.score.bestStreak === 1);
+  revive(b); frag(s, a, b, ev); revive(b); frag(s, a, b, ev);
+  ok('три подряд — баннер серии', ev.some(e => e.type === 'streak' && e.n === 3 && e.userId === a.userId) && a.score.bestStreak === 3);
+  revive(b); frag(s, c, b, ev);
+  ok('вторая первая кровь не начисляется', c.score.firstBlood === 0 && ev.filter(e => e.type === 'firstBlood').length === 1);
+  // баунти: a — лидер (3 убийства), b убивает a
+  frag(s, b, a, ev);
+  ok('убийство лидера — баунти', ev.some(e => e.type === 'leaderKill' && e.userId === b.userId) && b.score.leaderKills === 1, ev.filter(e => e.type === 'leaderKill').length);
+  ok('серия жертвы обнуляется', a.score.streak === 0 && a.score.bestStreak === 3);
+  // месть: a уничтожил b, теперь b убивает a
+  ok('запомнен обидчик', a.lastKillerId === b.id);
+  revive(a); frag(s, a, b, ev);
+  ok('месть — событие и счётчик', ev.some(e => e.type === 'revenge' && e.userId === a.userId && e.victimName === b.nickname) && a.score.revenges === 1);
+  // финальная минута
+  revive(b);
+  run(s, 60, ev);
+  ok('за 60 с до конца — финальная минута', s.finalMinute && ev.some(e => e.type === 'finalMinute') && s.status === 'playing', s.timeLeft);
+  const k0 = a.score.kills;
+  frag(s, a, b, ev);
+  ok('в финальную минуту убийства ×2', a.score.kills === k0 + 2, a.score.kills - k0);
+}
+console.log('\n== Таран ==');
+{
+  const s = clearArena(matchOf(['nart', 'veter'], {}));
+  const [a, b] = s.players;
+  a.x = 300; a.y = 562; a.angle = 0; a.turret = 0; a.shieldUntil = 0; a.vx = 0; a.vy = 0;
+  b.x = 400; b.y = 562; b.angle = Math.PI / 2; b.turret = Math.PI; b.shieldUntil = 0; b.vx = 0; b.vy = 0;
+  const ev: E.TanksEvent[] = [];
+  drive(s, a.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, 0.2, ev);
+  const rams = ev.filter(e => e.type === 'ram');
+  ok('тяжёлый на скорости бьёт лёгкого', rams.length === 1 && b.hp < b.stats.hp && a.hp === a.stats.hp, { rams: rams.length, b: b.hp, a: a.hp });
+  ok('урон тарана — от скорости и массы', rams.length > 0 && rams[0].damage > 5 && rams[0].damage < 30, rams[0]?.damage);
+  const ev2: E.TanksEvent[] = [];
+  drive(s, a.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, 0.3, ev2);
+  ok('перезарядка тарана между парами — 0,6 с', ev2.filter(e => e.type === 'ram').length === 0, ev2.filter(e => e.type === 'ram').length);
+  drive(s, a.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, 0.4, ev2);
+  ok('после перезарядки таран снова возможен', ev2.filter(e => e.type === 'ram').length === 1, ev2.filter(e => e.type === 'ram').length);
+  // лёгкий в лоб тяжёлому — страдает лёгкий
+  const s2 = clearArena(matchOf(['nart', 'veter'], {}));
+  const [h, l] = s2.players;
+  h.x = 700; h.y = 562; h.angle = 0; h.turret = 0; h.shieldUntil = 0; h.vx = 0; h.vy = 0;
+  l.x = 500; l.y = 562; l.angle = 0; l.turret = 0; l.shieldUntil = 0; l.vx = 0; l.vy = 0;
+  const ev3: E.TanksEvent[] = [];
+  drive(s2, l.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, 0.8, ev3);
+  const lost = (p: E.Tank) => p.stats.hp - p.hp;
+  ok('лёгкий, врезавшийся в тяжёлого, теряет больше', lost(l) > lost(h) && lost(l) > 20, { light: lost(l), heavy: lost(h) });
+  // уничтожение тараном
+  l.hp = 3; l.alive = true; l.x = 560; h.x = 700;
+  drive(s2, l.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, 1.0, ev3);
+  ok('фраг тараном — в зачёт тяжёлому', !l.alive && h.score.kills >= 1 && h.score.ramKills === 1, { kills: h.score.kills, ram: h.score.ramKills });
+}
+console.log('\n== Режимы боя ==');
+{
+  // Контроль точки
+  const s = match(2, { gameMode: 'control', powerups: false });
+  const [a, b] = s.players;
+  ok('точка в центре арены', !!s.control && s.control.x === 1000 && s.control.y === 562.5 && s.control.holder === null);
+  clearArena(s);
+  a.x = 1000; a.y = 562; b.x = 1800; b.y = 900;
+  const ev: E.TanksEvent[] = [];
+  run(s, 2.4, ev);
+  ok('захват 2,5 с: ещё не готов', s.control!.holder === null && ev.every(e => e.type !== 'control:capture'));
+  run(s, 0.3, ev);
+  ok('точка захвачена', s.control!.holder === `p:${a.id}` && ev.some(e => e.type === 'control:capture' && e.holder === `p:${a.id}`));
+  const p0 = a.score.points;
+  run(s, 2, ev);
+  ok('очки капят за секунду владения', Math.abs(a.score.points - p0 - 2) < 0.2, a.score.points - p0);
+  ok('в таблице — очки точки', E.standings(s)[0].userId === a.userId && E.standings(s)[0].score === Math.floor(a.score.points));
+  b.x = 1000; b.y = 562;
+  run(s, 1, ev);
+  ok('спор: точка никого, прогресс тает', s.control!.holder === `p:${a.id}` && s.control!.progress < 0.1 && s.control!.capturer === null, s.control);
+  // команды: держит команда
+  const ts = clearArena(E.createTanksState([1, 2, 3, 4].map(i => ({ userId: i, nickname: 'P' + i, loadout: { tankId: 'aslan', upgrades: C.EMPTY_UPGRADES } })), { mode: 'teams', durationS: 120, gameMode: 'control' }, 1));
+  run(ts, E.COUNTDOWN_S + 0.05);
+  ts.players.filter(p => p.team === 'red').forEach(p => { p.x = 1000; p.y = 562; });
+  ts.players.filter(p => p.team === 'blue').forEach(p => { p.x = 1800; p.y = 900; });
+  const evT: E.TanksEvent[] = [];
+  run(ts, 3, evT);
+  ok('командный захват — вся команда владеет', ts.control!.holder === 'team:red' && evT.some(e => e.type === 'control:capture' && e.holder === 'team:red'));
+  // Последний герой
+  const lm = match(3, { gameMode: 'lastman' });
+  const [x, y, z] = lm.players;
+  const evL: E.TanksEvent[] = [];
+  frag(lm, x, y, evL);
+  run(lm, 5, evL);
+  ok('без возрождения', !y.alive && lm.status === 'playing');
+  frag(lm, x, z, evL);
+  ok('последний выживший побеждает', lm.status === 'finished' && lm.result?.reason === 'lastman' && lm.result.winnerUserId === x.userId && evL.some(e => e.type === 'modeWin' && e.reason === 'lastman' && e.nickname === x.nickname));
+  ok('в «Последнем герое» выживший — 1-е место', E.standings(lm)[0].userId === x.userId && E.standings(lm)[0].place === 1);
+  ok('«Последний герой» не играется командами', typeof MOD.validateStart?.([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }], { mode: 'teams', gameMode: 'lastman' }) === 'string' && MOD.validateStart([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }], { gameMode: 'lastman' }) === null);
+  // Гонка вооружений
+  const ar = matchOf(['aslan', 'aslan'], { gameMode: 'armsrace' });
+  const [p, q] = ar.players;
+  const evA: E.TanksEvent[] = [];
+  frag(ar, p, q, evA);
+  ok('фраг пересаживает на следующую машину', p.tankId === 'veter' && p.armsLevel === 1 && p.cls === 'light' && evA.some(e => e.type === 'rankUp' && e.tankId === 'veter' && e.level === 1), p.tankId);
+  ok('характеристики — новой машины', p.stats.hp === C.tankById('veter')!.stats.hp && p.stats.speed === C.tankById('veter')!.stats.speed && p.hp > 0 && p.hp <= p.stats.hp);
+  for (let i = 0; i < 4; i++) { revive(q); frag(ar, p, q, evA); }
+  ok('пятый фраг — на «Громе»', p.tankId === 'grom' && p.armsLevel === 5 && ar.status === 'playing', p.tankId);
+  revive(q); frag(ar, p, q, evA);
+  ok('фраг на «Громе» — победа', ar.status === 'finished' && ar.result?.reason === 'armsrace' && ar.result.winnerUserId === p.userId && evA.some(e => e.type === 'modeWin' && e.reason === 'armsrace'));
+  ok('в «Гонке» места по ступени', E.standings(ar)[0].userId === p.userId && E.standings(ar)[0].score === 5);
+  // Блиц и дуэль
+  const bl = match(2, { gameMode: 'blitz', durationS: 300 });
+  ok('блиц — ровно 60 с и бонусы чаще', bl.settings.durationS === 60 && bl.powerupInterval === 6 && bl.timeLeft <= 60);
+  ok('в блице нет финальной минуты', !bl.finalMinute);
+  ok('дуэль — ровно двое', MOD.validateStart?.([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }], { gameMode: 'duel' }) === null && typeof MOD.validateStart?.([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }, { userId: 3, nickname: 'c' }], { gameMode: 'duel' }) === 'string');
+  ok('неизвестный режим — перестрелка', E.mergeSettings({ gameMode: 'xxx' }).gameMode === 'deathmatch' && E.GAME_MODES.length === 6);
+}
+console.log('\n== Камуфляж и итоги ==');
+{
+  const s = E.createTanksState([{ userId: 1, nickname: 'P1', loadout: { tankId: 'aslan', upgrades: C.EMPTY_UPGRADES, camo: { pattern: 'tiger', colors: ['#111111', '#eeeeee'] } } }, { userId: 2, nickname: 'P2', loadout: { tankId: 'veter', upgrades: C.EMPTY_UPGRADES, camo: { pattern: 'nope', colors: ['#111111'] } } }], { durationS: 60 }, 5);
+  run(s, E.COUNTDOWN_S + 0.05);
+  ok('камуфляж из гаража — в состоянии и публичной вьюхе', s.players[0].camo?.pattern === 'tiger' && s.players[1].camo === null && MOD.getPublicView(s).players[0].camo?.pattern === 'tiger' && MOD.getPublicView(s).players[1].camo === null);
+  const pv: any = MOD.getPublicView(s);
+  ok('публичная вьюха: режим боя, точка, флаги', pv.gameMode === 'deathmatch' && pv.control === null && pv.finalMinute === false && pv.suddenDeath === false && typeof pv.players[0].streak === 'number' && typeof pv.players[0].armsLevel === 'number');
+  const priv: any = MOD.getPrivateView(s, 1);
+  ok('приватная вьюха: режим боя и очки в таблице', priv.gameMode === 'deathmatch' && priv.control === null && priv.board.every((r: any) => typeof r.pts === 'number' && typeof r.lvl === 'number'));
+  frag(s, s.players[0], s.players[1], []);
+  const res = MOD.getResults(s);
+  ok('итоги до конца боя пусты', res.length === 0);
+  run(s, 61);
+  const res2: any = MOD.getResults(s);
+  const r0 = res2.find((r: any) => r.userId === 1);
+  ok('статистика итогов — полная (для экономики и наград)', r0 && ['kills', 'deaths', 'damage', 'accuracy', 'shots', 'hits', 'bestStreak', 'firstBlood', 'leaderKills', 'revenges', 'ricochetKills', 'mineKills', 'ramKills', 'turretKills', 'survived', 'points', 'armsLevel', 'gameMode', 'tank', 'mode', 'team'].every(k => k in r0.stats), Object.keys(r0?.stats ?? {}));
+  const ctx: any = MOD.getMatchContext(s);
+  ok('контекст матча — игроки с местами', ctx.gameModuleId === 'tanks' && ctx.gameMode === 'deathmatch' && ctx.players.length === 2 && ctx.players.every((p: any) => typeof p.place === 'number' && typeof p.kills === 'number'));
+  ok('настройки модуля содержат режим боя', (MOD.settingsSchema as any).gameMode.options.length === 6);
+}
+function revive(p: E.Tank) { p.alive = true; p.hp = Math.max(1, Math.round(p.stats.hp * 0.5)); p.respawnAt = 0; p.shieldUntil = 0; }
+function frag(s: E.TanksState, killer: E.Tank, victim: E.Tank, ev: E.TanksEvent[]) {
+  clearArena(s);
+  killer.x = 300; killer.y = 562; killer.angle = 0; killer.turret = 0; killer.shieldUntil = 0; killer.reloadLeft = 0; killer.vx = 0; killer.vy = 0; killer.alive = true;
+  victim.x = 600; victim.y = 562; victim.angle = Math.PI / 2; victim.turret = Math.PI; victim.shieldUntil = 0; victim.vx = 0; victim.vy = 0; victim.alive = true; victim.hp = 1;
+  E.setInput(s, killer.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, s.elapsed);
+  run(s, 0.9, ev);
+  E.setInput(s, killer.userId, { move: { x: 0, y: 0 }, aim: 0, fire: false }, s.elapsed);
 }
 console.log(`\nИтого: ${passed} пройдено, ${failed} провалено`);
 process.exit(failed ? 1 : 0);

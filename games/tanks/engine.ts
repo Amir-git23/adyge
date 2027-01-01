@@ -16,7 +16,7 @@
  * - турели: нейтральные пушки захватываются «постойте рядом 2,5 с» и стреляют по врагам;
  * - погода и зоны земли: дождь (скольжение), туман (короче дальность), ночь, снег, вода/грязь/лёд.
  */
-import { effectiveStats, normalizeLoadout, tankById, TANK_CATALOG, type Loadout, type TankStats, type Upgrades, type TankDef, abilityOfClass, type AbilityKind, type TankClass } from './catalog.ts';
+import { effectiveStats, normalizeLoadout, tankById, TANK_CATALOG, type Loadout, type TankStats, type Upgrades, type TankDef, abilityOfClass, type AbilityKind, type TankClass, type CamoSpec } from './catalog.ts';
 
 export const ARENA_W = 2000;
 export const ARENA_H = 1125;
@@ -128,6 +128,27 @@ export const ZONE_FX: Record<ZoneKind, { speed: number; turn: number; grip: numb
 
 export type Mode = 'ffa' | 'teams';
 export type UpgradesMode = 'full' | 'cap2' | 'off';
+/** Режим боя: перестрелка / контроль точки / последний герой / гонка вооружений / блиц / дуэль */
+export type GameMode = 'deathmatch' | 'control' | 'lastman' | 'armsrace' | 'duel' | 'blitz';
+export const GAME_MODES: Array<{ id: GameMode; name: string; hint: string; players?: string }> = [
+  { id: 'deathmatch', name: 'Перестрелка', hint: 'Кто больше уничтожил — тот победил; финальная минута ×2, при равенстве — внезапная смерть' },
+  { id: 'control', name: 'Контроль точки', hint: 'Держите точку в центре: 1 очко за секунду владения; убийства не считаются' },
+  { id: 'lastman', name: 'Последний герой', hint: 'Без возрождения: побеждает выживший' },
+  { id: 'armsrace', name: 'Гонка вооружений', hint: 'Каждое убийство пересаживает на следующую машину; победа — фраг на «Громе»' },
+  { id: 'blitz', name: 'Блиц', hint: '60 секунд, бонусы каждые 6 секунд' },
+  { id: 'duel', name: 'Дуэль 1×1', hint: 'Два игрока, без ничьих: при равенстве — внезапная смерть', players: '2' },
+];
+/** масса по классу — для тарана */
+export const CLASS_MASS: Record<TankClass, number> = { light: 0.7, medium: 1, heavy: 1.6, td: 0.9 };
+export const RAM_MIN_SPEED = 110;
+export const RAM_BASE_SPEED = 80;
+export const RAM_DAMAGE = 0.15;
+export const RAM_COOLDOWN_S = 0.6;
+export const FINAL_MINUTE_S = 60;
+export const SUDDEN_DEATH_S = 30;
+export const CONTROL_R = 110;
+export const CONTROL_CAPTURE_S = 2.5;
+export const ARMS_RACE = ['aslan', 'veter', 'shtorm', 'sokol', 'nart', 'grom'];
 export type Team = 'red' | 'blue';
 export type PowerUpKind = 'repair' | 'boost' | 'mine' | 'smoke' | 'ap' | 'he' | 'rage';
 export type GameStatus = 'countdown' | 'playing' | 'finished';
@@ -154,9 +175,12 @@ export interface TanksSettings {
   mapId: number;
   /** погода: 'auto' — как на карте, иначе принудительно */
   weather: WeatherSetting;
+  /** режим боя (по умолчанию — перестрелка) */
+  gameMode: GameMode;
 }
 
-export const DEFAULT_SETTINGS: TanksSettings = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0, weather: 'auto' };
+export const DEFAULT_SETTINGS: TanksSettings = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0, weather: 'auto', gameMode: 'deathmatch' };
+const GAME_MODE_IDS = GAME_MODES.map(g => g.id);
 
 const clampNum = (v: unknown, fallback: number, min: number, max: number) => {
   const n = typeof v === 'number' ? v : typeof v === 'string' ? parseFloat(v) : NaN;
@@ -172,7 +196,13 @@ export function mergeSettings(input: unknown): TanksSettings {
     powerups: typeof s.powerups === 'boolean' ? s.powerups : DEFAULT_SETTINGS.powerups,
     mapId: Number.isInteger(s.mapId) ? ((s.mapId as number) % MAPS.length + MAPS.length) % MAPS.length : DEFAULT_SETTINGS.mapId,
     weather: isWeatherSetting(s.weather) ? s.weather : 'auto',
+    gameMode: GAME_MODE_IDS.includes(s.gameMode as GameMode) ? (s.gameMode as GameMode) : 'deathmatch',
   };
+}
+
+/** Длительность с учётом режима: блиц — ровно минута */
+export function effectiveDuration(settings: TanksSettings): number {
+  return settings.gameMode === 'blitz' ? 60 : settings.durationS;
 }
 
 function isWeatherSetting(v: unknown): v is WeatherSetting {
@@ -422,7 +452,23 @@ export interface Tank {
   lastInputAt: number | null;
   /** предыдущее состояние кнопок — способность и мина/дым срабатывают один раз на нажатие */
   edge: { ability: boolean; drop: string | null };
-  score: { kills: number; deaths: number; damage: number; shots: number; hits: number; captures: number; turrets: number };
+  /** кто уничтожил в прошлый раз — для «мести» */
+  lastKillerId: number | null;
+  /** ступень в «Гонке вооружений» (индекс в ARMS_RACE) */
+  armsLevel: number;
+  /** камуфляж (косметика) */
+  camo: CamoSpec | null;
+  score: {
+    kills: number; deaths: number; damage: number; shots: number; hits: number; captures: number; turrets: number;
+    /** серия убийств без смерти и её рекорд за матч */
+    streak: number; bestStreak: number;
+    /** разовые и редкие события: первая кровь, убийство лидера, месть */
+    firstBlood: number; leaderKills: number; revenges: number;
+    /** чем убито: отскочивший снаряд, мина, таран, турель */
+    ricochetKills: number; mineKills: number; ramKills: number; turretKills: number;
+    /** очки «Контроля точки» (дробные, копятся по секундам) */
+    points: number;
+  };
   /** мигание при попадании (с), только для отрисовки */
   flash: number;
 }
@@ -474,6 +520,9 @@ export interface Turret {
 
 export interface KillFeedEntry { id: number; killerId: number; killerName: string; victimId: number; victimName: string; at: number }
 
+/** Точка «Контроля»: держит одна сторона (в командах — команда, иначе — игрок) */
+export interface ControlPoint { x: number; y: number; r: number; holder: string | null; capturer: string | null; progress: number }
+
 export interface TankPlayerSeed {
   userId: number;
   nickname: string;
@@ -497,6 +546,21 @@ export interface TanksState {
   smokes: Smoke[];
   turrets: Turret[];
   weather: Weather;
+  gameMode: GameMode;
+  /** режим «Контроль точки» */
+  control: ControlPoint | null;
+  /** финальная минута: убийства ×2 */
+  finalMinute: boolean;
+  /** внезапная смерть: первое убийство завершает бой */
+  suddenDeath: boolean;
+  /** перезарядка тарана между парами танков (ключ «id-id») */
+  ramCd: Record<string, number>;
+  /** интервал появления бонусов, с (в блице короче) */
+  powerupInterval: number;
+  /** победа вне времени («Гонка вооружений», «Последний герой», внезапная смерть) */
+  winnerUserId: number | null;
+  /** когда внезапная смерть кончится ничьёй, с */
+  suddenDeathEndsAt: number;
   killFeed: KillFeedEntry[];
   /** сыграно секунд с начала боя (без обратного отсчёта) */
   elapsed: number;
@@ -513,14 +577,14 @@ export interface TanksState {
   nextFeedId: number;
   seed: number;
   rngState: number;
-  result: null | { kind: 'ffa' | 'teams'; winnerTeam: Team | null; reason: 'time' };
+  result: null | { kind: 'ffa' | 'teams'; winnerTeam: Team | null; reason: 'time' | 'sudden_death' | 'armsrace' | 'lastman'; winnerUserId: number | null };
 }
 
 export type TanksEvent =
   | { type: 'countdown'; n: number }
   | { type: 'start' }
   | { type: 'fire'; ownerId: number; x: number; y: number; angle: number; tankId: string; kind: ShellKind }
-  | { type: 'hit'; ownerId: number; targetId: number; x: number; y: number; damage: number; zone: HitZone; ricochet: boolean; kind: ShellKind; splash?: boolean }
+  | { type: 'hit'; ownerId: number; targetId: number; x: number; y: number; damage: number; zone: HitZone; ricochet: boolean; kind: ShellKind | 'mine' | 'ram'; splash?: boolean }
   | { type: 'kill'; killerId: number; killerName: string; victimId: number; victimName: string; x: number; y: number; victimTankId: string; byTurret?: boolean }
   | { type: 'shellLost'; x: number; y: number; kind: ShellKind }
   | { type: 'ricochet'; x: number; y: number; ownerId: number }
@@ -538,6 +602,16 @@ export type TanksEvent =
   | { type: 'turret:respawn'; turretId: number; x: number; y: number }
   | { type: 'turret:capture'; turretId: number; x: number; y: number; ownerId: number; team: Team | null }
   | { type: 'turret:fire'; turretId: number; x: number; y: number; angle: number }
+  | { type: 'streak'; userId: number; n: number; nickname: string; x: number; y: number }
+  | { type: 'firstBlood'; userId: number; nickname: string; x: number; y: number }
+  | { type: 'leaderKill'; userId: number; nickname: string; victimName: string; x: number; y: number }
+  | { type: 'revenge'; userId: number; nickname: string; victimName: string; x: number; y: number }
+  | { type: 'ram'; ownerId: number; targetId: number; x: number; y: number; damage: number }
+  | { type: 'finalMinute' }
+  | { type: 'suddenDeath' }
+  | { type: 'control:capture'; holder: string; x: number; y: number }
+  | { type: 'rankUp'; userId: number; tankId: string; level: number }
+  | { type: 'modeWin'; userId: number | null; reason: 'armsrace' | 'lastman' | 'sudden_death'; nickname: string }
   | { type: 'finish' };
 
 // ─── Случайность с seed (mulberry32) ─────────────────────────────────────────────
@@ -598,6 +672,7 @@ export function assignTeams(count: number, mode: Mode): Team[] {
 
 export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown, seed = 1, loadouts?: Record<number, Loadout | null>, catalog?: TankDef[]): TanksState {
   const settings = mergeSettings(settingsRaw);
+  if (settings.gameMode === 'blitz') settings.durationS = 60;
   const map = MAPS[settings.mapId];
   const teams = assignTeams(players.length, settings.mode);
   const state: TanksState = {
@@ -605,9 +680,12 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
     obstacles: map.obstacles.map(o => { const hp = OBSTACLE_MATERIAL[o.kind].hp; return { ...o, hp, maxHp: hp }; }),
     obstaclesVersion: 0, zones: map.zones.map(z => ({ ...z })), players: [], shells: [], powerups: [], mines: [], smokes: [],
     turrets: map.turrets.map((p, i) => ({ id: i, x: p.x, y: p.y, hp: TURRET_HP, alive: true, respawnAt: 0, ownerId: null, team: null, angle: i * 1.3, reloadLeft: 0, capturer: null, capture: 0 })),
-    weather: resolveWeather(settings, map), killFeed: [],
+    weather: resolveWeather(settings, map), gameMode: settings.gameMode,
+    control: settings.gameMode === 'control' ? { x: ARENA_W / 2, y: ARENA_H / 2, r: CONTROL_R, holder: null, capturer: null, progress: 0 } : null,
+    finalMinute: false, suddenDeath: false, ramCd: {}, powerupInterval: settings.gameMode === 'blitz' ? 6 : POWERUP_INTERVAL_S, winnerUserId: null, suddenDeathEndsAt: 0,
+    killFeed: [],
     elapsed: 0, timeLeft: settings.durationS, lastTickAt: null, countdownLeft: COUNTDOWN_S,
-    nextPowerupAt: POWERUP_INTERVAL_S, nextShellId: 1, nextPowerupId: 1, nextMineId: 1, nextSmokeId: 1, nextFeedId: 1,
+    nextPowerupAt: settings.gameMode === 'blitz' ? 4 : POWERUP_INTERVAL_S, nextShellId: 1, nextPowerupId: 1, nextMineId: 1, nextSmokeId: 1, nextFeedId: 1,
     seed, rngState: seed >>> 0, result: null,
   };
   players.forEach((p, i) => {
@@ -623,7 +701,8 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
       dashUntil: 0, dashAngle: 0, fastReloadUntil: 0, sniperUntil: 0, abilityReadyAt: 0, deployReadyAt: 0,
       ammo: { ap: 0, he: 0 }, ammoSel: 'std', mines: 0, smokes: 0, reloadLeft: 0,
       input: { move: { x: 0, y: 0 }, aim: null, fire: false, ability: false, drop: null, ammo: 'std' }, lastInputAt: null, edge: { ability: false, drop: null },
-      score: { kills: 0, deaths: 0, damage: 0, shots: 0, hits: 0, captures: 0, turrets: 0 }, flash: 0,
+      lastKillerId: null, armsLevel: 0, camo: lo.camo || null,
+      score: { kills: 0, deaths: 0, damage: 0, shots: 0, hits: 0, captures: 0, turrets: 0, streak: 0, bestStreak: 0, firstBlood: 0, leaderKills: 0, revenges: 0, ricochetKills: 0, mineKills: 0, ramKills: 0, turretKills: 0, points: 0 }, flash: 0,
     });
   });
   return state;
@@ -789,14 +868,14 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
   if (state.status !== 'playing') return;
   const t = state.elapsed;
   state.elapsed += h;
-  state.timeLeft = Math.max(0, state.settings.durationS - state.elapsed);
+  state.timeLeft = state.suddenDeath ? Math.max(0, state.suddenDeathEndsAt - state.elapsed) : Math.max(0, state.settings.durationS - state.elapsed);
 
   // ── Танки: движение, поворот, способности, мины/дым, стрельба, возрождение
   for (const p of state.players) {
     p.flash = Math.max(0, p.flash - h);
     p.reloadLeft = Math.max(0, p.reloadLeft - h);
     if (!p.alive) {
-      if (t >= p.respawnAt) respawn(state, p, events);
+      if (state.gameMode !== 'lastman' && t >= p.respawnAt) respawn(state, p, events);
       continue;
     }
     // потерянная связь с телефоном: вход гаснет, танк останавливается
@@ -844,19 +923,23 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
     if (p.input.aim != null) p.turret = turnToward(p.turret, p.input.aim, p.stats.turretTurn * h);
     if (p.input.fire && p.reloadLeft <= 0) fire(state, p, events);
   }
-  // Танк об танк: расталкивание
+  // Танк об танк: расталкивание и таран — тяжёлая машина на скорости бьёт лёгкую
   for (let i = 0; i < state.players.length; i++) {
     const a = state.players[i]; if (!a.alive) continue;
     for (let j = i + 1; j < state.players.length; j++) {
       const b = state.players[j]; if (!b.alive) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), min = a.stats.radius + b.stats.radius;
-      if (d < min && d > 1e-6) { const push = (min - d) / 2; a.x -= dx / d * push; a.y -= dy / d * push; b.x += dx / d * push; b.y += dy / d * push; }
+      if (d < min && d > 1e-6) {
+        const push = (min - d) / 2; a.x -= dx / d * push; a.y -= dy / d * push; b.x += dx / d * push; b.y += dy / d * push;
+        ram(state, a, b, dx / d, dy / d, events);
+      }
     }
   }
 
   stepTurrets(state, h, events);
   stepShells(state, h, events);
   stepMines(state, h, events);
+  if (state.control) stepControl(state, h, events);
 
   // ── Дым: рассеивается
   for (let i = state.smokes.length - 1; i >= 0; i--) if (state.smokes[i].until <= state.elapsed) state.smokes.splice(i, 1);
@@ -877,13 +960,116 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
     }
   }
 
-  // ── Конец боя
-  if (state.timeLeft <= 0) {
-    state.status = 'finished';
-    const red = teamKills(state, 'red'), blue = teamKills(state, 'blue');
-    state.result = { kind: state.settings.mode, winnerTeam: state.settings.mode === 'teams' ? (red === blue ? null : red > blue ? 'red' : 'blue') : null, reason: 'time' };
-    events.push({ type: 'finish' });
+  // ── Финальная минута: убийства ×2
+  if (!state.finalMinute && !state.suddenDeath && state.timeLeft <= FINAL_MINUTE_S && state.settings.durationS > FINAL_MINUTE_S + 10) {
+    state.finalMinute = true;
+    events.push({ type: 'finalMinute' });
   }
+  // ── Внезапная смерть: первое убийство решает исход
+  if (state.winnerUserId != null && (state.suddenDeath || state.gameMode === 'armsrace')) {
+    finish(state, events);
+    return;
+  }
+  // ── «Последний герой»: остался один — или никого
+  if (state.gameMode === 'lastman') {
+    const alive = state.players.filter(p => p.alive);
+    if (alive.length <= 1) {
+      state.winnerUserId = alive[0]?.userId ?? null;
+      if (alive[0]) events.push({ type: 'modeWin', userId: alive[0].userId, reason: 'lastman', nickname: alive[0].nickname });
+      finish(state, events);
+      return;
+    }
+  }
+  // ── Конец по времени
+  if (state.timeLeft <= 0) {
+    if (!state.suddenDeath && needSuddenDeath(state)) {
+      state.suddenDeath = true;
+      state.timeLeft = SUDDEN_DEATH_S;
+      state.suddenDeathEndsAt = state.elapsed + SUDDEN_DEATH_S;
+      events.push({ type: 'suddenDeath' });
+    } else {
+      finish(state, events);
+    }
+  }
+}
+
+/** Итог боя (кроме «внезапной смерти» — она заканчивается первым убийством) */
+function finish(state: TanksState, events: TanksEvent[]): void {
+  state.status = 'finished';
+  state.timeLeft = 0;
+  const st = standings(state);
+  const top = st[0];
+  const tie = st.length > 1 && st[1].place === top.place;
+  let red = teamKills(state, 'red'), blue = teamKills(state, 'blue');
+  if (state.gameMode === 'control' && state.settings.mode === 'teams') {
+    red = Math.floor(teamPoints(state, 'red') * 10); blue = Math.floor(teamPoints(state, 'blue') * 10);
+  }
+  state.result = {
+    kind: state.settings.mode,
+    winnerTeam: state.settings.mode === 'teams' ? (red === blue ? null : red > blue ? 'red' : 'blue') : null,
+    reason: state.suddenDeath ? 'sudden_death' : state.gameMode === 'armsrace' && state.winnerUserId != null ? 'armsrace' : state.gameMode === 'lastman' ? 'lastman' : 'time',
+    winnerUserId: state.winnerUserId,
+  };
+  if (state.winnerUserId == null && !tie && top) state.winnerUserId = top.userId;
+  events.push({ type: 'finish' });
+}
+
+function teamPoints(state: TanksState, team: Team): number {
+  return state.players.filter(p => p.team === team).reduce((sum, p) => sum + p.score.points, 0);
+}
+
+/** Ничья по основному показателю — бой уходит в внезапную смерть (только там, где победитель один) */
+function needSuddenDeath(state: TanksState): boolean {
+  if (state.gameMode === 'control' || state.gameMode === 'lastman' || state.gameMode === 'armsrace') return false;
+  if (state.settings.mode === 'teams') return teamKills(state, 'red') === teamKills(state, 'blue');
+  const sorted = [...state.players].sort((a, b) => b.score.kills - a.score.kills || b.score.damage - a.score.damage);
+  return sorted.length > 1 && sorted[0].score.kills === sorted[1].score.kills && sorted[0].score.damage === sorted[1].score.damage;
+}
+
+/** Контроль точки: одна сторона в круге 2,5 с захватывает; владелец получает очко за секунду */
+function stepControl(state: TanksState, h: number, events: TanksEvent[]): void {
+  const c = state.control!;
+  const present = state.players.filter(p => p.alive && Math.hypot(p.x - c.x, p.y - c.y) <= c.r);
+  const sides = new Set(present.map(p => sideKey(state, p)));
+  if (sides.size === 1 && present.length) {
+    const side = [...sides][0];
+    if (side === c.holder) {
+      c.capturer = null; c.progress = 0;
+      for (const p of present) if (sideKey(state, p) === side) p.score.points += h / present.filter(q => sideKey(state, q) === side).length;
+    } else {
+      if (c.capturer !== side) { c.capturer = side; c.progress = 0; }
+      c.progress += h;
+      if (c.progress >= CONTROL_CAPTURE_S) {
+        c.holder = side; c.progress = 0; c.capturer = null;
+        // захват точки считается захватом (награда «Захватчик» и оплата tanks_capture)
+        for (const p of present) if (sideKey(state, p) === side) p.score.captures++;
+        events.push({ type: 'control:capture', holder: side, x: c.x, y: c.y });
+      }
+    }
+  } else { c.progress = Math.max(0, c.progress - h * 2); if (c.progress === 0) c.capturer = null; }
+}
+
+/** Таран: скорость сближения выше порога — лёгкая машина получает урон от тяжёлой */
+function ram(state: TanksState, a: Tank, b: Tank, nx: number, ny: number, events: TanksEvent[]): void {
+  const key = a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`;
+  if ((state.ramCd[key] ?? 0) > state.elapsed) return;
+  if (state.settings.mode === 'teams' && a.team === b.team) return;
+  // скорость сближения вдоль нормали (a → b)
+  const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+  if (closing < RAM_MIN_SPEED) return;
+  const ma = CLASS_MASS[a.cls], mb = CLASS_MASS[b.cls];
+  const ratio = ma >= mb ? ma / mb : mb / ma;
+  const heavy = ma >= mb ? a : b, light = ma >= mb ? b : a;
+  const base = (closing - RAM_BASE_SPEED) * RAM_DAMAGE * Math.min(2.5, ratio);
+  state.ramCd[key] = state.elapsed + RAM_COOLDOWN_S;
+  // отскок: скорости навстречу гасятся
+  const k = 0.5;
+  a.vx -= nx * closing * k; a.vy -= ny * closing * k; b.vx += nx * closing * k; b.vy += ny * closing * k;
+  const attacker = state.players.find(q => q.id === heavy.id) || null;
+  applyDamage(state, light, base, attacker, events, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, zone: 'side', ricochet: false, kind: 'ram' });
+  // таранный тоже получает часть, если массы близки
+  if (ratio < 1.35) applyDamage(state, heavy, base * 0.4, state.players.find(q => q.id === light.id) || null, events, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, zone: 'side', ricochet: false, kind: 'ram' });
+  events.push({ type: 'ram', ownerId: heavy.userId, targetId: light.userId, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, damage: Math.round(base * 10) / 10 });
 }
 
 function teamKills(state: TanksState, team: Team): number {
@@ -1146,7 +1332,7 @@ function hitTank(state: TanksState, s: Shell, p: Tank, events: TanksEvent[]): vo
   if (s.kind === 'sniper') dmg *= SNIPER_MIN + (SNIPER_MAX - SNIPER_MIN) * Math.min(1, s.traveled / SNIPER_FULL_DISTANCE);
   if (p.guardUntil > t) dmg *= ABILITY_PARAMS.guard.value;
   const attacker = state.players.find(a => a.id === s.ownerId) || null;
-  applyDamage(state, p, dmg, attacker, events, { x: s.x, y: s.y, zone, ricochet, kind: s.kind });
+  applyDamage(state, p, dmg, attacker, events, { x: s.x, y: s.y, zone, ricochet, kind: s.kind, bounces: s.bounces });
 }
 
 function hitTurret(state: TanksState, s: Shell, tr: Turret, events: TanksEvent[]): void {
@@ -1164,22 +1350,51 @@ function hitTurret(state: TanksState, s: Shell, tr: Turret, events: TanksEvent[]
   }
 }
 
-interface HitInfo { x: number; y: number; zone: HitZone; ricochet: boolean; kind: ShellKind; splash?: boolean }
+interface HitInfo { x: number; y: number; zone: HitZone; ricochet: boolean; kind: ShellKind | 'mine' | 'ram'; splash?: boolean; bounces?: number }
 
 function applyDamage(state: TanksState, p: Tank, dmg: number, attacker: Tank | null, events: TanksEvent[], info: HitInfo): void {
   const t = state.elapsed;
   if (!p.alive || dmg <= 0) return;
   p.hp -= dmg;
   p.flash = 0.18;
-  if (attacker) { attacker.score.damage += Math.min(dmg, Math.max(0, p.hp + dmg)); attacker.score.hits++; }
+  if (attacker) { attacker.score.damage += Math.min(dmg, Math.max(0, p.hp + dmg)); if (info.kind !== 'ram' && info.kind !== 'mine') attacker.score.hits++; }
   events.push({ type: 'hit', ownerId: attacker?.userId ?? -1, targetId: p.userId, x: info.x, y: info.y, damage: Math.round(dmg * 10) / 10, zone: info.zone, ricochet: info.ricochet, kind: info.kind, splash: info.splash });
   if (p.hp <= 0) {
     const byTurret = info.kind === 'turret';
+    const real0 = attacker && attacker !== p ? attacker : null;
+    // финальная минута и внезапная смерть: убийства считаются вдвое
+    const killWeight = state.finalMinute || state.suddenDeath ? 2 : 1;
     p.hp = 0; p.alive = false; p.respawnAt = t + RESPAWN_S; p.score.deaths++;
+    p.score.streak = 0;
+    p.lastKillerId = real0 ? real0.id : null;
     p.vx = 0; p.vy = 0; p.input = sanitizeInput(null); p.edge = { ability: false, drop: null };
     p.boostUntil = 0; p.guardUntil = 0; p.rageUntil = 0; p.dashUntil = 0; p.fastReloadUntil = 0; p.sniperUntil = 0;
-    if (attacker && attacker !== p) attacker.score.kills++;
-    const real = attacker && attacker !== p ? attacker : null;
+    const real = real0;
+    if (real) {
+      real.score.kills += killWeight;
+      real.score.streak++;
+      real.score.bestStreak = Math.max(real.score.bestStreak, real.score.streak);
+      if (info.kind === 'turret') real.score.turretKills++;
+      if (info.kind === 'mine') real.score.mineKills++;
+      if (info.kind === 'ram') real.score.ramKills++;
+      if ((info.bounces ?? 0) > 0) real.score.ricochetKills++;
+      // первая кровь матча
+      if (!state.players.some(q => q.score.firstBlood)) { real.score.firstBlood = 1; events.push({ type: 'firstBlood', userId: real.userId, nickname: real.nickname, x: p.x, y: p.y }); }
+      // баунти: жертва была лидером по убийствам
+      const leader = state.players.filter(q => q !== real).sort((u, v) => v.score.kills - u.score.kills)[0];
+      if (leader && leader === p && leader.score.kills > 0) { real.score.leaderKills++; events.push({ type: 'leaderKill', userId: real.userId, nickname: real.nickname, victimName: p.nickname, x: p.x, y: p.y }); }
+      // месть: уничтожил своего обидчика
+      if (real.lastKillerId === p.id) { real.score.revenges++; events.push({ type: 'revenge', userId: real.userId, nickname: real.nickname, victimName: p.nickname, x: p.x, y: p.y }); }
+      // серии
+      if (real.score.streak >= 3) events.push({ type: 'streak', userId: real.userId, n: real.score.streak, nickname: real.nickname, x: real.x, y: real.y });
+      // внезапная смерть решена
+      if (state.suddenDeath && state.winnerUserId == null) { state.winnerUserId = real.userId; events.push({ type: 'modeWin', userId: real.userId, reason: 'sudden_death', nickname: real.nickname }); }
+      // гонка вооружений: фраг пересаживает на следующую машину
+      if (state.gameMode === 'armsrace') {
+        if (real.armsLevel >= ARMS_RACE.length - 1) { state.winnerUserId = real.userId; events.push({ type: 'modeWin', userId: real.userId, reason: 'armsrace', nickname: real.nickname }); }
+        else rankUp(state, real, events);
+      }
+    }
     const killerName = real ? (byTurret ? `${real.nickname} · турель` : real.nickname) : '';
     const killerId = real ? real.userId : p.userId;
     state.killFeed.unshift({ id: state.nextFeedId++, killerId, killerName, victimId: p.userId, victimName: p.nickname, at: t });
@@ -1232,7 +1447,7 @@ function blast(state: TanksState, x: number, y: number, r: number, base: number,
     const d = Math.hypot(p.x - x, p.y - y);
     if (d > p.stats.radius + r) continue;
     const dmg = base * (1 - 0.5 * Math.min(1, d / r)) * (1 - p.stats.armor) * (p.guardUntil > t ? ABILITY_PARAMS.guard.value : 1);
-    applyDamage(state, p, dmg, owner, events, { x, y, zone: 'side', ricochet: false, kind: 'he', splash: true });
+    applyDamage(state, p, dmg, owner, events, { x, y, zone: 'side', ricochet: false, kind: 'mine', splash: true });
   }
   for (const o of [...state.obstacles]) {
     if (o.hp < 0) continue;
@@ -1301,6 +1516,20 @@ function stepTurrets(state: TanksState, h: number, events: TanksEvent[]): void {
   }
 }
 
+/** «Гонка вооружений»: пересадка на следующую машину с сохранением доли прочности */
+function rankUp(state: TanksState, p: Tank, events: TanksEvent[]): void {
+  const def = tankById(ARMS_RACE[p.armsLevel + 1]);
+  if (!def) return;
+  const frac = Math.max(0.25, p.hp / p.stats.hp);
+  p.armsLevel++;
+  p.tankId = def.id; p.cls = def.class;
+  // улучшения гаража не действуют: все на одинаковых машинах
+  p.stats = { ...def.stats };
+  p.hp = p.stats.hp * frac;
+  p.reloadLeft = 0;
+  events.push({ type: 'rankUp', userId: p.userId, tankId: def.id, level: p.armsLevel });
+}
+
 // ─── Возрождение и бонусы ───────────────────────────────────────────────────────
 
 function respawn(state: TanksState, p: Tank, events: TanksEvent[]): void {
@@ -1331,7 +1560,7 @@ function spawnPowerup(state: TanksState, events: TanksEvent[]): void {
     if (state.players.some(p => p.alive && Math.hypot(p.x - x, p.y - y) < 120)) continue;
     const pu: PowerUp = { id: state.nextPowerupId++, kind, x, y, bornAt: state.elapsed };
     state.powerups.push(pu);
-    state.nextPowerupAt = state.elapsed + POWERUP_INTERVAL_S;
+    state.nextPowerupAt = state.elapsed + state.powerupInterval;
     events.push({ type: 'powerup:spawn', id: pu.id, kind, x, y });
     return;
   }
@@ -1349,6 +1578,24 @@ export interface TankStanding { userId: number; place: number; draw: boolean; sc
 export function standings(state: TanksState): TankStanding[] {
   const acc = (p: Tank) => (p.score.shots ? p.score.hits / p.score.shots : 0);
   const rows = state.players.map(p => ({ p, kills: p.score.kills, deaths: p.score.deaths, damage: Math.round(p.score.damage), accuracy: acc(p), captures: p.score.captures, turrets: p.score.turrets }));
+  // «Контроль точки»: места по очкам владения; «Гонка вооружений»: по ступени машины; «Последний герой»: выжившие выше
+  if (state.gameMode === 'control' || state.gameMode === 'armsrace' || state.gameMode === 'lastman') {
+    const key = (r: typeof rows[number]) => state.gameMode === 'control' ? Math.floor(r.p.score.points * 10) : state.gameMode === 'armsrace' ? r.p.armsLevel * 1000 + r.kills * 10 + (r.p.alive ? 5 : 0) : (r.p.alive ? 1e6 : 0) + r.kills * 1000 + r.damage;
+    const sorted = [...rows].sort((a, b) => key(b) - key(a) || a.p.id - b.p.id);
+    if (state.settings.mode === 'teams' && state.gameMode === 'control') {
+      const pts = (team: Team) => rows.filter(r => r.p.team === team).reduce((sum, r) => sum + Math.floor(r.p.score.points * 10), 0);
+      const red = pts('red'), blue = pts('blue'), tie = red === blue;
+      return rows.map(r => ({ userId: r.p.userId, place: tie ? 1 : (r.p.team === 'red' ? red : blue) === Math.max(red, blue) ? 1 : 2, draw: tie, score: Math.floor((r.p.team === 'red' ? red : blue) / 10), kills: r.kills, deaths: r.deaths, damage: r.damage, accuracy: r.accuracy, captures: r.captures, turrets: r.turrets }));
+    }
+    const out: TankStanding[] = [];
+    sorted.forEach((r, i) => {
+      const prev = sorted[i - 1];
+      const tied = !!prev && key(prev) === key(r);
+      out.push({ userId: r.p.userId, place: tied ? out[i - 1].place : i + 1, draw: false, score: state.gameMode === 'control' ? Math.floor(r.p.score.points) : state.gameMode === 'armsrace' ? r.p.armsLevel : r.kills, kills: r.kills, deaths: r.deaths, damage: r.damage, accuracy: r.accuracy, captures: r.captures, turrets: r.turrets });
+    });
+    if (out.filter(o => o.place === 1).length > 1) for (const o of out) if (o.place === 1) o.draw = true;
+    return out;
+  }
   if (state.settings.mode === 'teams') {
     const red = teamKills(state, 'red'), blue = teamKills(state, 'blue');
     const redDmg = rows.filter(r => r.p.team === 'red').reduce((s, r) => s + r.damage, 0);

@@ -6,10 +6,12 @@ import { db, now, tx } from '../db/db.ts';
 import { AppError } from '../utils/errors.ts';
 import { debit, getBalance } from '../economy/wallet.ts';
 import { getSetting, setSetting } from '../db/db.ts';
+import { broadcastRoomState } from '../rooms/manager.ts';
 import {
-  TANK_CATALOG, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankById, upgradeCost, normalizeUpgrades, effectiveStats, catalogBalance,
-  CLASS_NAMES, type TankDef, type UpgradeLine, type Loadout, type Upgrades,
+  TANK_CATALOG, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankById, upgradeCost, normalizeUpgrades, normalizeCamo, effectiveStats, catalogBalance,
+  CLASS_NAMES, type TankDef, type UpgradeLine, type Loadout, type Upgrades, type CamoPattern,
 } from '../../../games/tanks/catalog.ts';
+import { CAMO_CATEGORY, CAMO_SLOT, parsePreview } from './cosmetics.ts';
 
 // ─── «Танки»: каталог (с правками ведущего), гараж игроков и покупки ────────────
 // Каталог по умолчанию — games/tanks/catalog.ts. Ведущий может менять цены, отключать
@@ -201,7 +203,7 @@ export function resetUpgrades(adminId: number, userId: number, tankId: string): 
   });
 }
 
-/** Загрузки для матча: выбранная машина и её улучшения (для createUserState через провайдер) */
+/** Загрузки для матча: выбранная машина, её улучшения и камуфляж (для createUserState через провайдер) */
 export function loadoutsFor(userIds: number[]): Record<number, Loadout> {
   const out: Record<number, Loadout> = {};
   const catalog = effectiveCatalog();
@@ -213,8 +215,74 @@ export function loadoutsFor(userIds: number[]): Record<number, Loadout> {
     const upgrades: Record<string, number> = {};
     for (const u of ups) upgrades[u.line] = u.level;
     out[uid] = { tankId, upgrades: normalizeUpgrades(upgrades) };
+    // камуфляж — только когда надет и предмет действующий; испорченный preview_config → без рисунка
+    const eq = equippedCamoRow(uid);
+    const camo = eq ? normalizeCamo(parsePreview(eq.preview_config)) : null;
+    if (camo) out[uid].camo = camo;
   }
   return out;
+}
+
+function equippedCamoRow(userId: number): { item_id: number; preview_config: string | null } | undefined {
+  return db.prepare(`SELECT ue.item_id, i.preview_config FROM user_equipped ue JOIN items i ON i.id = ue.item_id
+    WHERE ue.user_id = ? AND ue.slot = ? AND i.category = ? AND i.active = 1 AND i.archived_at IS NULL`).get(userId, CAMO_SLOT, CAMO_CATEGORY) as { item_id: number; preview_config: string | null } | undefined;
+}
+
+// ─── Камуфляж ───────────────────────────────────────────────────────────────────
+
+export interface GarageCamo {
+  code: string; name: string;
+  pattern: CamoPattern | null; colors: string[];
+  rarityName: string | null; rarityColor: string | null;
+  owned: boolean; equipped: boolean;
+  price: number | null; inShop: boolean;
+}
+
+/** Все камуфляжи каталога с признаком «в инвентаре» и «надет» — для раздела гаража в телефоне */
+export function getCamos(userId: number): GarageCamo[] {
+  const rows = db.prepare(`SELECT i.id, i.code, i.name, i.preview_config, i.price, i.in_shop, r.name AS rarity_name, r.color AS rarity_color
+    FROM items i LEFT JOIN rarities r ON r.id = i.rarity_id
+    WHERE i.category = ? AND i.active = 1 AND i.archived_at IS NULL
+    ORDER BY r.sort_order ASC, i.id ASC`).all(CAMO_CATEGORY) as Array<{ id: number; code: string; name: string; preview_config: string | null; price: number | null; in_shop: number; rarity_name: string | null; rarity_color: string | null }>;
+  const owned = new Set((db.prepare(`SELECT ui.item_id FROM user_inventory ui JOIN items i ON i.id = ui.item_id WHERE ui.user_id = ? AND i.category = ? AND ui.quantity > 0`)
+    .all(userId, CAMO_CATEGORY) as Array<{ item_id: number }>).map(r => r.item_id));
+  const eq = equippedCamoRow(userId);
+  return rows.map(r => {
+    const c = normalizeCamo(parsePreview(r.preview_config));
+    return {
+      code: r.code, name: r.name, pattern: c?.pattern ?? null, colors: c?.colors ?? [],
+      rarityName: r.rarity_name, rarityColor: r.rarity_color,
+      owned: owned.has(r.id), equipped: eq?.item_id === r.id && owned.has(r.id),
+      price: r.price, inShop: r.in_shop === 1,
+    };
+  });
+}
+
+/** После смены экипировки — как в inventory/routes.ts: владельцу событие, комнатам — свежее состояние */
+function notifyEquipped(userId: number): void {
+  const io = (globalThis as any).__io;
+  if (!io) return;
+  const rows = db.prepare('SELECT slot, item_id FROM user_equipped WHERE user_id = ?').all(userId) as Array<{ slot: string; item_id: number }>;
+  io.to(`user:${userId}`).emit('equipped:changed', { equipped: Object.fromEntries(rows.map(r => [r.slot, r.item_id])) });
+  const rooms = db.prepare('SELECT DISTINCT room_id FROM room_players WHERE user_id = ? AND left_at IS NULL').all(userId) as Array<{ room_id: number }>;
+  for (const r of rooms) broadcastRoomState(r.room_id);
+}
+
+/** Надеть камуфляж (нужен в инвентаре) или снять ('none' / null). Возвращает код надетого или null */
+export function setCamo(userId: number, code: string | null | undefined): string | null {
+  if (!code || code === 'none') {
+    db.prepare('DELETE FROM user_equipped WHERE user_id = ? AND slot = ?').run(userId, CAMO_SLOT);
+    notifyEquipped(userId);
+    return null;
+  }
+  const it = db.prepare(`SELECT id FROM items WHERE code = ? AND category = ? AND active = 1 AND archived_at IS NULL`).get(code, CAMO_CATEGORY) as { id: number } | undefined;
+  if (!it) throw new GarageError('NOT_FOUND', 'Такого камуфляжа нет', 404);
+  const has = db.prepare('SELECT 1 FROM user_inventory WHERE user_id = ? AND item_id = ? AND quantity > 0').get(userId, it.id);
+  if (!has) throw new GarageError('NOT_OWNED', 'Этого камуфляжа у вас нет');
+  db.prepare(`INSERT INTO user_equipped (user_id,slot,item_id,equipped_at) VALUES (?,?,?,?)
+    ON CONFLICT(user_id, slot) DO UPDATE SET item_id = excluded.item_id, equipped_at = excluded.equipped_at`).run(userId, CAMO_SLOT, it.id, now());
+  notifyEquipped(userId);
+  return code;
 }
 
 /** Провайдер для менеджера комнат: гаражи + каталог на момент старта */
@@ -229,6 +297,7 @@ export function garageDetails(userId: number) {
   const catalog = effectiveCatalog();
   return {
     ...g,
+    camos: getCamos(userId),
     details: g.tanks.map(t => {
       const def = catalog.find(c => c.id === t.id)!;
       const st = effectiveStats(def, t.upgrades);
@@ -261,6 +330,13 @@ tanksRouter.post('/select', (req, res, next) => {
   try {
     const b = z.object({ tankId: z.string().min(1).max(32) }).parse(req.body);
     res.json({ ok: true, tankId: selectTank(req.user!.userId, b.tankId) });
+  } catch (e) { next(e); }
+});
+// камуфляж: код предмета, 'none' или null — снять
+tanksRouter.post('/camo', (req, res, next) => {
+  try {
+    const b = z.object({ code: z.string().min(1).max(64).nullable().optional() }).parse(req.body);
+    res.json({ ok: true, code: setCamo(req.user!.userId, b.code) });
   } catch (e) { next(e); }
 });
 

@@ -22,6 +22,17 @@ interface CtxPlayer {
   deathDay: number | null;
   deathCause: 'mafia' | 'vote' | null;
   exiledByVote: boolean;
+  // «Танки»: статистика игрока за бой (в контексте аула отсутствует, вместо числа — 0)
+  place?: number;
+  draw?: boolean;
+  kills?: number;
+  deaths?: number;
+  captures?: number;
+  bestStreak?: number;
+  firstBlood?: number;
+  revenges?: number;
+  ricochetKills?: number;
+  ramKills?: number;
 }
 
 interface NightActionRec { id: number; target: number; blocked: boolean }
@@ -172,6 +183,12 @@ function doctorSaves(ctx: MatchContext, docId: number): Array<{ day: number; tar
     if (savedIt) out.push({ day: n.dayNumber, target: n.killTarget });
   }
   return out;
+}
+
+/** Число из контекста «Танков»: отсутствующее поле = 0 */
+function tNum(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
 }
 
 // ─── Правила достижений ──────────────────────────────────────────────────────
@@ -334,6 +351,29 @@ export const MATCH_CHECKERS: Record<string, Checker> = {
     return aliveAtNight(ctx, me.userId, last.dayNumber)
       && aliveAtVote(ctx, me.userId, exile.dayNumber);
   },
+
+  // ─── «Танки»: условия по статистике одного боя (без минимума игроков) ───
+
+  // «Пять подряд»: серия из 5 уничтожений за бой
+  tanks_five_streak: (_ctx, me) => tNum(me.bestStreak) >= 5,
+
+  // «Отражённый»: уничтожить танк рикошетом
+  tanks_reflected: (_ctx, me) => tNum(me.ricochetKills) >= 1,
+
+  // «Первая кровь — и победа»: первое уничтожение боя и первое место
+  tanks_first_blood_win: (_ctx, me) => tNum(me.firstBlood) >= 1 && tNum(me.place) === 1 && !me.draw,
+
+  // «Неприкосновенный»: 3 и больше уничтожений, ни одной смерти
+  tanks_untouchable: (_ctx, me) => tNum(me.kills) >= 3 && tNum(me.deaths) === 0,
+
+  // «Хозяин турелей»: захватить 3 турели за бой
+  tanks_turret_lord: (_ctx, me) => tNum(me.captures) >= 3,
+
+  // «Мститель»: две мести за бой
+  tanks_avenger: (_ctx, me) => tNum(me.revenges) >= 2,
+
+  // «Таранщик»: два уничтожения тараном за бой
+  tanks_rammer: (_ctx, me) => tNum(me.ramKills) >= 2,
 };
 
 // ─── Оценка и выдача ─────────────────────────────────────────────────────────

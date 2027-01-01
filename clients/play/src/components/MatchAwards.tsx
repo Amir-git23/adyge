@@ -20,6 +20,12 @@ const AWARD_META: Record<string, { icon: string; color: string }> = {
   best_mafia: { icon: 'dagger', color: '#f87171' },
   best_town: { icon: 'mountain', color: '#4ade80' },
   mvp: { icon: 'medal', color: '#4ade80' },
+  // «Танки»: награды по показателям боя
+  tanks_sniper: { icon: 'saber', color: '#22d3ee' },
+  tanks_sapper: { icon: 'flame', color: '#fb923c' },
+  tanks_ricochet: { icon: 'moon', color: '#a5f3fc' },
+  tanks_fortress: { icon: 'mountain', color: '#a78bfa' },
+  tanks_capturer: { icon: 'crown', color: '#facc15' },
 };
 
 /**
@@ -76,15 +82,15 @@ export function MatchAwardsModal({
               )}
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-              {mvp.parts.filter(p => p.value > 0).map(p => (
+              {mvp.parts.filter(p => p.value !== 0).map(p => (
                 <span key={p.key} style={{
                   padding: '4px 9px', borderRadius: 8, fontSize: 11, fontWeight: 700,
-                  background: 'rgba(74,222,128,0.1)', border: '1px solid rgba(74,222,128,0.3)',
-                }}>{p.label} <b style={{ color: '#4ade80' }}>+{p.value}</b></span>
+                  background: p.value > 0 ? 'rgba(74,222,128,0.1)' : 'rgba(248,113,113,0.1)', border: `1px solid ${p.value > 0 ? 'rgba(74,222,128,0.3)' : 'rgba(248,113,113,0.35)'}`,
+                }}>{p.label} <b style={{ color: p.value > 0 ? '#4ade80' : '#f87171' }}>{p.value > 0 ? '+' : '−'}{Math.abs(p.value)}</b></span>
               ))}
             </div>
             <div style={{ fontSize: 10, opacity: 0.5, marginTop: 8 }}>
-              MVP вычислен сервером по нескольким алгоритмам: вклад, проверки, спасения, удары, живучесть.
+              MVP вычислен сервером по нескольким независимым алгоритмам — без голосования: результативность, эффективность и вклад в итог.
             </div>
           </div>
         )}

@@ -12,6 +12,11 @@ const cfgSchema = z.object({
   bestMafia: z.number().int().min(0).max(10000).optional(),
   bestTown: z.number().int().min(0).max(10000).optional(),
   mvp: z.number().int().min(0).max(10000).optional(),
+  sniper: z.number().int().min(0).max(10000).optional(),
+  sapper: z.number().int().min(0).max(10000).optional(),
+  ricochet: z.number().int().min(0).max(10000).optional(),
+  fortress: z.number().int().min(0).max(10000).optional(),
+  capturer: z.number().int().min(0).max(10000).optional(),
   enabled: z.boolean().optional(),
 });
 

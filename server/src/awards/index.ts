@@ -5,7 +5,20 @@ import { recordChronicleEvent } from '../chronicle/index.ts';
 
 // ==================== НАГРАДЫ ПАРТИИ (авторасчёт + MVP) ====================
 
-export type AwardType = 'best_detective' | 'best_liar' | 'most_suspicious' | 'best_mafia' | 'best_town' | 'mvp';
+export type AwardType =
+  | 'best_detective' | 'best_liar' | 'most_suspicious' | 'best_mafia' | 'best_town' | 'mvp'
+  | 'tanks_sniper' | 'tanks_sapper' | 'tanks_ricochet' | 'tanks_fortress' | 'tanks_capturer';
+
+/** Минимум игроков для MVP партии: «Танкам» хватает дуэли, остальным — 4 */
+function mvpMinPlayers(moduleId: string): number {
+  return moduleId === 'tanks' ? 2 : 4;
+}
+
+/** Число из статистики «Танков»: отсутствующее поле = 0 */
+function tankNum(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
 
 // ==================== MVP ПО АЛГОРИТМАМ (без голосования) ====================
 // MVP вычисляет сервер по нескольким независимым алгоритмам — людям не нужно
@@ -37,6 +50,7 @@ export function computeMvpRanking(
   results: ResultsRow[],
   ctx: any,
 ): MvpScore[] {
+  if (moduleId === 'tanks') return tanksMvpRanking(results);
   if (moduleId !== 'mountain_aul' || !results.length) return [];
   const nickOf = (userId: number): string =>
     (db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as any)?.nickname || `#${userId}`;
@@ -78,6 +92,48 @@ export function computeMvpRanking(
 }
 
 /**
+ * MVP «Танков» по статистике боя:
+ *  «Уничтожения» ×3, «Урон» (за каждые 100, с округлением), «Захваты» ×4, «Турели» ×2,
+ *  «Точность» (процент / 10), «Выживаемость» ×2, минус «Смерти» ×1.
+ * При равенстве баллов выигрывает больше уничтожений, затем меньше смертей.
+ */
+function tanksMvpRanking(results: ResultsRow[]): MvpScore[] {
+  if (!results.length) return [];
+  const nickOf = (userId: number): string =>
+    (db.prepare('SELECT nickname FROM users WHERE id = ?').get(userId) as any)?.nickname || `#${userId}`;
+
+  const ranking: MvpScore[] = results.map(r => {
+    const st = r.stats || {};
+    const parts: MvpPart[] = [
+      { key: 'kills', label: 'Уничтожения', value: Math.round(tankNum(st.kills)) * 3 },
+      { key: 'damage', label: 'Урон', value: Math.round(tankNum(st.damage) / 100) },
+      { key: 'captures', label: 'Захваты', value: Math.round(tankNum(st.captures)) * 4 },
+      { key: 'turrets', label: 'Турели', value: Math.round(tankNum(st.turrets)) * 2 },
+      { key: 'accuracy', label: 'Точность', value: Math.round(tankNum(st.accuracy) / 10) },
+      { key: 'points', label: 'Очки точки', value: Math.round(tankNum(st.points)) },
+      { key: 'level', label: 'Ступень машины', value: Math.round(tankNum(st.armsLevel)) * 2 },
+      { key: 'survived', label: 'Выживаемость', value: tankNum(st.survived) >= 1 ? 2 : 0 },
+      { key: 'deaths', label: 'Смерти', value: -Math.round(tankNum(st.deaths)) },
+    ];
+    return {
+      userId: r.userId,
+      nickname: nickOf(r.userId),
+      total: parts.reduce((s, p) => s + p.value, 0),
+      parts,
+      prize: 0,
+    };
+  });
+
+  const part = (s: MvpScore, key: string): number => s.parts.find(p => p.key === key)?.value ?? 0;
+  ranking.sort((a, b) =>
+    b.total - a.total
+    || part(b, 'kills') - part(a, 'kills')
+    || part(b, 'deaths') - part(a, 'deaths') // меньше смертий — выше
+    || b.userId - a.userId);
+  return ranking;
+}
+
+/**
  * Итоговый MVP: выбирает лучшего по алгоритмам, начисляет жьгъэ,
  * пишет в match_awards и в хронику. Возвращает итог (или null).
  */
@@ -89,7 +145,9 @@ export function settleMvp(
   ctx: any,
 ): MvpScore | null {
   const cfg = getAwardConfig();
-  if (!cfg.enabled || results.length < 4) return null;
+  if (!cfg.enabled || results.length < mvpMinPlayers(moduleId)) return null;
+  // Матч уже разыгран: повторный расчёт не начисляет MVP дважды
+  if (db.prepare("SELECT 1 FROM match_awards WHERE match_id = ? AND type = 'mvp'").get(matchId)) return null;
   const ranking = computeMvpRanking(moduleId, results, ctx);
   const best = ranking[0];
   if (!best || best.total <= 0) return null;
@@ -134,6 +192,11 @@ export interface AwardConfig {
   bestMafia: number;       // жьгъе за «Альмаст матча» (лучшая роль мафии)
   bestTown: number;        // жьгъе за «Горец матча» (лучшая мирная роль)
   mvp: number;             // жьгъе за MVP (вычисляется алгоритмами)
+  sniper: number;          // «Танки»: жьгъе за «Снайпер вечера»
+  sapper: number;          // «Танки»: жьгъе за «Сапёр»
+  ricochet: number;        // «Танки»: жьгъе за «Мастер рикошетов»
+  fortress: number;        // «Танки»: жьгъе за «Крепость»
+  capturer: number;        // «Танки»: жьгъе за «Захватчик»
   enabled: boolean;
 }
 
@@ -144,6 +207,11 @@ export const DEFAULT_AWARD_CONFIG: AwardConfig = {
   bestMafia: 20,
   bestTown: 20,
   mvp: 40,
+  sniper: 20,
+  sapper: 15,
+  ricochet: 20,
+  fortress: 15,
+  capturer: 20,
   enabled: true,
 };
 
@@ -156,6 +224,11 @@ export function getAwardConfig(): AwardConfig {
     bestMafia: clampInt(raw.bestMafia, DEFAULT_AWARD_CONFIG.bestMafia, 0, 10000),
     bestTown: clampInt(raw.bestTown, DEFAULT_AWARD_CONFIG.bestTown, 0, 10000),
     mvp: clampInt(raw.mvp, DEFAULT_AWARD_CONFIG.mvp, 0, 10000),
+    sniper: clampInt(raw.sniper, DEFAULT_AWARD_CONFIG.sniper, 0, 10000),
+    sapper: clampInt(raw.sapper, DEFAULT_AWARD_CONFIG.sapper, 0, 10000),
+    ricochet: clampInt(raw.ricochet, DEFAULT_AWARD_CONFIG.ricochet, 0, 10000),
+    fortress: clampInt(raw.fortress, DEFAULT_AWARD_CONFIG.fortress, 0, 10000),
+    capturer: clampInt(raw.capturer, DEFAULT_AWARD_CONFIG.capturer, 0, 10000),
     enabled: raw.enabled !== false,
   };
 }
@@ -191,12 +264,21 @@ interface ResultsRow {
 }
 
 /**
- * Авторасчёт наград по статистике матча (работает для «Тайны горного аула»,
- * для других игр возвращает пустой список — шаблоны появятся вместе с играми).
+ * Авторасчёт наград по статистике матча.
  *
+ * «Тайна горного аула»:
  *  - «Лучший детектив» — больше всех верных проверок (следопыт)
  *  - «Лучший лжец»     — альмаст, который продержался дольше всех и не был раскрыт
  *  - «Самый подозрительный» — больше всех голосов против во всех голосованиях
+ *
+ * «Танки» (по статистике боя):
+ *  - «Снайпер вечера» — лучшая точность (≥ 50%, ≥ 5 выстрелов)
+ *  - «Сапёр»          — больше всех уничтожений минами (≥ 2)
+ *  - «Мастер рикошетов» — больше всех уничтожений рикошетом (≥ 1)
+ *  - «Крепость»       — ни одной смерти при ≥ 1 уничтожении
+ *  - «Захватчик»      — больше всех захватов турелей (≥ 2)
+ *
+ * Для остальных игр возвращает пустой список — шаблоны появятся вместе с играми.
  */
 export function computeAutoAwards(
   moduleId: string,
@@ -320,6 +402,85 @@ export function computeAutoAwards(
         nickname: nickOf(suspiciousId),
         description: `Против него голосовали ${suspiciousMax} раз`,
         prize: cfg.mostSuspicious,
+      });
+    }
+  }
+
+  if (moduleId === 'tanks') {
+    // Лучший по показателю; при равенстве — больше уничтожений, меньше смертей, меньший id
+    const bestBy = (rows: ResultsRow[], valueOf: (s: Record<string, any>) => number): ResultsRow | null =>
+      rows.slice().sort((a, b) =>
+        valueOf(b.stats || {}) - valueOf(a.stats || {})
+        || tankNum(b.stats?.kills) - tankNum(a.stats?.kills)
+        || tankNum(a.stats?.deaths) - tankNum(b.stats?.deaths)
+        || a.userId - b.userId)[0] || null;
+
+    // — Снайпер вечера — лучшая точность (≥ 50%) при ≥ 5 выстрелах —
+    const sniper = bestBy(
+      results.filter(r => tankNum(r.stats?.accuracy) >= 50 && tankNum(r.stats?.shots) >= 5),
+      s => tankNum(s.accuracy));
+    if (sniper) {
+      awards.push({
+        type: 'tanks_sniper',
+        title: 'Снайпер вечера',
+        userId: sniper.userId,
+        nickname: nickOf(sniper.userId),
+        description: `Точность: ${tankNum(sniper.stats?.accuracy)}%`,
+        prize: cfg.sniper,
+      });
+    }
+
+    // — Сапёр — больше всех уничтожений минами (≥ 2) —
+    const sapper = bestBy(results.filter(r => tankNum(r.stats?.mineKills) >= 2), s => tankNum(s.mineKills));
+    if (sapper) {
+      awards.push({
+        type: 'tanks_sapper',
+        title: 'Сапёр',
+        userId: sapper.userId,
+        nickname: nickOf(sapper.userId),
+        description: `На минах: ${tankNum(sapper.stats?.mineKills)}`,
+        prize: cfg.sapper,
+      });
+    }
+
+    // — Мастер рикошетов — больше всех уничтожений рикошетом (≥ 1) —
+    const ricochet = bestBy(results.filter(r => tankNum(r.stats?.ricochetKills) >= 1), s => tankNum(s.ricochetKills));
+    if (ricochet) {
+      awards.push({
+        type: 'tanks_ricochet',
+        title: 'Мастер рикошетов',
+        userId: ricochet.userId,
+        nickname: nickOf(ricochet.userId),
+        description: `Рикошетов: ${tankNum(ricochet.stats?.ricochetKills)}`,
+        prize: cfg.ricochet,
+      });
+    }
+
+    // — Крепость — минимум смертей среди уничтожавших, и ни одной смерти —
+    const fortress = bestBy(
+      results.filter(r => tankNum(r.stats?.kills) >= 1 && tankNum(r.stats?.deaths) === 0),
+      s => -tankNum(s.deaths));
+    if (fortress) {
+      awards.push({
+        type: 'tanks_fortress',
+        title: 'Крепость',
+        userId: fortress.userId,
+        nickname: nickOf(fortress.userId),
+        description: `Уничтожений без потерь: ${tankNum(fortress.stats?.kills)}`,
+        prize: cfg.fortress,
+      });
+    }
+
+    // — Захватчик — больше всех захватов турелей (≥ 2) —
+    const capturer = bestBy(results.filter(r => tankNum(r.stats?.captures) >= 2), s => tankNum(s.captures));
+    if (capturer) {
+      awards.push({
+        type: 'tanks_capturer',
+        title: 'Захватчик',
+        userId: capturer.userId,
+        nickname: nickOf(capturer.userId),
+        description: `Захватов: ${tankNum(capturer.stats?.captures)}`,
+        prize: cfg.capturer,
       });
     }
   }

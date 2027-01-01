@@ -134,6 +134,7 @@ inventoryRouter.post('/equip', requireAuth, (req, res, next) => {
         animation_set: 'cosmetic_animation',
         avatar: 'avatar',
         title: 'title',
+        tank_camouflage: 'tank_camouflage',
       };
       const exp = expected[body.slot];
       if (!exp) throw new AppError('VALIDATION', `Неизвестный слот ${body.slot}`, 422);

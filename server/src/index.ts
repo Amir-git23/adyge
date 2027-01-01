@@ -26,7 +26,7 @@ import { usersRouter } from './users/routes.ts';
 import { setupWS } from './ws/index.ts';
 import { loadGameModules } from './games/loader.ts';
 import { ensureDefaultRules } from './economy/rules.ts';
-import { ensureAchievementsSeed } from './achievements/seed.ts';
+import { ensureAllAchievementsSeed } from './achievements/seed.ts';
 import { ensureGuidesSeed } from './guides/index.ts';
 import { AppError } from './utils/errors.ts';
 import { isAllowedOrigin, getLanIps } from './net.ts';
@@ -34,14 +34,16 @@ import { getActiveRoom, getRoomPublicState, activeMatches, gameModules, tickActi
 import { buildLiveBoard } from './tv/live-board.ts';
 import { appearancePublic } from './admin/appearance-settings.ts';
 import { tanksRouter, tanksLoadoutProvider } from './tanks/garage.ts';
+import { ensureTankCosmeticsSeed } from './tanks/cosmetics.ts';
 import { registerLoadoutProvider, tickRealtimeMatches, REALTIME_TICK_MS } from './rooms/manager.ts';
 import { getTournamentForTv } from './tournaments/manager.ts';
 
 async function main() {
   ensureDefaultSettings();
   ensureDefaultRules();
-  ensureAchievementsSeed();
+  ensureAllAchievementsSeed();
   ensureGuidesSeed();
+  ensureTankCosmeticsSeed();
   await ensureRolesAndAdmin();
   await loadGameModules();
 

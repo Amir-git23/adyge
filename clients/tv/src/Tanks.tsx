@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { tanksFeed, RENDER_DELAY_MS, type Snap } from './tanksFeed';
-import { ARENA_W, ARENA_H, POWERUP_INFO, TURRET_RADIUS, TURRET_HP, WEATHER, ZONE_FX, type TanksEvent } from '../../../games/tanks/engine';
+import { ARENA_W, ARENA_H, POWERUP_INFO, TURRET_RADIUS, TURRET_HP, WEATHER, ZONE_FX, GAME_MODES, type TanksEvent } from '../../../games/tanks/engine';
 import { tankById, CLASS_NAMES, CLASS_ABILITY } from '../../../games/tanks/catalog';
 import { mapSummary } from '../../../shared/src/tanks/mapPreview';
 import { paintArena, drawTurretPad, mapTheme, mapLights, withAlpha, SCENE, MARGIN_X, MARGIN_Y, type MapLight } from '../../../shared/src/tanks/mapArt';
@@ -44,7 +44,7 @@ function noiseBuffer(ctx: AudioContext, dur: number): AudioBuffer {
   for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
   return buf;
 }
-function sfx(kind: 'fire' | 'hit' | 'kill' | 'powerup' | 'beep' | 'go' | 'finish' | 'ricochet' | 'ability' | 'mine' | 'smoke' | 'capture' | 'turret' | 'break', muted: boolean): void {
+function sfx(kind: 'fire' | 'hit' | 'kill' | 'powerup' | 'beep' | 'go' | 'finish' | 'ricochet' | 'ability' | 'mine' | 'smoke' | 'capture' | 'turret' | 'break' | 'streak', muted: boolean): void {
   if (muted) return;
   const ctx = audio(); if (!ctx) return;
   const t = ctx.currentTime;
@@ -108,6 +108,9 @@ function sfx(kind: 'fire' | 'hit' | 'kill' | 'powerup' | 'beep' | 'go' | 'finish
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(200, t + 0.45);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
     n.connect(f).connect(g).connect(master); n.start(t);
+  } else if (kind === 'streak') {
+    // восходящее «ви-и-ип» серии
+    for (let i = 0; i < 3; i++) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(520 * Math.pow(1.26, i), t + i * 0.07); o.frequency.exponentialRampToValueAtTime(520 * Math.pow(1.26, i) * 1.5, t + i * 0.07 + 0.12); const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t + i * 0.07); g.gain.exponentialRampToValueAtTime(0.16, t + i * 0.07 + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.07 + 0.22); o.connect(g).connect(master); o.start(t + i * 0.07); o.stop(t + i * 0.07 + 0.25); }
   } else if (kind === 'beep') {
     const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 660;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
@@ -223,6 +226,49 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
       fx.rings.push({ x: ev.x, y: ev.y, r: 40, max: 8, life: 0.5, color: '#ffffff' }); break;
     case 'respawn':
       fx.rings.push({ x: ev.x, y: ev.y, r: 60, max: 10, life: 0.6, color: '#7dd3fc' }); break;
+    case 'ram': {
+      for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 200; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.3, max: 0.3, size: 3, color: i % 2 ? '#fef3c7' : '#94a3b8', kind: 'spark' }); }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 8, max: 48, life: 0.35, color: '#e2e8f0' });
+      fx.texts.push({ x: ev.x, y: ev.y - 28, life: 0.8, max: 0.8, text: `ТАРАН −${Math.round(ev.damage)}`, color: '#fde68a' });
+      fx.shake = Math.min(18, fx.shake + 4);
+      sfx('break', muted); break;
+    }
+    case 'streak': {
+      const col = ev.n >= 7 ? '#f43f5e' : ev.n >= 5 ? '#fb923c' : '#facc15';
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 130, life: 0.6, color: col });
+      fx.texts.push({ x: ev.x, y: ev.y - 70, life: 1.4, max: 1.4, text: `${ev.n} ПОДРЯД!`, color: col });
+      sfx('streak', muted); break;
+    }
+    case 'firstBlood':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 140, life: 0.6, color: '#ef4444' });
+      fx.texts.push({ x: ev.x, y: ev.y - 70, life: 1.5, max: 1.5, text: 'ПЕРВАЯ КРОВЬ', color: '#f87171' });
+      sfx('streak', muted); break;
+    case 'leaderKill':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 140, life: 0.6, color: '#facc15' });
+      fx.texts.push({ x: ev.x, y: ev.y - 70, life: 1.5, max: 1.5, text: 'ЛИДЕР СНЯТ', color: '#facc15' });
+      sfx('streak', muted); break;
+    case 'revenge':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 120, life: 0.6, color: '#c084fc' });
+      fx.texts.push({ x: ev.x, y: ev.y - 70, life: 1.5, max: 1.5, text: 'МЕСТЬ', color: '#d8b4fe' });
+      sfx('streak', muted); break;
+    case 'control:capture': {
+      const col = ev.holder === 'team:red' ? TEAM_COLORS.red : ev.holder === 'team:blue' ? TEAM_COLORS.blue : '#facc15';
+      fx.rings.push({ x: ev.x, y: ev.y, r: 30, max: 150, life: 0.7, color: col });
+      fx.texts.push({ x: ev.x, y: ev.y - 60, life: 1.4, max: 1.4, text: 'ТОЧКА ЗАХВАЧЕНА', color: col });
+      sfx('capture', muted); break;
+    }
+    case 'rankUp': {
+      const q = (tanksFeed.get()?.players || []).find((x: any) => x.userId === ev.userId);
+      fx.rings.push({ x: q?.x || 0, y: q?.y || 0, r: 20, max: 110, life: 0.6, color: '#34d399' });
+      fx.texts.push({ x: q?.x || 0, y: (q?.y || 0) - 60, life: 1.2, max: 1.2, text: `«${tankById(ev.tankId)?.name || ev.tankId}»`, color: '#34d399' });
+      sfx('powerup', muted); break;
+    }
+    case 'modeWin':
+      sfx('finish', muted); break;
+    case 'finalMinute':
+      sfx('go', muted); break;
+    case 'suddenDeath':
+      sfx('finish', muted); break;
     case 'countdown': sfx('beep', muted); break;
     case 'start': sfx('go', muted); break;
     case 'finish': sfx('finish', muted); break;
@@ -260,7 +306,7 @@ function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: n
     rg.addColorStop(0, `rgba(239,68,68,${0.35 + 0.25 * pulse})`); rg.addColorStop(1, 'rgba(239,68,68,0)');
     ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, r * 1.7, 0, Math.PI * 2); ctx.fill();
   }
-  const tip = drawTankModel(ctx, p.tankId, r, p.angle, p.turret, color, { t, detail: 1 });
+  const tip = drawTankModel(ctx, p.tankId, r, p.angle, p.turret, color, { t, detail: 1, camo: p.camo || null });
   // снайперский заряд — светится ствол
   if (p.sniper && p.sniper > elapsed) {
     ctx.save(); ctx.rotate(p.turret); ctx.shadowColor = '#fde68a'; ctx.shadowBlur = 18; ctx.fillStyle = `rgba(253,230,138,${0.5 + 0.4 * Math.sin(t / 60)})`; ctx.beginPath(); ctx.arc(tip, 0, 6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
@@ -290,6 +336,41 @@ function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: n
     ctx.fillStyle = `rgba(125,211,252,${0.08 + 0.08 * pulse})`; ctx.fill();
     ctx.strokeStyle = `rgba(255,255,255,${0.12 + 0.2 * pulse})`; ctx.lineWidth = 8; ctx.setLineDash([]); ctx.stroke(); ctx.restore();
   }
+}
+
+/** Единоличный лидер (для короны баунти): по очкам режима, строго больше второго */
+function leaderOf(players: any[], gameMode: string): number | null {
+  const score = (p: any) => gameMode === 'control' ? Math.floor(p.points || 0) : gameMode === 'armsrace' ? (p.armsLevel || 0) * 1000 + (p.kills || 0) : p.kills;
+  const sorted = [...players].sort((x, y) => score(y) - score(x));
+  if (sorted.length < 2 || !(score(sorted[0]) > 0) || score(sorted[0]) === score(sorted[1])) return null;
+  return sorted[0].id;
+}
+
+/** Цвет стороны точки: команда — красный/синий, игрок — его цвет, никто — белый */
+function sideColor(holder: string | null | undefined, mode: string, players: any[]): string {
+  if (!holder) return '#e2e8f0';
+  if (holder === 'team:red') return TEAM_COLORS.red;
+  if (holder === 'team:blue') return TEAM_COLORS.blue;
+  const p = players.find(q => `p:${q.id}` === holder);
+  return p ? tankColor(p, mode) : '#facc15';
+}
+
+/** Точка «Контроля»: круг на земле, цвет владельца, дуга захвата и подпись */
+function drawControlPoint(ctx: CanvasRenderingContext2D, c: any, now: number, mode: string, players: any[]): void {
+  const col = sideColor(c.holder, mode, players);
+  const capCol = sideColor(c.capturer, mode, players);
+  const pulse = 0.5 + 0.5 * Math.sin(now / 400);
+  ctx.save(); ctx.translate(c.x, c.y);
+  ctx.fillStyle = c.holder ? withAlpha(col, 0.12 + 0.06 * pulse) : 'rgba(226,232,240,0.06)';
+  ctx.beginPath(); ctx.arc(0, 0, c.r, 0, Math.PI * 2); ctx.fill();
+  ctx.setLineDash([14, 10]); ctx.lineDashOffset = -now / 60; ctx.lineWidth = 4; ctx.strokeStyle = c.holder ? withAlpha(col, 0.75) : 'rgba(226,232,240,0.55)';
+  ctx.beginPath(); ctx.arc(0, 0, c.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  if (c.capturer && c.progress > 0) { ctx.lineWidth = 7; ctx.strokeStyle = capCol; ctx.beginPath(); ctx.arc(0, 0, c.r - 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, c.progress)); ctx.stroke(); }
+  ctx.rotate(Math.PI / 4); ctx.fillStyle = c.holder ? col : 'rgba(226,232,240,0.85)'; ctx.fillRect(-14, -14, 28, 28); ctx.rotate(-Math.PI / 4);
+  ctx.fillStyle = '#0b1220'; ctx.font = `900 15px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('◉', 0, 1);
+  ctx.font = `800 17px ${CANVAS_FONT}`; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+  ctx.strokeText('ТОЧКА', 0, c.r + 8); ctx.fillStyle = c.holder ? col : '#e2e8f0'; ctx.fillText('ТОЧКА', 0, c.r + 8);
+  ctx.restore();
 }
 
 /** «Погода» над ареной: снег, пыль, угли, листья или дымка — по теме карты */
@@ -418,7 +499,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
   const muteRef = useRef(sfxMuted); muteRef.current = sfxMuted;
   const roomRef = useRef(room); roomRef.current = room;
   const [countdown, setCountdown] = useState<number | null>(null);
-  const [banner, setBanner] = useState<{ text: string; color: string; at: number } | null>(null);
+  const [banner, setBanner] = useState<{ text: string; color: string; at: number; icon: string } | null>(null);
 
   // события → эффекты и звук
   useEffect(() => {
@@ -428,9 +509,20 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       const mode = tanksFeed.get()?.settings?.mode || 'ffa';
       for (const ev of evs) {
         onEvent(fxRef.current, ev, mode, muteRef.current);
-        if (ev.type === 'kill') setBanner({ text: ev.killerName ? `💥 ${ev.killerName}  ✕  ${ev.victimName}` : `💥 ${ev.victimName} — подорван`, color: ev.killerName ? '#facc15' : '#94a3b8', at: Date.now() });
-        else if (ev.type === 'turret:capture') setBanner({ text: `Турель захвачена · ${ev.ownerId >= 0 ? (tanksFeed.get()?.players || []).find((q: any) => q.userId === ev.ownerId)?.nickname || 'Игрок' : 'Никто'}`, color: '#34d399', at: Date.now() });
-        else if (ev.type === 'turret:destroy') setBanner({ text: 'Турель уничтожена', color: '#94a3b8', at: Date.now() });
+        const B = (icon: string, text: string, color: string) => setBanner({ icon, text, color, at: Date.now() });
+        const nickOf = (pred: (q: any) => boolean) => (tanksFeed.get()?.players || []).find(pred)?.nickname || 'Игрок';
+        if (ev.type === 'kill') B('💥', ev.killerName ? `${ev.killerName}  ✕  ${ev.victimName}` : `${ev.victimName} — подорван`, ev.killerName ? '#facc15' : '#94a3b8');
+        else if (ev.type === 'streak') B('🔥', `${ev.nickname}: ${ev.n} подряд${ev.n >= 5 ? '!' : ''} — на кураже`, ev.n >= 5 ? '#fb923c' : '#facc15');
+        else if (ev.type === 'firstBlood') B('🩸', `Первая кровь — ${ev.nickname}`, '#f87171');
+        else if (ev.type === 'leaderKill') B('👑', `${ev.nickname} снял лидера · ${ev.victimName}`, '#facc15');
+        else if (ev.type === 'revenge') B('⚔️', `${ev.nickname} отомстил · ${ev.victimName}`, '#c084fc');
+        else if (ev.type === 'finalMinute') B('⏱', 'Финальная минута — убийства ×2', '#fb923c');
+        else if (ev.type === 'suddenDeath') B('☠️', 'Внезапная смерть — первое убийство решает всё', '#f87171');
+        else if (ev.type === 'control:capture') B('◉', `Точка захвачена · ${ev.holder === 'team:red' ? 'Красные' : ev.holder === 'team:blue' ? 'Синие' : nickOf(q => `p:${q.id}` === ev.holder)}`, '#34d399');
+        else if (ev.type === 'rankUp') B('⬆️', `${nickOf(q => q.userId === ev.userId)} пересаживается на «${tankById(ev.tankId)?.name || ev.tankId}»`, '#34d399');
+        else if (ev.type === 'modeWin') B('🏆', ev.userId != null ? `${ev.nickname} — победа!` : 'Бой окончен', '#facc15');
+        else if (ev.type === 'turret:capture') B('🛡', `Турель захвачена · ${ev.ownerId >= 0 ? nickOf(q => q.userId === ev.ownerId) : 'Никто'}`, '#34d399');
+        else if (ev.type === 'turret:destroy') B('🛡', 'Турель уничтожена', '#94a3b8');
       }
     }, 30);
     return () => clearInterval(id);
@@ -488,6 +580,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       if (!g) { raf = requestAnimationFrame(frame); return; }
       const t = alpha;
       const mode: string = g.settings?.mode || 'ffa';
+      const gameMode: string = g.gameMode || 'deathmatch';
       // мерцающие источники света: факелы, окна, фонари
       const lights = mapLights(mapId);
       ctx.globalCompositeOperation = 'lighter';
@@ -518,6 +611,8 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         else { ctx.shadowBlur = 0; ctx.beginPath(); ctx.moveTo(0, 15); ctx.bezierCurveTo(-16, 4, -8, -8, -2, -16); ctx.bezierCurveTo(-1, -8, 4, -10, 4, -15); ctx.bezierCurveTo(12, -4, 14, 6, 0, 15); ctx.fillStyle = '#7f1d1d'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); ctx.fillStyle = '#fecaca'; ctx.beginPath(); ctx.moveTo(0, 10); ctx.bezierCurveTo(-6, 4, -2, -2, 1, -6); ctx.bezierCurveTo(3, 0, 6, 3, 0, 10); ctx.fill(); }
         ctx.restore();
       }
+      // точка «Контроля»: круг на земле, цвет владельца, дуга захвата
+      if (g.control) drawControlPoint(ctx, g.control, now, mode, players0(g));
       // турели: тумба, ствол, кольцо владельца, прогресс захвата, полоска прочности
       for (const tr of g.turrets || []) drawTurret(ctx, tr, now, g.elapsed || 0, mode);
       // мины: тёмный диск с мигающим огоньком (жёлтый — взводится, красный — готова)
@@ -588,7 +683,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         if (!p.alive) {
           // остов: обгоревший корпус с тонким дымом и отсчётом возрождения
           ctx.save(); ctx.translate(pp.x, pp.y); drawTankShadow(ctx, p.radius || 40, pp.angle);
-          drawTankModel(ctx, p.tankId, p.radius || 40, pp.angle, pp.turret, color, { dead: true, t: now, detail: 1 }); ctx.restore();
+          drawTankModel(ctx, p.tankId, p.radius || 40, pp.angle, pp.turret, color, { dead: true, t: now, detail: 1, camo: p.camo || null }); ctx.restore();
           const lastS = fx.lastSmoke.get(p.id) || 0;
           if (now - lastS > 260) { fx.lastSmoke.set(p.id, now); fx.parts.push({ x: pp.x + (Math.random() - 0.5) * 20, y: pp.y, vx: 0, vy: -30 - Math.random() * 20, life: 1.4, max: 1.4, size: 10, color: '#555', kind: 'smoke' }); }
           if (p.respawnIn > 0) {
@@ -611,8 +706,13 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         const namePx = Math.max(14, r * 0.5, 13 / s), bh = Math.max(7, 4 / s), bw = Math.max(r * 2.4, 54 / s);
         const ny = r + 14 / s + bh;
         ctx.font = `700 ${namePx}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(p.nickname, pp.x + 1, pp.y - ny - 1);
-        ctx.fillStyle = color; ctx.fillText(p.nickname, pp.x, pp.y - ny - 2);
+        // баунти: корона над единоличным лидером; серия — огонёк с числом
+        const leaderId = leaderOf(players, gameMode);
+        const label = p.nickname;
+        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(label, pp.x + 1, pp.y - ny - 1);
+        ctx.fillStyle = color; ctx.fillText(label, pp.x, pp.y - ny - 2);
+        if (leaderId != null && p.id === leaderId) { ctx.font = `${Math.round(namePx * 0.9)}px ${CANVAS_FONT}`; ctx.fillText('👑', pp.x + label.length * namePx * 0.3 + 10 / s, pp.y - ny - 2); }
+        if ((p.streak || 0) >= 3) { ctx.font = `800 ${Math.round(namePx * 0.85)}px ${CANVAS_FONT}`; ctx.fillStyle = (p.streak || 0) >= 5 ? '#fb923c' : '#facc15'; ctx.fillText(`🔥${p.streak}`, pp.x - label.length * namePx * 0.3 - 10 / s, pp.y - ny - 2); }
         const frac = Math.max(0, Math.min(1, p.hp / p.maxHp));
         ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(ctx, pp.x - bw / 2, pp.y - r - 12 / s, bw, bh, 3.5); ctx.fill();
         const hg = ctx.createLinearGradient(pp.x - bw / 2, 0, pp.x + bw / 2, 0);
@@ -649,7 +749,9 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
 
   const players = cur?.players || [];
   const mode = cur?.settings?.mode || 'ffa';
-  const sorted = [...players].sort((x, y) => y.kills - x.kills || (y.hp / y.maxHp) - (x.hp / x.maxHp));
+  const gameMode: string = cur?.gameMode || 'deathmatch';
+  const scoreOf = (p: any) => gameMode === 'control' ? Math.floor(p.points || 0) : gameMode === 'armsrace' ? (p.armsLevel || 0) * 1000 + (p.kills || 0) : p.kills;
+  const sorted = [...players].sort((x, y) => scoreOf(y) - scoreOf(x) || (y.hp / y.maxHp) - (x.hp / x.maxHp));
   const leader = sorted[0];
   const status = cur?.status;
   const roomName = roomRef.current?.name || roomRef.current?.title;
@@ -659,10 +761,10 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       <canvas ref={canvasRef} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }} />
       {/* верх: таймер и режим */}
       <div style={{ position: 'absolute', top: 14, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 14 }}>
-        <div className="lg lg--quiet" style={{ padding: '8px 22px', borderRadius: 999, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(10,14,22,0.6)', fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: (cur?.timeLeft ?? 99) <= 10 && status === 'playing' ? '#f87171' : '#fff' }}>
-          {status === 'countdown' ? 'Подготовка' : fmtTime(cur?.timeLeft ?? 0)}
+        <div className="lg lg--quiet" style={{ padding: '8px 22px', borderRadius: 999, border: `1px solid ${cur?.suddenDeath ? 'rgba(248,113,113,0.6)' : cur?.finalMinute ? 'rgba(251,146,60,0.5)' : 'rgba(255,255,255,0.14)'}`, background: 'rgba(10,14,22,0.6)', fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: cur?.suddenDeath ? '#f87171' : cur?.finalMinute ? '#fb923c' : (cur?.timeLeft ?? 99) <= 10 && status === 'playing' ? '#f87171' : '#fff' }}>
+          {status === 'countdown' ? 'Подготовка' : fmtTime(cur?.timeLeft ?? 0)}{cur?.suddenDeath && status === 'playing' ? ' ☠' : cur?.finalMinute && status === 'playing' ? ' ×2' : ''}
         </div>
-        <div style={{ fontSize: 16, opacity: 0.75 }}>{mode === 'teams' ? 'Команды' : 'Каждый за себя'} · {cur?.map?.name || ''}{cur?.weather ? ` · ${WEATHER[cur.weather as keyof typeof WEATHER]?.label || ''}` : ''}{roomName ? ` · ${roomName}` : ''}</div>
+        <div style={{ fontSize: 16, opacity: 0.75 }}>{GAME_MODES.find(m => m.id === (cur?.gameMode || 'deathmatch'))?.name || ''} · {mode === 'teams' ? 'Команды' : 'Каждый за себя'} · {cur?.map?.name || ''}{cur?.weather ? ` · ${WEATHER[cur.weather as keyof typeof WEATHER]?.label || ''}` : ''}{roomName ? ` · ${roomName}` : ''}</div>
       </div>
       {/* лента убийств */}
       <div style={{ position: 'absolute', top: 70, left: 18, display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -679,14 +781,14 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       </div>
       {/* таблица */}
       <div className="lg lg--quiet" style={{ position: 'absolute', top: 70, right: 12, padding: '8px 12px', borderRadius: 14, background: 'rgba(10,14,22,0.78)', border: '1px solid rgba(255,255,255,0.14)', minWidth: 0 }}>
-        <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 6, letterSpacing: 1 }}>ТАБЛИЦА · K / D</div>
+        <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 6, letterSpacing: 1 }}>{gameMode === 'control' ? 'ТАБЛИЦА · ОЧКИ ТОЧКИ' : gameMode === 'armsrace' ? 'ТАБЛИЦА · СТУПЕНЬ / K' : 'ТАБЛИЦА · K / D'}</div>
         {sorted.map((p: any) => {
           const def = tankById(p.tankId);
           return (
             <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', opacity: p.alive ? 1 : 0.55 }}>
               <span style={{ width: 10, height: 10, borderRadius: 3, background: tankColor(p, mode), boxShadow: p.id === leader?.id ? '0 0 10px #facc15' : 'none' }} />
               <span style={{ flex: 1, fontWeight: 700, fontSize: 17, whiteSpace: 'nowrap' }} title={def?.name || p.tankId}>{p.id === leader?.id ? '👑 ' : ''}{p.nickname}</span>
-              <span style={{ opacity: 0.7, fontSize: 13, width: 28, textAlign: 'right' }}>{p.captures ? `⚑${p.captures}` : ''}</span>
+              <span style={{ opacity: 0.7, fontSize: 13, width: 28, textAlign: 'right' }}>{gameMode === 'control' ? `◉${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆${p.armsLevel || 0}` : p.captures ? `⚑${p.captures}` : ''}</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 17, width: 56, textAlign: 'right' }}>{p.kills} / {p.deaths}</span>
             </div>
           );
@@ -695,7 +797,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       {/* баннер убийства */}
       {banner && Date.now() - banner.at < 2200 && (
         <div key={banner.at} style={{ position: 'absolute', top: 120, left: '50%', transform: 'translateX(-50%)', padding: '10px 26px', borderRadius: 999, background: 'rgba(10,14,22,0.78)', border: '1px solid rgba(250,204,21,0.4)', fontSize: 22, fontWeight: 800, color: banner.color, whiteSpace: 'nowrap', animation: 'tanks-banner 2.2s ease-out both' }}>
-          💥 {banner.text}
+          {banner.icon} {banner.text}
           <style>{`@keyframes tanks-banner{from{transform:translate(-50%,-16px);opacity:0}12%{transform:translate(-50%,0);opacity:1}80%{opacity:1}to{opacity:0}}`}</style>
         </div>
       )}
@@ -748,21 +850,24 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(4,7,12,0.55)' }}>
           <div className="lg" style={{ padding: '28px 40px', borderRadius: 22, background: 'rgba(10,14,22,0.8)', border: '1px solid rgba(255,255,255,0.16)', minWidth: 520, textAlign: 'center' }}>
             <div style={{ fontFamily: 'var(--tv-font-display, Georgia), serif', fontSize: 40, marginBottom: 12 }}>Бой окончен</div>
+            {cur?.result?.reason === 'sudden_death' && <div style={{ fontSize: 16, opacity: 0.7, marginTop: -8, marginBottom: 8 }}>Решено во внезапной смерти</div>}
+            {cur?.result?.winnerUserId != null && mode !== 'teams' && <div style={{ fontSize: 24, color: '#facc15', fontWeight: 800, marginBottom: 10 }}>🏆 Победитель — {players.find((p: any) => p.userId === cur.result.winnerUserId)?.nickname || ''}</div>}
+            {cur?.result?.reason === 'armsrace' && <div style={{ fontSize: 16, opacity: 0.7, marginBottom: 8 }}>Фраг на «Громе» завершает гонку</div>}
             {mode === 'teams' && (
               <div style={{ fontSize: 22, color: cur?.result?.winnerTeam === 'red' ? '#ef4444' : cur?.result?.winnerTeam === 'blue' ? '#3b82f6' : '#facc15', fontWeight: 800, marginBottom: 10 }}>
                 {cur?.result?.winnerTeam ? (cur.result.winnerTeam === 'red' ? 'Победила Красная команда' : 'Победила Синяя команда') : 'Ничья между командами'}
               </div>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr repeat(4, auto)', gap: '6px 18px', alignItems: 'center', fontSize: 20, marginTop: 8, textAlign: 'left' }}>
-              <span style={{ opacity: 0.5, fontSize: 13 }}>#</span><span style={{ opacity: 0.5, fontSize: 13 }}>Игрок</span><span style={{ opacity: 0.5, fontSize: 13 }}>Уничтожено</span><span style={{ opacity: 0.5, fontSize: 13 }}>Смертей</span><span style={{ opacity: 0.5, fontSize: 13 }}>Урон</span><span style={{ opacity: 0.5, fontSize: 13 }}>Турели</span>
+              <span style={{ opacity: 0.5, fontSize: 13 }}>#</span><span style={{ opacity: 0.5, fontSize: 13 }}>Игрок</span><span style={{ opacity: 0.5, fontSize: 13 }}>{gameMode === 'control' ? 'Очки точки' : gameMode === 'armsrace' ? 'Ступень' : 'Уничтожено'}</span><span style={{ opacity: 0.5, fontSize: 13 }}>Смертей</span><span style={{ opacity: 0.5, fontSize: 13 }}>Урон</span><span style={{ opacity: 0.5, fontSize: 13 }}>{gameMode === 'control' ? 'Фраги' : 'Турели'}</span>
               {sorted.map((p: any, i: number) => (
                 <React.Fragment key={p.id}>
                   <span style={{ fontSize: 24 }}>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`}</span>
                   <span style={{ color: tankColor(p, mode), fontWeight: 800 }}>{p.nickname} <span style={{ opacity: 0.55, fontWeight: 400, fontSize: 14 }}>{tankById(p.tankId)?.name}</span></span>
-                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.kills}</span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{gameMode === 'control' ? `◉ ${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆ ${p.armsLevel || 0}` : p.kills}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.deaths}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.dmg ?? 0}</span>
-                  <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 15 }}>⚑ {p.captures ?? 0}</span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 15 }}>{gameMode === 'control' ? p.kills : `⚑ ${p.captures ?? 0}`}</span>
                 </React.Fragment>
               ))}
             </div>

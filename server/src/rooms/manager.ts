@@ -803,6 +803,21 @@ export function broadcastMatchUpdate(
           reason === 'match_play' ? 'за участие'
             : reason === 'match_win' ? 'за победу'
             : reason === 'match_draw' ? 'за ничью'
+            : reason === 'tanks_kill' ? 'за уничтожения'
+            : reason === 'tanks_damage' ? 'за урон (на каждые 100)'
+            : reason === 'tanks_capture' ? 'за захваты турелей'
+            : reason === 'tanks_turret_kill' ? 'за убийства турелью'
+            : reason === 'tanks_place_2' ? 'за 2-е место'
+            : reason === 'tanks_place_3' ? 'за 3-е место'
+            : reason === 'tanks_first_blood' ? 'за первую кровь'
+            : reason === 'tanks_streak' ? 'за серию убийств'
+            : reason === 'tanks_leader_kill' ? 'за убийство лидера'
+            : reason === 'tanks_revenge' ? 'за месть'
+            : reason === 'tanks_ricochet_kill' ? 'за убийство рикошетом'
+            : reason === 'tanks_ram_kill' ? 'за убийство тараном'
+            : reason === 'tanks_mine_kill' ? 'за убийство миной'
+            : reason === 'tanks_accuracy' ? 'за меткую стрельбу'
+            : reason === 'tanks_point' ? 'за владение точкой'
             : reason;
         io.to(`user:${rw.userId}`).emit('notification', {
           type: 'reward', amount: rw.currency,

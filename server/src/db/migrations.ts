@@ -838,4 +838,23 @@ export function ensureAlterMigrations(db: any): void {
     tank_id TEXT NOT NULL,
     updated_at INTEGER NOT NULL
   )`);
+  // Карьера в «Танках»: накопительная статистика за все бои (для наград и достижений).
+  // last_match_id — последний учтённый бой: повторный расчёт того же матча ничего не дублирует.
+  db.exec(`CREATE TABLE IF NOT EXISTS tank_career (
+    user_id INTEGER PRIMARY KEY,
+    matches INTEGER NOT NULL DEFAULT 0,
+    wins INTEGER NOT NULL DEFAULT 0,
+    kills INTEGER NOT NULL DEFAULT 0,
+    deaths INTEGER NOT NULL DEFAULT 0,
+    damage INTEGER NOT NULL DEFAULT 0,
+    points INTEGER NOT NULL DEFAULT 0,
+    captures INTEGER NOT NULL DEFAULT 0,
+    turrets_destroyed INTEGER NOT NULL DEFAULT 0,
+    best_streak INTEGER NOT NULL DEFAULT 0,
+    ricochet_kills INTEGER NOT NULL DEFAULT 0,
+    mine_kills INTEGER NOT NULL DEFAULT 0,
+    ram_kills INTEGER NOT NULL DEFAULT 0,
+    last_match_id INTEGER,
+    updated_at INTEGER NOT NULL
+  )`);
 }

@@ -4,6 +4,7 @@
 
 import { db, now } from '../db/db.ts';
 import { achRarityByCode } from './defs.ts';
+import { ensureTanksAchievementsSeed } from './tanksSeed.ts';
 
 interface AchSeed {
   code: string;
@@ -136,4 +137,10 @@ export function ensureAchievementsSeed(): void {
         .run(achId, rarity.defaultReward);
     }
   }
+}
+
+/** Все сиды достижений («Тайна горного аула» + «Танки») — вызывается при старте сервера */
+export function ensureAllAchievementsSeed(): void {
+  ensureAchievementsSeed();
+  ensureTanksAchievementsSeed();
 }

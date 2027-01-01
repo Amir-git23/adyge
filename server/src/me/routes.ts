@@ -368,12 +368,18 @@ meRouter.get('/dashboard', requireAuth, (req, res) => {
                 THEN (SELECT COALESCE(matches_played,0) FROM profile_stats WHERE user_id = ? AND game_module_id = COALESCE(a.condition_game_module_id, 'global'))
                 WHEN a.condition_type = 'wins'
                 THEN (SELECT COALESCE(wins,0) FROM profile_stats WHERE user_id = ? AND game_module_id = COALESCE(a.condition_game_module_id, 'global'))
+                WHEN a.condition_type LIKE 'tanks_%'
+                THEN (SELECT COALESCE(CASE a.condition_type
+                        WHEN 'tanks_kills' THEN kills WHEN 'tanks_captures' THEN captures WHEN 'tanks_turrets' THEN turrets_destroyed
+                        WHEN 'tanks_ricochet_kills' THEN ricochet_kills WHEN 'tanks_mine_kills' THEN mine_kills WHEN 'tanks_ram_kills' THEN ram_kills
+                        WHEN 'tanks_wins' THEN wins WHEN 'tanks_matches' THEN matches ELSE 0 END, 0)
+                      FROM tank_career WHERE user_id = ?)
                 ELSE 0 END as progress
     FROM achievements a
     LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.user_id = ?
     WHERE a.active = 1 AND ua.achievement_id IS NULL
     ORDER BY a.id LIMIT 1
-  `).get(userId, userId, userId) as any;
+  `).get(userId, userId, userId, userId) as any;
 
   const allUsersRatings = db.prepare(`SELECT user_id, AVG(rating) as r FROM profile_stats WHERE game_module_id != 'global' GROUP BY user_id ORDER BY r DESC`).all() as any[];
   const myIdx = allUsersRatings.findIndex(x => x.user_id === userId);

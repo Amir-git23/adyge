@@ -14,8 +14,8 @@ export function startTanksMock(): () => void {
   const tanks = ['aslan', 'veter', 'shtorm', 'sokol', 'nart', 'grom', 'aslan', 'veter'];
   const names = ['Аслан', 'Нарт', 'Тамара', 'Марьян', 'Бэда', 'Къэрал', 'Джэгу', 'Адыиф'];
   const state: TanksState = createTanksState(
-    Array.from({ length: n }, (_, i) => ({ userId: 100 + i, nickname: names[i], loadout: { tankId: tanks[i], upgrades: { engine: i % 3, armor: i % 2, gun: 0, reload: 0 } } })),
-    { mode, durationS: 180, powerups: true, mapId: Number(params.get('map')) || 0, weather: params.get('weather') || 'auto' }, 7,
+    Array.from({ length: n }, (_, i) => ({ userId: 100 + i, nickname: names[i], loadout: { tankId: tanks[i], upgrades: { engine: i % 3, armor: i % 2, gun: 0, reload: 0 }, camo: i % 3 === 1 ? { pattern: 'tiger', colors: ['#1f2937', '#d97706', '#111827'] } as any : i % 3 === 2 ? { pattern: 'winter', colors: ['#e5e7eb', '#94a3b8'] } as any : null } })),
+    { mode, durationS: Number(params.get('dur')) || 180, powerups: true, mapId: Number(params.get('map')) || 0, weather: params.get('weather') || 'auto', gameMode: params.get('gm') || 'deathmatch' }, 7,
   );
   tanksFeed.reset();
   let alive = true;
@@ -42,7 +42,8 @@ export function startTanksMock(): () => void {
       const drop = Math.sin(state.elapsed * 0.5 + p.id) > 0.997 ? (p.mines > 0 ? 'mine' : 'smoke') : null;
       // к ближайшей нейтральной или чужой турели, если она рядом
       const tr = state.turrets.find(q => q.alive && q.ownerId !== p.id && Math.hypot(q.x - p.x, q.y - p.y) < 320);
-      const mvx = tr ? (tr.x - p.x) / 320 : mx / m * Math.min(1, m), mvy = tr ? (tr.y - p.y) / 320 : my / m * Math.min(1, m);
+      const cp = state.control && (state.control.holder !== `p:${p.id}` || true) && Math.hypot(state.control.x - p.x, state.control.y - p.y) > 60 ? state.control : null;
+      const mvx = cp ? (cp.x - p.x) / 320 : tr ? (tr.x - p.x) / 320 : mx / m * Math.min(1, m), mvy = cp ? (cp.y - p.y) / 320 : tr ? (tr.y - p.y) / 320 : my / m * Math.min(1, m);
       p.input = { move: { x: mvx, y: mvy }, aim, fire, ability, drop, ammo: p.ammoSel };
       p.lastInputAt = state.elapsed;
     }
@@ -50,8 +51,9 @@ export function startTanksMock(): () => void {
     const t = state.elapsed;
     tanksFeed.push({
       game: 'tanks', status: state.status, settings: state.settings, arena: state.arena, map: state.map, obstacles: state.obstacles, obstaclesVersion: state.obstaclesVersion,
-      zones: state.zones, weather: state.weather,
-      players: state.players.map(p => ({ id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, x: p.x, y: p.y, angle: p.angle, turret: p.turret, hp: p.hp, maxHp: p.stats.hp, alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - t), shield: p.shieldUntil, boost: p.boostUntil, guard: p.guardUntil, rage: p.rageUntil, dash: p.dashUntil, fastReload: p.fastReloadUntil, sniper: p.sniperUntil, ammo: p.ammoSel, flash: p.flash, radius: p.stats.radius, kills: p.score.kills, deaths: p.score.deaths, captures: p.score.captures })),
+      zones: state.zones, weather: state.weather, gameMode: state.gameMode, finalMinute: state.finalMinute, suddenDeath: state.suddenDeath, result: state.result,
+      control: state.control ? { x: state.control.x, y: state.control.y, r: state.control.r, holder: state.control.holder, capturer: state.control.capturer, progress: Math.round(state.control.progress / 2.5 * 100) / 100 } : null,
+      players: state.players.map(p => ({ id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, x: p.x, y: p.y, angle: p.angle, turret: p.turret, hp: p.hp, maxHp: p.stats.hp, alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - t), shield: p.shieldUntil, boost: p.boostUntil, guard: p.guardUntil, rage: p.rageUntil, dash: p.dashUntil, fastReload: p.fastReloadUntil, sniper: p.sniperUntil, ammo: p.ammoSel, flash: p.flash, radius: p.stats.radius, cls: p.cls, kills: p.score.kills, deaths: p.score.deaths, captures: p.score.captures, streak: p.score.streak, bestStreak: p.score.bestStreak, points: p.score.points, armsLevel: p.armsLevel, camo: p.camo || null })),
       shells: state.shells, powerups: state.powerups,
       mines: state.mines.map(m => ({ id: m.id, ownerId: m.ownerId, x: m.x, y: m.y, armed: t - m.placedAt >= 1 })),
       smokes: state.smokes, turrets: state.turrets.map(tr => ({ id: tr.id, x: tr.x, y: tr.y, hp: tr.hp, maxHp: 220, alive: tr.alive, respawnIn: tr.alive ? 0 : Math.max(0, tr.respawnAt - t), ownerId: tr.ownerId, team: tr.team, angle: tr.angle, capture: tr.capture / 2.5, capturer: tr.capturer })),

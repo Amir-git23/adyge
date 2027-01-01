@@ -129,7 +129,8 @@ console.log('== Реальное время: вход и тик ==')
     M.tickRealtimeMatches();
     ok('пауза замораживает бой', match.state.players[0].x === x && sent.length === 0);
     match.paused = false;
-    // конец боя: ставим время
+    // конец боя: ставим время; счёт не вничью (иначе бой уйдёт во внезапную смерть)
+    match.state.players[0].score.kills = 3;
     match.state.elapsed = match.state.settings.durationS - 0.01;
     M.tickRealtimeMatches();
     ok('конец боя: game:finished с итогами', match.state.status === 'finished' && sent.some(([ev, p]) => ev === 'game:finished' && Array.isArray(p.results) && p.results.length === 2 && typeof p.results[0].stats.kills === 'number'));

@@ -7,8 +7,8 @@
 import crypto from 'node:crypto';
 import type { GameModule, PlayerInfo, GameEvent, MatchResult } from '../../shared/src/index.ts';
 import {
-  createTanksState, advance, setInput, standings, isFinished, MAX_INPUT_RATE_HZ, mergeSettings, MAPS, WEATHER,
-  type TanksState, type TanksEvent, type Tank, type Mode, type UpgradesMode,
+  createTanksState, advance, setInput, standings, isFinished, MAX_INPUT_RATE_HZ, mergeSettings, MAPS, WEATHER, GAME_MODES,
+  type TanksState, type TanksEvent, type Tank, type Mode, type UpgradesMode, type GameMode,
 } from './engine.ts';
 import { normalizeLoadout, abilityOfClass, type TankDef, type Loadout } from './catalog.ts';
 
@@ -22,7 +22,7 @@ const WEATHER_OPTIONS = [
 const MOD: GameModule = {
   id: 'tanks',
   name: 'Танки',
-  version: '2.0.0',
+  version: '3.0.0',
   minPlayers: 2,
   maxPlayers: 8,
 
@@ -38,12 +38,20 @@ const MOD: GameModule = {
     powerups: { type: 'boolean', default: true, label: 'Бонусы на поле (аптечка, ускорение, мины, дым, снаряды, ярость)' },
     mapId: { type: 'number', default: 0, label: `Карта (0–${MAPS.length - 1}: ${MAPS.map(m => m.name).join(', ')})` },
     weather: { type: 'select', default: 'auto', label: 'Погода', options: WEATHER_OPTIONS },
+    gameMode: { type: 'select', default: 'deathmatch', label: 'Режим боя', options: GAME_MODES.map(g => ({ value: g.id, label: g.name, hint: g.hint })) },
   },
 
-  /** Проверка перед стартом: команды — только с чётным числом игроков */
+  /** Проверка перед стартом: команды — только с чётным числом игроков, дуэль — ровно двое */
   validateStart(players, options) {
-    if (mergeSettings(options).mode === 'teams' && players.length % 2 !== 0) {
+    const st = mergeSettings(options);
+    if (st.mode === 'teams' && players.length % 2 !== 0) {
       return 'Для режима «Команды» нужно чётное число игроков';
+    }
+    if (st.gameMode === 'duel' && players.length !== 2) {
+      return 'Для «Дуэли» нужно ровно два игрока';
+    }
+    if (st.gameMode === 'lastman' && st.mode === 'teams') {
+      return '«Последний герой» играется только в режиме «Каждый за себя»';
     }
     return null;
   },
@@ -89,6 +97,11 @@ const MOD: GameModule = {
       obstaclesVersion: state.obstaclesVersion,
       zones: state.zones,
       weather: state.weather,
+      gameMode: state.gameMode,
+      finalMinute: state.finalMinute,
+      suddenDeath: state.suddenDeath,
+      result: state.result,
+      control: state.control ? { x: state.control.x, y: state.control.y, r: state.control.r, holder: state.control.holder, capturer: state.control.capturer, progress: r2(state.control.progress / 2.5) } : null,
       players: state.players.map(p => publicTank(p, t)),
       shells: state.shells.map(s => ({ id: s.id, ownerId: s.ownerId, x: r1(s.x), y: r1(s.y), vx: s.vx, vy: s.vy, life: s.life, kind: s.kind, bounces: s.bounces })),
       powerups: state.powerups.map(p => ({ id: p.id, kind: p.kind, x: r1(p.x), y: r1(p.y) })),
@@ -121,6 +134,10 @@ const MOD: GameModule = {
       weather: state.weather,
       map: { id: state.map.id, name: state.map.name },
       mode: state.settings.mode,
+      gameMode: state.gameMode,
+      finalMinute: state.finalMinute,
+      suddenDeath: state.suddenDeath,
+      control: state.control ? { x: state.control.x, y: state.control.y, r: state.control.r, holder: state.control.holder, progress: r2(state.control.progress / 2.5) } : null,
       // свой танк — целиком (для полоски HP, перезарядки, отсчёта возрождения)
       tank: me ? {
         ...publicTank(me, t), respawnIn: me.alive ? 0 : Math.max(0, me.respawnAt - t), reload: me.reloadLeft, reloadTotal: me.stats.reload,
@@ -129,12 +146,15 @@ const MOD: GameModule = {
         ability: ab ? { kind: ab.kind, name: ab.name, short: ab.short, icon: ab.icon, cooldown: ab.cooldown, readyIn: Math.max(0, me.abilityReadyAt - t), activeUntil: abilityActiveUntil(me) } : null,
       } : null,
       // таблица — компактно
-      board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)), c: p.score.captures })),
+      board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)), c: p.score.captures, pts: Math.floor(p.score.points), lvl: p.armsLevel })),
       killFeed: state.killFeed.slice(0, 4),
     };
   },
 
   isFinished,
+  /** Турнир: победа стола — 3, ничья — 1, поражение — 0; в «Сетке на вылет» выживает только победитель стола */
+  tournament: { winPoints: 3, drawPoints: 1, lossPoints: 0 },
+
   getResults(state: TanksState): MatchResult[] {
     if (!isFinished(state)) return [];
     const st = standings(state);
@@ -142,13 +162,22 @@ const MOD: GameModule = {
       const row = st.find(s => s.userId === p.userId)!;
       return {
         userId: p.userId, place: row.place, draw: row.draw, score: row.score,
-        stats: { kills: row.kills, deaths: row.deaths, damage: row.damage, accuracy: Math.round(row.accuracy * 100), tank: p.tankId, mode: state.settings.mode, team: state.settings.mode === 'teams' ? p.team : null, captures: row.captures, turrets: row.turrets },
+        stats: resultStats(state, p, row),
       };
     });
   },
 
+  /** Контекст для достижений: места и все показатели игроков (контракт — в awards/achievements) */
   getMatchContext(state: TanksState) {
-    return { gameModuleId: 'tanks', mode: state.settings.mode, winnerTeam: state.result?.winnerTeam ?? null, durationS: state.settings.durationS };
+    const st = standings(state);
+    return {
+      gameModuleId: 'tanks', mode: state.settings.mode, gameMode: state.gameMode,
+      winnerTeam: state.result?.winnerTeam ?? null, durationS: state.settings.durationS,
+      players: state.players.map(p => {
+        const row = st.find(s => s.userId === p.userId)!;
+        return { userId: p.userId, place: row.place, draw: row.draw, ...resultStats(state, p, row) };
+      }),
+    };
   },
 };
 
@@ -160,18 +189,33 @@ function abilityActiveUntil(p: Tank): number {
   return Math.max(p.dashUntil, p.fastReloadUntil, p.guardUntil, p.sniperUntil);
 }
 
+/** Показатели игрока для итогов: экономика, награды и достижения читают именно эти поля */
+function resultStats(state: TanksState, p: Tank, row: ReturnType<typeof standings>[number]) {
+  return {
+    kills: row.kills, deaths: row.deaths, damage: row.damage, accuracy: Math.round(row.accuracy * 100),
+    shots: p.score.shots, hits: p.score.hits,
+    tank: p.tankId, mode: state.settings.mode, gameMode: state.gameMode, team: state.settings.mode === 'teams' ? p.team : null,
+    captures: row.captures, turrets: row.turrets,
+    bestStreak: p.score.bestStreak, firstBlood: p.score.firstBlood, leaderKills: p.score.leaderKills, revenges: p.score.revenges,
+    ricochetKills: p.score.ricochetKills, mineKills: p.score.mineKills, ramKills: p.score.ramKills, turretKills: p.score.turretKills,
+    survived: state.gameMode === 'lastman' ? (p.alive ? 1 : 0) : 0,
+    points: Math.floor(p.score.points), armsLevel: p.armsLevel,
+  };
+}
+
 /** Публичный танк: без входа игрока (его знает только сервер) и без служебных полей */
 function publicTank(p: Tank, elapsed: number) {
   return {
-    id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId,
+    id: p.id, userId: p.userId, nickname: p.nickname, team: p.team, tankId: p.tankId, camo: p.camo || null, armsLevel: p.armsLevel,
     x: r1(p.x), y: r1(p.y), angle: p.angle, turret: p.turret, vx: r1(p.vx), vy: r1(p.vy),
     hp: Math.max(0, Math.round(p.hp * 10) / 10), maxHp: p.stats.hp,
     alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - elapsed), shield: p.shieldUntil, boost: p.boostUntil,
     guard: p.guardUntil, rage: p.rageUntil, dash: p.dashUntil, fastReload: p.fastReloadUntil, sniper: p.sniperUntil, ammo: p.ammoSel,
     flash: p.flash, radius: p.stats.radius, cls: p.cls,
     kills: p.score.kills, deaths: p.score.deaths, dmg: Math.round(p.score.damage), captures: p.score.captures,
+    streak: p.score.streak, bestStreak: p.score.bestStreak, points: r1(p.score.points),
   };
 }
 
 export default MOD;
-export type { Mode, UpgradesMode };
+export type { Mode, UpgradesMode, GameMode };

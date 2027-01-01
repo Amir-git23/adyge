@@ -10,7 +10,8 @@
  *
  * Одна и та же отрисовка работает на ТВ, в гараже на телефоне и в карточках админки.
  */
-import { shade, withAlpha } from './mapArt.ts';
+import { seeded, shade, withAlpha } from './mapArt.ts';
+import type { CamoPattern, CamoSpec } from '../../../games/tanks/catalog.ts';
 
 export interface TankDesign {
   id: string;
@@ -44,6 +45,119 @@ export interface ModelOpts {
   dead?: boolean;
   /** 0 — эскиз для мелких превью, 1 — бой, 2 — крупный план */
   detail?: 0 | 1 | 2;
+  /** камуфляж из гаража: рисунок поверх корпуса, цвет игрока просвечивает; null — без рисунка */
+  camo?: CamoSpec | null;
+}
+
+// ─── Камуфляж ───────────────────────────────────────────────────────────────────
+
+/** Названия рисунков для интерфейса гаража */
+export const CAMO_PATTERN_LABELS: Record<CamoPattern, string> = {
+  stripes: 'Полосы', spots: 'Пятна', winter: 'Зима', desert: 'Пустыня', forest: 'Лес', digital: 'Цифра', tiger: 'Тигр',
+};
+export const CAMO_PATTERNS: ReadonlyArray<{ pattern: CamoPattern; label: string }> = (['stripes', 'spots', 'winter', 'desert', 'forest', 'digital', 'tiger'] as CamoPattern[])
+  .map(pattern => ({ pattern, label: CAMO_PATTERN_LABELS[pattern] }));
+
+const HEX = /^#[0-9a-f]{6}$/i;
+/** Только корректные цвета (#rrggbb, 2–4 шт.) — иначе рисунок не рисуем */
+function camoColors(camo: CamoSpec): string[] | null {
+  const cs = Array.isArray(camo?.colors) ? camo.colors.filter(c => typeof c === 'string' && HEX.test(c)).slice(0, 4) : [];
+  return cs.length >= 2 ? cs : null;
+}
+/** Рисунок одного камуфляжа всегда одинаков: seed из его имени и цветов */
+function camoSeed(camo: CamoSpec): number {
+  const s = `${camo.pattern}:${Array.isArray(camo.colors) ? camo.colors.join(',') : ''}`;
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return h >>> 0;
+}
+
+/**
+ * Рисунок камуфляжа по площади [-1.1r .. 1.1r]² в координатах корпуса (тот же масштаб, что и корпус
+ * машины). Вызывающий сам ограничивает рисунок контуром (clip) — корпус или квадратик-образец в гараже.
+ * Полупрозрачно (0.55), поэтому цвет игрока остаётся виден. Детерминирован: случайность — от seed.
+ */
+export function drawCamoOverlay(ctx: CanvasRenderingContext2D, r: number, camo: CamoSpec, seed = 1): void {
+  const cs = camoColors(camo);
+  if (!cs || !(r > 0)) return;
+  const rnd = seeded(seed);
+  const a0 = typeof ctx.globalAlpha === 'number' && ctx.globalAlpha >= 0 ? ctx.globalAlpha : 1;
+  ctx.globalAlpha = a0 * 0.55;
+  const X = 1.1 * r;
+  switch (camo.pattern) {
+    case 'stripes': {
+      // косые полосы
+      const w = 0.26 * r;
+      ctx.save(); ctx.rotate(-Math.PI / 4);
+      for (let x = -2.2 * r, i = 0; x < 2.2 * r; x += w, i++) { ctx.fillStyle = cs[i % cs.length]; ctx.fillRect(x, -2.2 * r, w, 4.4 * r); }
+      ctx.restore();
+      break;
+    }
+    case 'spots': {
+      // россыпь овалов
+      for (let i = 0; i < 18; i++) {
+        const rx = (0.11 + rnd() * 0.13) * r, ry = rx * (0.6 + rnd() * 0.5);
+        ctx.fillStyle = cs[Math.floor(rnd() * cs.length)];
+        ctx.beginPath(); ctx.ellipse((rnd() * 2 - 1) * X, (rnd() * 2 - 1) * X, rx, ry, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
+    case 'winter': {
+      // бледная база и белые пятна снега
+      ctx.fillStyle = withAlpha(cs[0], 0.75); ctx.fillRect(-X, -X, 2 * X, 2 * X);
+      ctx.fillStyle = cs[1];
+      for (let i = 0; i < 12; i++) { const rr = (0.14 + rnd() * 0.16) * r; ctx.beginPath(); ctx.ellipse((rnd() * 2 - 1) * X, (rnd() * 2 - 1) * X, rr, rr * (0.6 + rnd() * 0.5), rnd() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
+      break;
+    }
+    case 'desert': {
+      // волны барханов вдоль корпуса
+      const h = 0.3 * r, ph = rnd() * 6;
+      for (let i = -2; i < 4; i++) {
+        const y0 = i * h;
+        ctx.fillStyle = cs[(i + 2) % cs.length];
+        ctx.beginPath(); ctx.moveTo(-X, y0 + Math.sin(ph + i) * 0.06 * r);
+        for (let x = -X; x <= X; x += 0.2 * r) ctx.lineTo(x, y0 + Math.sin(x / r * 3 + ph + i * 1.7) * 0.07 * r);
+        for (let x = X; x >= -X; x -= 0.2 * r) ctx.lineTo(x, y0 + h + Math.sin(x / r * 3 + ph + i * 1.7) * 0.07 * r);
+        ctx.closePath(); ctx.fill();
+      }
+      break;
+    }
+    case 'forest': {
+      // зелёная база, поверх — бурые и тёмно-зелёные кроны
+      ctx.fillStyle = withAlpha(cs[0], 0.8); ctx.fillRect(-X, -X, 2 * X, 2 * X);
+      for (let i = 0; i < 14; i++) {
+        const rr = (0.16 + rnd() * 0.16) * r;
+        ctx.fillStyle = cs[1 + (i % (cs.length - 1))];
+        ctx.beginPath(); ctx.ellipse((rnd() * 2 - 1) * X, (rnd() * 2 - 1) * X, rr, rr * (0.7 + rnd() * 0.4), rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    }
+    case 'digital': {
+      // мелкие квадраты «пиксельного» камуфляжа
+      const s = 0.16 * r;
+      for (let y = -X; y < X; y += s) for (let x = -X; x < X; x += s) {
+        if (rnd() < 0.42) continue;
+        ctx.fillStyle = cs[Math.floor(rnd() * cs.length)];
+        ctx.fillRect(x, y, s, s);
+      }
+      break;
+    }
+    case 'tiger': {
+      // тёмные волнистые полосы поперёк корпуса, рядом — тонкая вторая
+      const wave = (color: string, lw: number, dx: number) => {
+        ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'butt';
+        for (let x = -1.0 * r + dx; x <= 1.1 * r; x += 0.26 * r) {
+          const ph = rnd() * 6;
+          ctx.beginPath();
+          for (let y = -X; y <= X + 0.001; y += 0.1 * r) { const px = x + Math.sin(y / r * 4 + ph) * 0.08 * r; if (y === -X) ctx.moveTo(px, y); else ctx.lineTo(px, y); }
+          ctx.stroke();
+        }
+      };
+      wave(cs[0], 0.1 * r, 0); wave(cs[1] || cs[0], 0.04 * r, 0.09 * r);
+      break;
+    }
+  }
+  ctx.globalAlpha = a0;
 }
 
 const TRACK = '#0e1218';
@@ -61,6 +175,27 @@ function poly(ctx: CanvasRenderingContext2D, pts: Array<[number, number]>): void
 }
 function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2);
+}
+
+/** Контур корпуса модели (путь без заливки): им заливают цвет игрока и обрезают камуфляж */
+type BodyPath = (ctx: CanvasRenderingContext2D, r: number) => void;
+const bodyAslan: BodyPath = (ctx, r) => rrect(ctx, -0.86 * r, -0.5 * r, 1.72 * r, r, 0.14 * r);
+const bodyVeter: BodyPath = (ctx, r) => poly(ctx, [[-0.82 * r, -0.4 * r], [0.42 * r, -0.44 * r], [0.95 * r, 0], [0.42 * r, 0.44 * r], [-0.82 * r, 0.4 * r]]);
+const bodyShtorm: BodyPath = (ctx, r) => rrect(ctx, -0.88 * r, -0.42 * r, 1.76 * r, 0.84 * r, 0.12 * r);
+const bodySokol: BodyPath = (ctx, r) => poly(ctx, [[-0.95 * r, -0.46 * r], [0.3 * r, -0.42 * r], [0.9 * r, 0], [0.3 * r, 0.42 * r], [-0.95 * r, 0.46 * r]]);
+const bodyNart: BodyPath = (ctx, r) => rrect(ctx, -0.82 * r, -0.5 * r, 1.64 * r, r, 0.16 * r);
+const bodyGrom: BodyPath = (ctx, r) => rrect(ctx, -0.84 * r, -0.54 * r, 1.68 * r, 1.08 * r, 0.14 * r);
+
+/** Камуфляж поверх корпуса: рисунок обрезан контуром корпуса; на остове сгорает.
+ *  После restore() текущий путь — не корпус (путь не входит в состояние canvas), поэтому контур строится заново */
+function camoOver(ctx: CanvasRenderingContext2D, r: number, o: ModelOpts, body: BodyPath): void {
+  const camo = o.camo;
+  if (!camo || o.dead) return;
+  ctx.save();
+  body(ctx, r); ctx.clip();
+  drawCamoOverlay(ctx, r, camo, camoSeed(camo));
+  ctx.restore();
+  body(ctx, r);
 }
 
 /** Градиент корпуса со светом из верхнего левого угла экрана (не крутится вместе с машиной) */
@@ -114,8 +249,9 @@ type Hull = (ctx: CanvasRenderingContext2D, r: number, c: string, d: TankDesign,
 const aslan: Hull = (ctx, r, c, d, o, rot) => {
   const dead = !!o.dead, acc = dead ? '#3a3f47' : d.accent;
   track(ctx, -0.9 * r, -0.76 * r, 1.8 * r, 0.27 * r, dead); track(ctx, -0.9 * r, 0.49 * r, 1.8 * r, 0.27 * r, dead);
-  ctx.fillStyle = bodyGrad(ctx, r, rot, c); rrect(ctx, -0.86 * r, -0.5 * r, 1.72 * r, r, 0.14 * r); ctx.fill();
+  ctx.fillStyle = bodyGrad(ctx, r, rot, c); bodyAslan(ctx, r); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = Math.max(1, 0.045 * r); ctx.stroke();
+  camoOver(ctx, r, o, bodyAslan);
   // лобовая плита и золотой шеврон
   ctx.fillStyle = 'rgba(255,255,255,0.13)'; poly(ctx, [[0.5 * r, -0.42 * r], [0.84 * r, -0.32 * r], [0.84 * r, 0.32 * r], [0.5 * r, 0.42 * r]]); ctx.fill();
   ctx.strokeStyle = acc; ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -141,8 +277,9 @@ const veter: Hull = (ctx, r, c, d, o, rot) => {
   const dead = !!o.dead, acc = dead ? '#3a3f47' : d.accent;
   wheel(ctx, 0.46 * r, -0.58 * r, 0.19 * r, dead); wheel(ctx, -0.48 * r, -0.58 * r, 0.19 * r, dead); wheel(ctx, 0.46 * r, 0.58 * r, 0.19 * r, dead); wheel(ctx, -0.48 * r, 0.58 * r, 0.19 * r, dead);
   ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.38, 0.6);
-  poly(ctx, [[-0.82 * r, -0.4 * r], [0.42 * r, -0.44 * r], [0.95 * r, 0], [0.42 * r, 0.44 * r], [-0.82 * r, 0.4 * r]]); ctx.fill();
+  bodyVeter(ctx, r); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = Math.max(1, 0.04 * r); ctx.stroke();
+  camoOver(ctx, r, o, bodyVeter);
   // борта в фирменный цвет и полосы ветра
   ctx.fillStyle = withAlpha(acc, dead ? 0.2 : 0.75); ctx.fillRect(-0.74 * r, -0.42 * r, 1.1 * r, 0.07 * r); ctx.fillRect(-0.74 * r, 0.35 * r, 1.1 * r, 0.07 * r);
   if (o.detail !== 0) {
@@ -170,8 +307,9 @@ const veter: Hull = (ctx, r, c, d, o, rot) => {
 const shtorm: Hull = (ctx, r, c, d, o, rot) => {
   const dead = !!o.dead, acc = dead ? '#3a3f47' : d.accent;
   track(ctx, -0.84 * r, 0.5 * r, 1.68 * r, 0.18 * r, dead); track(ctx, -0.84 * r, -0.68 * r, 1.68 * r, 0.18 * r, dead);
-  ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.3, 0.62); rrect(ctx, -0.88 * r, -0.42 * r, 1.76 * r, 0.84 * r, 0.12 * r); ctx.fill();
+  ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.3, 0.62); bodyShtorm(ctx, r); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = Math.max(1, 0.04 * r); ctx.stroke();
+  camoOver(ctx, r, o, bodyShtorm);
   // рваные экраны
   ctx.fillStyle = shade(c, 0.78);
   for (const sg of [-1, 1]) {
@@ -200,8 +338,9 @@ const sokol: Hull = (ctx, r, c, d, o, rot) => {
   const dead = !!o.dead, acc = dead ? '#3a3f47' : d.accent;
   track(ctx, -0.9 * r, 0.44 * r, 1.76 * r, 0.18 * r, dead); track(ctx, -0.9 * r, -0.62 * r, 1.76 * r, 0.18 * r, dead);
   ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.3, 0.6);
-  poly(ctx, [[-0.95 * r, -0.46 * r], [0.3 * r, -0.42 * r], [0.9 * r, 0], [0.3 * r, 0.42 * r], [-0.95 * r, 0.46 * r]]); ctx.fill();
+  bodySokol(ctx, r); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = Math.max(1, 0.04 * r); ctx.stroke();
+  camoOver(ctx, r, o, bodySokol);
   // «оперение» на корме
   if (o.detail !== 0) {
     ctx.strokeStyle = `rgba(255,255,255,${dead ? 0.1 : 0.2})`; ctx.lineWidth = Math.max(0.8, 0.03 * r); ctx.lineCap = 'round';
@@ -231,8 +370,9 @@ const sokol: Hull = (ctx, r, c, d, o, rot) => {
 const nart: Hull = (ctx, r, c, d, o, rot) => {
   const dead = !!o.dead, acc = dead ? '#3a3f47' : d.accent;
   track(ctx, -0.8 * r, 0.64 * r, 1.56 * r, 0.17 * r, dead); track(ctx, -0.8 * r, -0.81 * r, 1.56 * r, 0.17 * r, dead);
-  ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.28, 0.64); rrect(ctx, -0.82 * r, -0.5 * r, 1.64 * r, r, 0.16 * r); ctx.fill();
+  ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.28, 0.64); bodyNart(ctx, r); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = Math.max(1, 0.045 * r); ctx.stroke();
+  camoOver(ctx, r, o, bodyNart);
   // экраны и нож
   ctx.fillStyle = shade(c, 0.82); ctx.fillRect(-0.74 * r, -0.66 * r, 1.42 * r, 0.14 * r); ctx.fillRect(-0.74 * r, 0.52 * r, 1.42 * r, 0.14 * r);
   ctx.fillStyle = dead ? '#3a3f47' : '#9aa6b8'; rrect(ctx, 0.7 * r, -0.44 * r, 0.16 * r, 0.88 * r, 3); ctx.fill();
@@ -268,8 +408,9 @@ const nart: Hull = (ctx, r, c, d, o, rot) => {
 const grom: Hull = (ctx, r, c, d, o, rot) => {
   const dead = !!o.dead;
   track(ctx, -0.8 * r, 0.62 * r, 1.6 * r, 0.19 * r, dead); track(ctx, -0.8 * r, -0.81 * r, 1.6 * r, 0.19 * r, dead);
-  ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.26, 0.64); rrect(ctx, -0.84 * r, -0.54 * r, 1.68 * r, 1.08 * r, 0.14 * r); ctx.fill();
+  ctx.fillStyle = bodyGrad(ctx, r, rot, c, 1.26, 0.64); bodyGrom(ctx, r); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = Math.max(1, 0.045 * r); ctx.stroke();
+  camoOver(ctx, r, o, bodyGrom);
   // полосы на корме
   ctx.lineCap = 'round';
   for (let i = 0; i < 2; i++) { ctx.strokeStyle = `rgba(255,255,255,${dead ? 0.06 : 0.14 - i * 0.05})`; ctx.lineWidth = 0.035 * r; ctx.beginPath(); ctx.moveTo(-0.76 * r, (-0.12 + i * 0.24) * r); ctx.lineTo(-0.6 * r, (-0.12 + i * 0.24) * r); ctx.stroke(); }
@@ -335,7 +476,7 @@ export function drawTankShadow(ctx: CanvasRenderingContext2D, r: number, hullAng
  * Портрет машины для гаража, магазина и админки: корпус смотрит вверх, башня плавно
  * «осматривается» (зависит от t), снизу — мягкое пятно фирменного цвета.
  */
-export function paintTankPortrait(canvas: HTMLCanvasElement, tankId: string, opts: { t?: number; color?: string; sweep?: boolean } = {}): void {
+export function paintTankPortrait(canvas: HTMLCanvasElement, tankId: string, opts: { t?: number; color?: string; sweep?: boolean; camo?: CamoSpec | null } = {}): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const d = tankDesign(tankId);
@@ -355,6 +496,6 @@ export function paintTankPortrait(canvas: HTMLCanvasElement, tankId: string, opt
   ctx.save(); ctx.translate(s * 0.03, s * 0.045); ctx.rotate(-Math.PI / 2);
   ctx.fillStyle = 'rgba(0,0,0,0.45)'; rrect(ctx, -1.0 * r, -0.8 * r, 2.0 * r, 1.6 * r, 0.3 * r); ctx.fill();
   ctx.restore();
-  drawTankModel(ctx, tankId, r, -Math.PI / 2, -Math.PI / 2 + sweep, opts.color || d.house, { t, detail: 2 });
+  drawTankModel(ctx, tankId, r, -Math.PI / 2, -Math.PI / 2 + sweep, opts.color || d.house, { t, detail: 2, camo: opts.camo ?? null });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }

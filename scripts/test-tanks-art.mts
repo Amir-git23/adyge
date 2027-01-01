@@ -113,5 +113,27 @@ console.log('== Машины: модели ==');
   ok('у «Сокола» самый длинный ствол', Math.max(...Object.values(tips)) === tips.sokol, tips);
   ok('стволы разной длины минимум у четырёх машин', new Set(Object.values(tips).map(v => v.toFixed(2))).size >= 4, tips);
 }
+
+console.log('== Машины: камуфляж ==');
+{
+  const specs = C.CAMO_PATTERNS.map((p, i) => ({ pattern: p, colors: ['#2f3a44', '#8d9aa5', '#c9d1d8', '#0b0c10'].slice(0, 2 + (i % 3)) }));
+  ok('семь рисунков с русскими названиями', M.CAMO_PATTERNS.length === 7 && M.CAMO_PATTERNS.every(p => C.CAMO_PATTERNS.includes(p.pattern) && p.label.length > 2), M.CAMO_PATTERNS);
+  for (const t of C.TANK_CATALOG) {
+    let err = '';
+    for (const camo of specs) for (const detail of [0, 1, 2] as const) for (const dead of [false, true]) {
+      try { const ctx = fakeCtx(); ctx.translate(300, 200); M.drawTankModel(ctx, t.id, t.stats.radius, 0.4, -0.2, '#38bdf8', { t: 300, detail, dead, camo }); } catch (e: any) { err = e.message; }
+    }
+    let err2 = '';
+    try { for (const camo of specs) { M.paintTankPortrait(fakeCanvas(220, 220) as any, t.id, { t: 1234, camo }); M.paintTankPortrait(fakeCanvas(220, 220) as any, t.id, { t: 1234, camo: null }); } } catch (e: any) { err2 = e.message; }
+    ok(`${t.name}: с любым камуфляжем машина и портрет рисуются без NaN (остов — без рисунка)`, !err && !err2, err || err2);
+  }
+  // запись вызовов отрисовки: рисунок детерминирован и не пользуется Math.random
+  const rec = () => { const log: string[] = []; const alphas: number[] = []; const state: any = { globalAlpha: 1 }; return { log, alphas, ctx: new Proxy(state, { get(t: any, k: string) { if (k in t) return t[k]; return (...a: unknown[]) => { if (k !== 'save' && k !== 'restore') log.push(k + ':' + a.map(x => typeof x === 'number' ? x.toFixed(3) : String(x)).join(',')); }; }, set(t: any, k: string, v) { if (k === 'globalAlpha') alphas.push(v); t[k] = v; return true; } }) as any }; };
+  const run = (camo: any, seed: number) => { const { log, ctx } = rec(); M.drawCamoOverlay(ctx, 40, camo, seed); return log.join('|'); };
+  ok('рисунок одинаков при том же seed и не зависит от Math.random', specs.every(s => { const a = run(s, 5); const rnd = Math.random; Math.random = () => 0.99; const b = run(s, 5); Math.random = rnd; return a === b && a.length > 0; }));
+  ok('другой seed — другой рисунок (полосы регулярные — не меняются)', specs.filter(s => s.pattern !== 'stripes').every(s => run(s, 5) !== run(s, 6)));
+  ok('без двух корректных цветов рисунок не рисуется', run({ pattern: 'tiger', colors: ['red', '#000000'] }, 1) === '' && run({ pattern: 'tiger', colors: ['#000000'] }, 1) === '' && run(null, 1) === '');
+  ok('рисунок полупрозрачен: alpha 0.55 на время и обратно', specs.every(s => { const { ctx, alphas } = rec(); M.drawCamoOverlay(ctx, 40, s, 1); return alphas.includes(0.55) && ctx.globalAlpha === 1; }));
+}
 console.log(`Итого: ${passed} пройдено, ${failed} провалено; вызовов отрисовки ${calls.n}`);
 process.exit(failed ? 1 : 0);

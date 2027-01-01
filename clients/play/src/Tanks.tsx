@@ -9,11 +9,11 @@ import { toast } from './components/Toast';
 import { tanksFeed } from './tanksFeed';
 import { cardCss } from './screens/ui';
 import {
-  TANK_CATALOG, CLASS_NAMES, CLASS_ABILITY, abilityOfClass, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine,
+  TANK_CATALOG, CLASS_NAMES, CLASS_ABILITY, abilityOfClass, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine, type CamoSpec, type CamoPattern,
 } from '../../../games/tanks/catalog';
 import { POWERUP_INFO, WEATHER, MAPS, type TanksEvent } from '../../../games/tanks/engine';
 import { drawMapPreview, mapSummary } from '../../../shared/src/tanks/mapPreview';
-import { paintTankPortrait, tankDesign } from '../../../shared/src/tanks/models';
+import { paintTankPortrait, tankDesign, drawCamoOverlay, CAMO_PATTERN_LABELS } from '../../../shared/src/tanks/models';
 
 const FFA_COLORS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#fb923c', '#a78bfa', '#f87171', '#2dd4bf'];
 const VIBRATE = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* не поддерживается */ } };
@@ -172,6 +172,17 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
   if (boostLeft > 0) chips.push({ color: '#facc15', text: `⚡ ускорение ${boostLeft.toFixed(1)}` });
   if (sniperLeft > 0) chips.push({ color: '#fde68a', text: '◎ снайперский' });
   if (ammo.sel !== 'std') chips.push({ color: ammo.sel === 'ap' ? '#a5f3fc' : '#fb923c', text: `${ammo.sel === 'ap' ? 'бронебойные' : 'фугасные'} ×${ammo[ammo.sel]}` });
+  // драма матча: серия, финальная минута ×2, внезапная смерть, владение точкой
+  const streak = tank?.streak ?? 0;
+  if (streak >= 3) chips.push({ color: streak >= 5 ? '#fb923c' : '#facc15', text: `🔥 ${streak} подряд` });
+  if (priv?.suddenDeath) chips.push({ color: '#f87171', text: '☠️ смерть решает' });
+  else if (priv?.finalMinute) chips.push({ color: '#fb923c', text: '⏱ фраги ×2' });
+  if (priv?.control) {
+    const h = priv.control.holder as string | null;
+    const mine = h === `p:${tank?.id}` || (mode === 'teams' && h === `team:${tank?.team}`);
+    const who = !h ? 'никто' : h === 'team:red' ? 'красные' : h === 'team:blue' ? 'синие' : mine ? 'вы' : 'соперник';
+    chips.push({ color: !h ? '#e2e8f0' : mine ? '#4ade80' : '#f87171', text: `◉ точка: ${who}${Math.floor(tank?.points ?? 0) ? ` · ${Math.floor(tank?.points ?? 0)}` : ''}` });
+  }
 
   const pulse = (set: (v: Input) => void, clear: (v: Input) => void) => { set(input.current); flush(); setTimeout(() => { clear(input.current); flush(); }, 120); };
   const pressAbility = useCallback(() => pulse(v => { v.ability = true; }, v => { v.ability = false; }), []);
@@ -312,12 +323,65 @@ function fmtTime(s: number) { const t = Math.max(0, Math.ceil(s)); return `${Mat
 
 // ─── Данные гаража ──────────────────────────────────────────────────────────────
 
+export interface GarageCamo {
+  code: string; name: string; pattern: CamoPattern | null; colors: string[];
+  rarityName: string | null; rarityColor: string | null;
+  owned: boolean; equipped: boolean; price: number | null; inShop: boolean;
+}
 export interface GarageData {
   selected: string; balance: number;
   tanks: Array<{ id: string; owned: boolean; selected: boolean; upgrades: Upgrades; acquiredBy: string | null }>;
   details: Array<{ id: string; stats: TankStats; next: Array<{ line: UpgradeLine; level: number; max: number; cost: number }> }>;
+  /** камуфляжи каталога: какие в инвентаре и какой надет */
+  camos?: GarageCamo[];
 }
 export async function loadGarage(): Promise<GarageData> { return api('/api/tanks/garage') as Promise<GarageData>; }
+const NO_CAMOS: GarageCamo[] = [];
+/** Рисунок камуфляжа для портрета и образца или null */
+const camoSpec = (c?: GarageCamo | null): CamoSpec | null => (c && c.pattern && c.colors.length >= 2 ? { pattern: c.pattern, colors: c.colors } : null);
+
+/** Образец камуфляжа 44×44: тот же рисунок, что на корпусе (drawCamoOverlay), на цвете машины */
+function CamoSwatch({ camo, base }: { camo: CamoSpec | null; base: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current; if (!c) return;
+    const ctx = c.getContext('2d'); if (!ctx) return;
+    const W = c.width, h = W / 2, k = 20;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, W);
+    ctx.translate(h, h);
+    ctx.beginPath(); ctx.moveTo(-h + k, -h); ctx.arcTo(h, -h, h, h, k); ctx.arcTo(h, h, -h, h, k); ctx.arcTo(-h, h, -h, -h, k); ctx.arcTo(-h, -h, h, -h, k); ctx.closePath();
+    ctx.fillStyle = base; ctx.fill();
+    if (camo) { ctx.save(); ctx.clip(); drawCamoOverlay(ctx, h, camo, 7); ctx.restore(); return; }
+    // «без камуфляжа» — косая черта
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-h * 0.45, h * 0.45); ctx.lineTo(h * 0.45, -h * 0.45); ctx.stroke();
+  }, [camo, base]);
+  return <canvas ref={ref} width={88} height={88} style={{ width: 44, height: 44, display: 'block', borderRadius: 10 }} aria-hidden />;
+}
+
+/** Кнопка-образец в ряду камуфляжей: надетый — с галкой, не купленный — затемнён с замком */
+function CamoChip({ camo, base, active, onPick }: { camo: GarageCamo | null; base: string; active: boolean; onPick: () => void }) {
+  const locked = !!camo && !camo.owned;
+  const spec = useMemo(() => camoSpec(camo), [camo]);
+  const name = camo ? camo.name : 'Без камуфляжа';
+  return (
+    <button type="button" onClick={onPick} aria-pressed={active} aria-label={camo ? `Камуфляж ${name}` : name} style={{
+      flex: '0 0 68px', padding: '4px 2px 6px', borderRadius: 12, textAlign: 'center', cursor: 'pointer', fontFamily: 'inherit',
+      background: active ? 'rgba(34,211,238,0.12)' : 'var(--card-bg)', color: 'var(--text)',
+      border: `2px solid ${active ? 'var(--accent)' : camo?.rarityColor || 'rgba(255,255,255,0.25)'}`, opacity: locked ? 0.5 : 1,
+    }}>
+      <div style={{ position: 'relative', width: 44, height: 44, margin: '0 auto' }}>
+        <CamoSwatch camo={spec} base={base} />
+        {locked && <span style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, filter: 'drop-shadow(0 1px 2px #000)' }}>🔒</span>}
+        {active && <span style={{ position: 'absolute', right: -4, top: -4, width: 16, height: 16, borderRadius: 8, background: '#4ade80', color: '#06121a', fontSize: 11, fontWeight: 900, lineHeight: '16px' }}>✓</span>}
+      </div>
+      <div style={{ fontSize: 10, fontWeight: 700, lineHeight: 1.15, marginTop: 5, height: 23, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{name}</div>
+      <div style={{ fontSize: 9, opacity: 0.75, color: camo?.rarityColor || undefined, whiteSpace: 'nowrap' }}>
+        {camo && (active ? 'надет' : locked ? (camo.inShop && camo.price ? `${camo.price} жьгъе` : 'в кейсе') : (camo.rarityName || CAMO_PATTERN_LABELS[camo.pattern || 'stripes']))}
+      </div>
+    </button>
+  );
+}
 
 // ─── Карточка в лобби ───────────────────────────────────────────────────────────
 
@@ -335,6 +399,7 @@ export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage
   const info = mapSummary(mapId);
   const cur = g?.tanks.find(t => t.selected);
   const def = TANK_CATALOG.find(t => t.id === cur?.id);
+  const worn = useMemo(() => camoSpec(g?.camos?.find(c => c.equipped) || null), [g]);
   return (
     <div className="lg" style={{ ...cardCss, padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -352,7 +417,7 @@ export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage
       </div>
       {g && cur && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
-          <TankPortrait tankId={def?.id || 'aslan'} size={56} />
+          <TankPortrait tankId={def?.id || 'aslan'} size={56} camo={worn} />
           <span>Ваша машина: <b>{def?.name || cur.id}</b>{def ? ` · ${CLASS_NAMES[def.class]}` : ''}</span>
           <span style={{ marginLeft: 'auto', opacity: 0.7 }}>{cur.upgrades.gun + cur.upgrades.armor + cur.upgrades.engine + cur.upgrades.reload}/20 ур.</span>
         </div>
@@ -372,6 +437,9 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
   const current = g?.tanks.find(t => t.id === sel) || null;
   const def = TANK_CATALOG.find(t => t.id === sel) || null;
   const detail = g?.details.find(d => d.id === sel) || null;
+  const camos = g?.camos || NO_CAMOS;
+  const worn = camos.find(c => c.equipped) || null;
+  const wornSpec = useMemo(() => camoSpec(worn), [worn]);
 
   async function act(fn: () => Promise<any>, okMsg: string) {
     setBusy(true);
@@ -383,6 +451,11 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
       return r;
     } catch (e: any) { onToast(e?.message || 'Не получилось', 'error'); }
     finally { setBusy(false); }
+  }
+  /** Надеть/снять камуфляж; не купленный — подсказка, где взять */
+  function pickCamo(c: GarageCamo | null) {
+    if (c && !c.owned) { onToast(c.inShop && c.price ? `«${c.name}» продаётся в магазине за ${c.price} жьгъе` : `«${c.name}» выпадает из «Танкового кейса»`); return; }
+    act(() => api('/api/tanks/camo', { method: 'POST', body: JSON.stringify({ code: c ? c.code : 'none' }) }), c ? `Камуфляж «${c.name}» надет` : 'Камуфляж снят');
   }
 
   if (!g) return <div style={{ padding: 20, color: 'var(--text)' }}>Загрузка гаража…</div>;
@@ -421,7 +494,7 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
         <div style={{ padding: '0 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="lg" style={{ ...cardCss, padding: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-              <TankPortrait tankId={def.id} size={124} animate />
+              <TankPortrait tankId={def.id} size={124} animate camo={wornSpec} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>{def.name}</div>
                 <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3, color: tankDesign(def.id).accent }}>{tankDesign(def.id).title}</div>
@@ -444,6 +517,20 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
               ))}
             </div>
           </div>
+
+          {camos.length > 0 && (
+            <div className="lg" style={{ ...cardCss, padding: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                <div style={{ fontWeight: 800, fontSize: 15 }}>Камуфляж</div>
+                <div style={{ fontSize: 11, opacity: 0.6 }}>Косметика — на бой не влияет</div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, overflowX: 'auto', marginTop: 10, paddingBottom: 2 }}>
+                <CamoChip camo={null} base={tankDesign(def.id).house} active={!worn} onPick={() => pickCamo(null)} />
+                {camos.map(c => <CamoChip key={c.code} camo={c} base={tankDesign(def.id).house} active={!!c.equipped} onPick={() => pickCamo(c)} />)}
+              </div>
+              <div style={{ fontSize: 11, opacity: 0.55, marginTop: 8 }}>🔒 — не куплен: выпадает из «Танкового кейса», обычные есть и в магазине</div>
+            </div>
+          )}
 
           <div className="lg" style={{ ...cardCss, padding: 16 }}>
             <div style={{ fontWeight: 800, fontSize: 15, marginBottom: 4 }}>Улучшения</div>
@@ -550,15 +637,15 @@ export function ShopTanks({ onOpenGarage, onBalance }: { onOpenGarage?: () => vo
 }
 
 /** Портрет машины: та же модель, что и в бою. В крупном виде башня плавно «осматривается» */
-export function TankPortrait({ tankId, size = 96, animate = false, color }: { tankId: string; size?: number | string; animate?: boolean; color?: string }) {
+export function TankPortrait({ tankId, size = 96, animate = false, color, camo }: { tankId: string; size?: number | string; animate?: boolean; color?: string; camo?: CamoSpec | null }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current; if (!c) return;
-    if (!animate) { paintTankPortrait(c, tankId, { t: 900, sweep: false, color }); return; }
+    if (!animate) { paintTankPortrait(c, tankId, { t: 900, sweep: false, color, camo }); return; }
     let raf = 0; const t0 = performance.now();
-    const loop = (now: number) => { paintTankPortrait(c, tankId, { t: now - t0, color }); raf = requestAnimationFrame(loop); };
+    const loop = (now: number) => { paintTankPortrait(c, tankId, { t: now - t0, color, camo }); raf = requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [tankId, animate, color]);
+  }, [tankId, animate, color, camo]);
   return <canvas ref={ref} width={220} height={220} style={{ width: size, height: size, display: 'block' }} aria-hidden />;
 }

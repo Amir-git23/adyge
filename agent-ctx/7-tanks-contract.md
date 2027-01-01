@@ -1,6 +1,33 @@
 # Task 7 — «Танки»: аркада в реальном времени (телефон — джойстик, ТВ — экран) + гараж
 
-## Status: DONE (v2.0 — зоны, рикошеты, разрушаемые укрытия, бонусы, способности, турели, погода, 8 карт)
+## Status: DONE (v3.0 — v2 + 6 режимов боя, таран, драма матча, камуфляж, экономика/награды/достижения)
+
+## v3.0 (что добавлено)
+- `settings.gameMode`: deathmatch | control | lastman | armsrace | blitz | duel (`GAME_MODES`, `validateStart`: duel — ровно 2,
+  lastman — только ffa, блиц — durationS принудительно 60). `state.control` (точка: holder/capturer/progress, `CONTROL_R` 110,
+  захват 2,5 с, очко за секунду владения, захват точки пишет `score.captures`). `standings` зависит от режима.
+- Драма: `score.streak/bestStreak/firstBlood/leaderKills/revenges/ricochetKills/mineKills/ramKills/turretKills/points`,
+  `tank.lastKillerId`, `armsLevel`, `camo`. События `streak`(≥3), `firstBlood`, `leaderKill`, `revenge`, `ram`, `finalMinute`,
+  `suddenDeath`, `control:capture`, `rankUp`, `modeWin`. Финальная минута (`state.finalMinute`, kills ×2), внезапная смерть
+  (`state.suddenDeath`, +30 с, первый фраг завершает; `result.reason = 'sudden_death'`), `result.winnerUserId`.
+- Таран: `ram()` в цикле расталкивания — closing speed > `RAM_MIN_SPEED` 110, урон `(v − 80) × 0,15 × min(2,5; масса/масса)`,
+  `CLASS_MASS`, перезарядка пары 0,6 с (`state.ramCd`), hit.kind = 'ram' (мины — 'mine'); таран/мина не портят точность.
+- `getResults().stats` / `getMatchContext().players[]`: kills, deaths, damage, accuracy, shots, hits, tank, mode, gameMode, team,
+  captures, turrets, bestStreak, firstBlood, leaderKills, revenges, ricochetKills, mineKills, ramKills, turretKills, survived,
+  points, armsLevel. `tournament: {3/1/0}`.
+- Сервер: `rewards.ts` платит за показатели (правила `tanks_*`), `awards` (MVP + 5 наград), `achievements/tanksSeed.ts`,
+  `tank_career` (matchId → идемпотентность), `tanks/cosmetics.ts` (камуфляжи, слот `tank_camouflage`, кейс).
+- Клиенты: ТВ — баннеры драмы, корона лидера, 🔥 серия, точка «Контроля», таблица/итоги по режиму, `camo` в `drawTankModel`;
+  телефон — чипы (серия, ×2, ☠, владение точкой), гараж с камуфляжами; админка — «Режим боя».
+- Публичная вьюха: `gameMode, finalMinute, suddenDeath, result, control, players[].camo/streak/bestStreak/points/armsLevel`.
+  Приватная: `gameMode, finalMinute, suddenDeath, control`, `board[].pts/lvl`.
+- Тесты: `test:tanks` 296, `test:tanks-server` 50, `test:tanks-rewards` 68, `test:tanks-camo`, `test:tanks-art`.
+
+## Gotchas v3
+- Внезапная смерть: `timeLeft` считается от `suddenDeathEndsAt`; в серверных тестах перед «концом по времени» сделайте счёт
+  не вничью, иначе бой уйдёт в овертайм.
+- В тестах, где танк едет к цели, проверяйте, что по пути нет препятствий (`clearArena`) и что он не доталкивается до союзника
+  (сработает таран).
 
 ## Что сделано
 - `games/tanks/catalog.ts` — 6 машин (роли light/medium/heavy/td), 4 линии улучшений × 5 уровней, `effectiveStats`,

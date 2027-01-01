@@ -130,6 +130,24 @@ export const EMPTY_UPGRADES: Upgrades = { engine: 0, armor: 0, gun: 0, reload: 0
 export interface Loadout {
   tankId: string;
   upgrades: Upgrades;
+  /** камуфляж из инвентаря (косметика, на игру не влияет) */
+  camo?: CamoSpec | null;
+}
+
+// ─── Камуфляжи (косметика) ──────────────────────────────────────────────────────
+/** Рисунок и 2–4 цвета; приходит из preview_config предмета инвентаря (слот user_equipped 'tank_camouflage') */
+export type CamoPattern = 'stripes' | 'spots' | 'winter' | 'desert' | 'forest' | 'digital' | 'tiger';
+export interface CamoSpec { pattern: CamoPattern; colors: string[] }
+export const CAMO_PATTERNS: CamoPattern[] = ['stripes', 'spots', 'winter', 'desert', 'forest', 'digital', 'tiger'];
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** Допустить только корректный камуфляж: известный рисунок и 2–4 цвета #rrggbb */
+export function normalizeCamo(c: unknown): CamoSpec | null {
+  const o = (c && typeof c === 'object' ? c : null) as { pattern?: unknown; colors?: unknown } | null;
+  if (!o || typeof o.pattern !== 'string' || !(CAMO_PATTERNS as string[]).includes(o.pattern)) return null;
+  const colors = Array.isArray(o.colors) ? o.colors.filter((x): x is string => typeof x === 'string' && HEX.test(x)) : [];
+  if (colors.length < 2) return null;
+  return { pattern: o.pattern as CamoPattern, colors: colors.slice(0, 4) };
 }
 
 export function tankById(id: unknown): TankDef | undefined {
@@ -158,7 +176,8 @@ export function normalizeLoadout(l: unknown, catalog: TankDef[] = TANK_CATALOG):
   const src = (l && typeof l === 'object' ? l : {}) as Record<string, unknown>;
   const usable = (id: unknown) => { const t = catalog.find(x => x.id === id); return !!t && !t.disabled; };
   const tankId = typeof src.tankId === 'string' && usable(src.tankId) ? src.tankId : 'aslan';
-  return { tankId, upgrades: normalizeUpgrades(src.upgrades) };
+  const camo = normalizeCamo(src.camo);
+  return camo ? { tankId, upgrades: normalizeUpgrades(src.upgrades), camo } : { tankId, upgrades: normalizeUpgrades(src.upgrades) };
 }
 
 /** Характеристики машины с учётом улучшений */

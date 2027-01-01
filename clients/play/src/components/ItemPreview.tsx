@@ -4,6 +4,18 @@ import { resolveAssetUrl } from '../api';
 export function ItemPreview({ item, size = 'md' }: { item: any; size?: 'sm' | 'md' | 'lg' }) {
   const uid = useId().replace(/:/g, '');
   const cat = item.category || '';
+  // камуфляж «Танков»: плашка с рисунком и цветами из preview_config
+  if (cat === 'tank_camouflage') {
+    const cfg: any = item.previewConfig || {};
+    const colors: string[] = Array.isArray(cfg.colors) ? cfg.colors.filter((c: unknown): c is string => typeof c === 'string') : [];
+    if (colors.length >= 2) {
+      return (
+        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #0b1220, #14213d)' }}>
+          <div style={{ width: 64, height: 40, borderRadius: 8, border: '2px solid rgba(255,255,255,0.35)', background: `repeating-linear-gradient(115deg, ${colors[0]} 0 8px, ${colors[1]} 8px 14px, ${colors[2] || colors[0]} 14px 20px, ${colors[3] || colors[1]} 20px 26px)` }} />
+        </div>
+      );
+    }
+  }
   const cfg = item.previewConfig || {};
   const dim = size === 'sm' ? 48 : size === 'md' ? 96 : 140;
   const font = size === 'sm' ? 24 : size === 'md' ? 48 : 70;
