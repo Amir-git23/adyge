@@ -1,12 +1,15 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { toast } from './Toast';
+import { MapPicker } from './TankCatalogCards';
+import { MAPS } from '../../../../games/tanks/engine';
+import { mapSummary } from '../../../../shared/src/tanks/mapPreview';
 
 // ─── «Танки»: настройки комнаты (создание и лобби) ───────────────────────────────
 // Те же ключи, что читает mergeSettings в games/tanks/engine.ts.
 
 export const TANKS_FORM_DEFAULTS = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0 };
-export const TANK_MAPS = ['Крепость', 'Ущелье', 'Площадь'];
+export const TANK_MAPS = MAPS.map(m => m.name);
 
 const inp: CSSProperties = {
   width: '100%', padding: '8px 10px', fontSize: 14, background: 'var(--bg-deep)', color: 'var(--text)',
@@ -32,11 +35,13 @@ export function TanksSettingsFields({ form, set }: { form: Record<string, any>; 
           <option value="off">Только навык — без улучшений (для турниров)</option>
         </select>
       </label>
-      <label style={{ fontSize: 13, fontWeight: 700 }}>Карта
-        <select value={form.mapId} onChange={e => set('mapId', +e.target.value)} style={inp}>
-          {TANK_MAPS.map((m, i) => <option key={m} value={i}>{m}</option>)}
-        </select>
-      </label>
+      <div style={{ fontSize: 13, fontWeight: 700, gridColumn: '1 / -1' }}>
+        Карта <span style={{ fontWeight: 500, opacity: 0.6 }}>— так её увидят игроки до боя</span>
+        <div style={{ marginTop: 6 }}>
+          <MapPicker value={Number(form.mapId) || 0} onChange={v => set('mapId', v)} mode={form.mode} />
+        </div>
+        <div style={{ fontSize: 12, fontWeight: 500, opacity: 0.65, marginTop: 4 }}>{mapSummary(Number(form.mapId) || 0).hint}</div>
+      </div>
       <label style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}>
         <input type="checkbox" checked={!!form.powerups} onChange={e => set('powerups', e.target.checked)} /> Бонусы на поле (аптечка, ускорение)
       </label>

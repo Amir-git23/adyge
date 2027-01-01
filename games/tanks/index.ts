@@ -134,7 +134,7 @@ function publicTank(p: Tank, elapsed: number) {
     hp: Math.max(0, Math.round(p.hp * 10) / 10), maxHp: p.stats.hp,
     alive: p.alive, respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - elapsed), shield: p.shieldUntil, boost: p.boostUntil,
     flash: p.flash, radius: p.stats.radius,
-    kills: p.score.kills, deaths: p.score.deaths,
+    kills: p.score.kills, deaths: p.score.deaths, dmg: Math.round(p.score.damage),
   };
 }
 

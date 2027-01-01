@@ -69,9 +69,10 @@ export function mergeSettings(input: unknown): TanksSettings {
 export interface Obstacle { x: number; y: number; w: number; h: number }
 
 /** Симметричные препятствия (по горизонтали и вертикали) — никому не выгоднее */
-export const MAPS: Array<{ id: number; name: string; obstacles: Obstacle[] }> = [
+export type MapTheme = 'stone' | 'canyon' | 'plaza';
+export const MAPS: Array<{ id: number; name: string; theme: MapTheme; obstacles: Obstacle[] }> = [
   {
-    id: 0, name: 'Крепость',
+    id: 0, name: 'Крепость', theme: 'stone',
     obstacles: [
       { x: 300, y: 230, w: 160, h: 100 }, { x: 1140, y: 230, w: 160, h: 100 }, { x: 300, y: 570, w: 160, h: 100 }, { x: 1140, y: 570, w: 160, h: 100 },
       { x: 720, y: 170, w: 160, h: 130 }, { x: 720, y: 600, w: 160, h: 130 },
@@ -79,17 +80,17 @@ export const MAPS: Array<{ id: number; name: string; obstacles: Obstacle[] }> = 
     ],
   },
   {
-    id: 1, name: 'Ущелье',
+    id: 1, name: 'Ущелье', theme: 'canyon',
     obstacles: [
       { x: 510, y: 0, w: 90, h: 260 }, { x: 1000, y: 0, w: 90, h: 260 }, { x: 510, y: 640, w: 90, h: 260 }, { x: 1000, y: 640, w: 90, h: 260 },
       { x: 750, y: 370, w: 100, h: 160 },
     ],
   },
   {
-    id: 2, name: 'Площадь',
+    id: 2, name: 'Площадь', theme: 'plaza',
     obstacles: [
       { x: 400, y: 310, w: 220, h: 280 }, { x: 980, y: 310, w: 220, h: 280 },
-      { x: 680, y: 110, w: 240, h: 70 }, { x: 680, y: 720, w: 240, h: 70 },
+      { x: 680, y: 160, w: 240, h: 70 }, { x: 680, y: 670, w: 240, h: 70 },
     ],
   },
 ];

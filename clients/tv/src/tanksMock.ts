@@ -25,7 +25,7 @@ export function startTanksMock(): () => void {
     // боты: едут к ближайшему врагу, целятся с ошибкой, стреляют
     for (const p of state.players) {
       if (!p.alive) continue;
-      const foes = state.players.filter(q => q.alive && (mode !== 'teams' || q.team !== p.team));
+      const foes = state.players.filter(q => q.alive && q.id !== p.id && (mode !== 'teams' || q.team !== p.team));
       const target = foes.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
       if (!target) continue;
       const dx = target.x - p.x, dy = target.y - p.y, d = Math.hypot(dx, dy) || 1;

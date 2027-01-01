@@ -58,6 +58,25 @@ console.log('== Создание матча и отсчёт ==');
   ok('настройки ограничены', s3.settings.durationS === 30 && s3.settings.mode === 'ffa' && s3.settings.upgrades === 'full');
 }
 
+console.log('== Карты: точки возрождения безопасны ==')
+{
+  const R = 48 + 6; // самый крупный танк + запас
+  const dist = (x: number, y: number, o: any) => Math.hypot(x - Math.max(o.x, Math.min(x, o.x + o.w)), y - Math.max(o.y, Math.min(y, o.y + o.h)));
+  for (const m of E.MAPS) {
+    const pts = [...E.SPAWN_POINTS, ...E.TEAM_SPAWNS.red, ...E.TEAM_SPAWNS.blue];
+    const bad = pts.filter(p => Math.min(...m.obstacles.map(o => dist(p.x, p.y, o))) < R || Math.min(p.x, p.y, E.ARENA_W - p.x, E.ARENA_H - p.y) < R);
+    ok(`${m.name}: все точки возрождения свободны`, bad.length === 0, bad);
+    const sym = m.obstacles.every(o => m.obstacles.some(q => Math.abs(q.x - (E.ARENA_W - o.x - o.w)) < 1 && Math.abs(q.y - (E.ARENA_H - o.y - o.h)) < 1));
+    ok(`${m.name}: препятствия симметричны — никому не выгоднее`, sym);
+    ok(`${m.name}: в пределах арены`, m.obstacles.every(o => o.x >= 0 && o.y >= 0 && o.x + o.w <= E.ARENA_W && o.y + o.h <= E.ARENA_H));
+  }
+  // стартовые позиции: ни один танк не пересекается с другим на старте
+  const s = E.createTanksState(Array.from({ length: 8 }, (_, i) => ({ userId: i + 1, nickname: 'P' + i, loadout: { tankId: 'grom', upgrades: C.EMPTY_UPGRADES } })), { mode: 'ffa' }, 1);
+  let overlap = false;
+  for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (Math.hypot(s.players[i].x - s.players[j].x, s.players[i].y - s.players[j].y) < 96) overlap = true;
+  ok('8 «Громов» на старте не слипаются', !overlap);
+}
+
 console.log('== Движение и стены ==');
 {
   const s = match();

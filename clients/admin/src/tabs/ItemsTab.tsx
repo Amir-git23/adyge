@@ -5,17 +5,26 @@ import { ItemEditor } from '../components/ItemEditor';
 import { EMOJI_FONT, ItemPreview } from '../components/ItemPreview';
 import { PLAYER_THEME_DEFAULTS, categoryMeta } from '../components/itemForms';
 import { dataColor } from '../components/tint';
+import { TanksCatalogView } from '../components/TankCatalogCards';
 
 export function ItemsTab() {
-  const [sub, setSub] = useState<'items' | 'rarities'>('items');
+  const [sub, setSub] = useState<'items' | 'tanks' | 'rarities'>('items');
   return (
     <div>
       <h1 style={{ fontSize: 26, marginBottom: 16 }}>Предметы и редкости</h1>
       <div className="lg lg--quiet" style={{ display: 'flex', gap: 4, marginBottom: 20, background: 'var(--surface)', borderRadius: 12, padding: 4, width: 320 }}>
         <button onClick={() => setSub('items')} style={seg(sub === 'items')}>Предметы</button>
+        <button onClick={() => setSub('tanks')} style={seg(sub === 'tanks')}>🪖 Танки</button>
         <button onClick={() => setSub('rarities')} style={seg(sub === 'rarities')}>Редкости</button>
       </div>
-      {sub === 'items' ? <ItemsView /> : <RaritiesView />}
+      {sub === 'items' && <ItemsView />}
+      {sub === 'tanks' && (
+        <div>
+          <div style={{ fontSize: 13, opacity: 0.7, marginBottom: 12 }}>Машины «Танков» продаются в магазине игрока отдельным разделом «Танки». Цены и характеристики — здесь, покупки и улучшения — в гараже игрока.</div>
+          <TanksCatalogView compact />
+        </div>
+      )}
+      {sub === 'rarities' && <RaritiesView />}
     </div>
   );
 }

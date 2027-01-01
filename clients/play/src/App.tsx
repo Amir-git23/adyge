@@ -679,7 +679,7 @@ function AppInner() {
             setTab={setTab} />
         )}
         {tab === 'inventory' && <InventoryScreen onGoShop={() => setTab('shop')} onEquipped={refreshMe} /> }
-        {tab === 'shop' && <ShopScreen />}
+        {tab === 'shop' && <ShopScreen onOpenGarage={() => { prevScreenRef.current = 'main'; setScreen('tanks'); }} onBalance={setBalance} />}
         {tab === 'achievements' && <AchievementsTab />}
         {tab === 'profile' && <ProfileTab user={user} balance={balance} avatar={avatar} theme={theme} onLogout={logout} refreshBalance={refreshMe} onOpenChronicle={openChronicle} />}
         {tab === 'tournaments' && (

@@ -164,7 +164,7 @@ async function main() {
   await admin.locator('button', { hasText: 'Танки' }).first().click();
   await sleep(1200);
   await admin.screenshot({ path: path.join(OUT, 'admin-tanks.png') });
-  ok('админка: вкладка Танки', (await admin.locator('text=Каталог машин для гаража').count()) > 0);
+  ok('админка: вкладка Танки', (await admin.locator('text=Машины для гаража').count()) > 0);
 
   log('ошибки:', errors.length ? errors : 'нет');
   ok('нет ошибок в консоли', errors.length === 0, errors);

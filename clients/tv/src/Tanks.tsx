@@ -4,10 +4,11 @@
  * лента убийств, отсчёт, итоги) и звуки WebAudio без файлов.
  * Состояние приходит через tanksFeed (App кладёт туда game:public и game:event).
  */
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { tanksFeed, RENDER_DELAY_MS, type Snap } from './tanksFeed';
 import type { TanksEvent } from '../../../games/tanks/engine';
 import { tankById, CLASS_NAMES } from '../../../games/tanks/catalog';
+import { mapTheme, mapSummary } from '../../../shared/src/tanks/mapPreview';
 
 const ARENA_W = 1600, ARENA_H = 900;
 /** цвета игроков: в командах — красный/синий, в «каждом за себя» — палитра */
@@ -90,7 +91,8 @@ function sfx(kind: 'fire' | 'hit' | 'kill' | 'powerup' | 'beep' | 'go' | 'finish
 // ─── Эффекты ────────────────────────────────────────────────────────────────────
 interface P { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; color: string; kind: 'spark' | 'smoke' | 'fire' }
 interface Ring { x: number; y: number; r: number; max: number; life: number; color: string }
-interface Fx { parts: P[]; rings: Ring[]; shake: number; flashes: Map<number, number> }
+interface DmgText { x: number; y: number; life: number; max: number; text: string; color: string }
+interface Fx { parts: P[]; rings: Ring[]; shake: number; flashes: Map<number, number>; texts: DmgText[]; lastSmoke: Map<number, number> }
 
 function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
   switch (ev.type) {
@@ -102,6 +104,7 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
     case 'hit':
       for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 240; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.35, max: 0.35, size: 3, color: i % 2 ? '#ffe29a' : '#fff', kind: 'spark' }); }
       fx.rings.push({ x: ev.x, y: ev.y, r: 6, max: 26, life: 0.25, color: '#ffe29a' });
+      fx.texts.push({ x: ev.x, y: ev.y - 30, life: 0.9, max: 0.9, text: `−${Math.round(ev.damage)}`, color: '#fff' });
       sfx('hit', muted); break;
     case 'kill': {
       for (let i = 0; i < 36; i++) { const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 320; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.6 + Math.random() * 0.5, max: 1.1, size: 4 + Math.random() * 7, color: ['#ffb347', '#ff6b35', '#ffd166', '#7a8699'][i % 4], kind: i % 3 === 0 ? 'smoke' : 'fire' }); }
@@ -128,8 +131,20 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
 
 // ─── Отрисовка ──────────────────────────────────────────────────────────────────
 
+/** Параметры силуэта по классу: длина ствола, ширина корпуса, башня */
+function classShape(tankId: string): { barrel: number; hullW: number; hullL: number; turret: number; barrelW: number } {
+  switch (tankById(tankId)?.class) {
+    case 'light': return { barrel: 1.25, hullW: 1.0, hullL: 1.75, turret: 0.5, barrelW: 0.14 };
+    case 'heavy': return { barrel: 1.45, hullW: 1.4, hullL: 2.0, turret: 0.66, barrelW: 0.24 };
+    case 'td': return { barrel: 2.1, hullW: 1.15, hullL: 1.85, turret: 0.5, barrelW: 0.13 };
+    default: return { barrel: 1.5, hullW: 1.2, hullL: 1.9, turret: 0.58, barrelW: 0.18 };
+  }
+}
+
 function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: number, muzzle: number, t: number, elapsed = 0): void {
   const r = p.radius || 40;
+  const sh = classShape(p.tankId);
+  const hw = r * sh.hullW, hl = r * sh.hullL;
   ctx.save();
   ctx.translate(p.x, p.y);
   // тень
@@ -144,27 +159,33 @@ function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: n
   ctx.rotate(p.angle);
   // гусеницы
   ctx.fillStyle = '#0f141b';
-  rr(ctx, -r * 1.05, -r * 0.9, r * 2.1, r * 0.38, 4); ctx.fill();
-  rr(ctx, -r * 1.05, r * 0.52, r * 2.1, r * 0.38, 4); ctx.fill();
+  rr(ctx, -hl * 0.55, -hw * 0.78, hl * 1.1, hw * 0.3, 4); ctx.fill();
+  rr(ctx, -hl * 0.55, hw * 0.48, hl * 1.1, hw * 0.3, 4); ctx.fill();
   // корпус
-  const hull = ctx.createLinearGradient(0, -r * 0.7, 0, r * 0.7);
+  const hull = ctx.createLinearGradient(0, -hw * 0.6, 0, hw * 0.6);
   hull.addColorStop(0, shade(color, 1.25)); hull.addColorStop(0.5, color); hull.addColorStop(1, shade(color, 0.65));
   ctx.fillStyle = hull;
-  rr(ctx, -r * 0.95, -r * 0.62, r * 1.9, r * 1.24, 6); ctx.fill();
+  rr(ctx, -hl * 0.5, -hw * 0.54, hl, hw * 1.08, 6); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 2; ctx.stroke();
-  // башня с приподнятым «носом» корпуса
+  // «нос» корпуса — светлая полоса спереди
+  ctx.fillStyle = 'rgba(255,255,255,0.14)'; rr(ctx, hl * 0.3, -hw * 0.4, hl * 0.16, hw * 0.8, 3); ctx.fill();
+  // башня
   ctx.rotate(-p.angle); ctx.rotate(p.turret);
-  ctx.fillStyle = '#1b2230'; rr(ctx, r * 0.2, -r * 0.09, r * 1.45, r * 0.18, 3); ctx.fill();
-  ctx.fillStyle = '#2a3343'; rr(ctx, r * 1.55, -r * 0.13, r * 0.26, r * 0.26, 3); ctx.fill();
-  const tur = ctx.createRadialGradient(-r * 0.15, -r * 0.15, 2, 0, 0, r * 0.62);
+  const bl = r * sh.barrel, bw = r * sh.barrelW;
+  ctx.fillStyle = '#1b2230'; rr(ctx, r * sh.turret * 0.6, -bw / 2, bl, bw, 3); ctx.fill();
+  ctx.fillStyle = '#2a3343'; rr(ctx, r * sh.turret * 0.6 + bl - bw * 1.6, -bw * 0.9, bw * 1.6, bw * 1.8, 3); ctx.fill();
+  const tr = r * sh.turret;
+  const tur = ctx.createRadialGradient(-tr * 0.3, -tr * 0.3, 2, 0, 0, tr);
   tur.addColorStop(0, shade(color, 1.45)); tur.addColorStop(1, shade(color, 0.8));
-  ctx.fillStyle = tur; ctx.beginPath(); ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = tur; ctx.beginPath(); ctx.arc(0, 0, tr, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath(); ctx.arc(-tr * 0.3, -tr * 0.3, tr * 0.22, 0, Math.PI * 2); ctx.fill();
   // вспышка выстрела
   if (muzzle > 0) {
     const k = muzzle / 0.08;
     ctx.fillStyle = `rgba(255,220,120,${k})`;
-    ctx.beginPath(); ctx.moveTo(r * 1.8, 0); ctx.lineTo(r * 1.8 + 40 * k, -14 * k); ctx.lineTo(r * 1.8 + 52 * k, 0); ctx.lineTo(r * 1.8 + 40 * k, 14 * k); ctx.closePath(); ctx.fill();
+    const tip = r * sh.turret * 0.6 + bl;
+    ctx.beginPath(); ctx.moveTo(tip, 0); ctx.lineTo(tip + 40 * k, -14 * k); ctx.lineTo(tip + 52 * k, 0); ctx.lineTo(tip + 40 * k, 14 * k); ctx.closePath(); ctx.fill();
   }
   ctx.restore();
   // вспышка попадания
@@ -200,10 +221,11 @@ function lerpAngle(a: number, b: number, t: number): number {
 export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean }) {
   const cur = useSyncExternalStore(tanksFeed.subscribe, tanksFeed.get);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fxRef = useRef<Fx>({ parts: [], rings: [], shake: 0, flashes: new Map() });
+  const fxRef = useRef<Fx>({ parts: [], rings: [], shake: 0, flashes: new Map(), texts: [], lastSmoke: new Map() });
   const muteRef = useRef(sfxMuted); muteRef.current = sfxMuted;
   const roomRef = useRef(room); roomRef.current = room;
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [banner, setBanner] = useState<{ text: string; color: string; at: number } | null>(null);
 
   // события → эффекты и звук
   useEffect(() => {
@@ -211,7 +233,10 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       const evs = tanksFeed.drain();
       if (!evs.length) return;
       const mode = tanksFeed.get()?.settings?.mode || 'ffa';
-      for (const ev of evs) onEvent(fxRef.current, ev, mode, muteRef.current);
+      for (const ev of evs) {
+        onEvent(fxRef.current, ev, mode, muteRef.current);
+        if (ev.type === 'kill') setBanner({ text: ev.killerName ? `${ev.killerName} уничтожил ${ev.victimName}` : `${ev.victimName} уничтожен`, color: ev.killerName ? (tankColor({ team: '', id: 0 }, mode) && '#facc15') : '#94a3b8', at: Date.now() });
+      }
     }, 30);
     return () => clearInterval(id);
   }, []);
@@ -249,25 +274,26 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       ctx.setTransform(s, 0, 0, s, ox + shx, oy + shy);
       const { a, b, alpha } = tanksFeed.pair(now - RENDER_DELAY_MS);
       const g = b?.g || a?.g;
-      // поле
-      ctx.fillStyle = '#0d1119'; ctx.fillRect(0, 0, ARENA_W, ARENA_H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.035)'; ctx.lineWidth = 1 / s;
+      // поле — в палитре карты
+      const th = g ? mapTheme(g.map?.id) : mapTheme(0);
+      ctx.fillStyle = th.floor; ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 1 / s;
       for (let x = 0; x <= ARENA_W; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ARENA_H); ctx.stroke(); }
       for (let y = 0; y <= ARENA_H; y += 80) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(ARENA_W, y); ctx.stroke(); }
       // мягкие пятна на полу
       const floor = ctx.createRadialGradient(ARENA_W / 2, ARENA_H / 2, 50, ARENA_W / 2, ARENA_H / 2, ARENA_W * 0.6);
-      floor.addColorStop(0, 'rgba(56,189,248,0.07)'); floor.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = floor; ctx.fillRect(0, 0, ARENA_W, ARENA_H);
-      // рамка арены
-      ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 6; ctx.shadowColor = 'rgba(59,130,246,0.6)'; ctx.shadowBlur = 24; ctx.strokeRect(3, 3, ARENA_W - 6, ARENA_H - 6); ctx.shadowBlur = 0;
+      floor.addColorStop(0, th.accent + '14'); floor.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = floor; ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+      // рамка арены — цветом темы
+      ctx.strokeStyle = th.accent; ctx.lineWidth = 6; ctx.shadowColor = th.accent; ctx.shadowBlur = 24; ctx.strokeRect(3, 3, ARENA_W - 6, ARENA_H - 6); ctx.shadowBlur = 0;
       if (!g) { raf = requestAnimationFrame(frame); return; }
       const t = alpha;
       // препятствия
       for (const o of g.obstacles || []) {
         ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(o.x + 6, o.y + 8, o.w, o.h);
-        const og = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.h); og.addColorStop(0, '#3a475b'); og.addColorStop(1, '#222c3b');
+        const og = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.h); og.addColorStop(0, th.wallTop); og.addColorStop(1, th.wall);
         ctx.fillStyle = og; ctx.fillRect(o.x, o.y, o.w, o.h);
-        ctx.strokeStyle = '#56657c'; ctx.lineWidth = 3; ctx.strokeRect(o.x + 1.5, o.y + 1.5, o.w - 3, o.h - 3);
-        ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(o.x + 3, o.y + 3, o.w - 6, 6);
+        ctx.strokeStyle = th.wallEdge; ctx.lineWidth = 3; ctx.strokeRect(o.x + 1.5, o.y + 1.5, o.w - 3, o.h - 3);
+        ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(o.x + 3, o.y + 3, o.w - 6, 6);
         ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 2;
         for (let x = o.x + 40; x < o.x + o.w; x += 40) { ctx.beginPath(); ctx.moveTo(x, o.y + 4); ctx.lineTo(x, o.y + o.h - 4); ctx.stroke(); }
       }
@@ -306,11 +332,24 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         const q = prevById.get(p.id);
         const pp = { ...p, x: q && q.alive && p.alive ? lerp(q.x, p.x, t) : p.x, y: q && q.alive && p.alive ? lerp(q.y, p.y, t) : p.y, angle: q ? lerpAngle(q.angle, p.angle, t) : p.angle, turret: q ? lerpAngle(q.turret, p.turret, t) : p.turret };
         if (!p.alive) {
-          // остов: тёмный корпус
+          // остов: обгоревший корпус с тонким дымом и отсчётом возрождения
           ctx.save(); ctx.translate(pp.x, pp.y); ctx.rotate(pp.angle); ctx.fillStyle = '#1a1f28';
-          rr(ctx, -p.radius * 0.9, -p.radius * 0.55, p.radius * 1.8, p.radius * 1.1, 6); ctx.fill();
+          rr(ctx, -p.radius * 0.9, -p.radius * 0.6, p.radius * 1.8, p.radius * 1.2, 6); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,120,60,0.35)'; ctx.lineWidth = 2; ctx.stroke();
           ctx.fillStyle = '#0d1016'; ctx.beginPath(); ctx.arc(0, 0, p.radius * 0.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+          const lastS = fx.lastSmoke.get(p.id) || 0;
+          if (now - lastS > 260) { fx.lastSmoke.set(p.id, now); fx.parts.push({ x: pp.x + (Math.random() - 0.5) * 20, y: pp.y, vx: 0, vy: -30 - Math.random() * 20, life: 1.4, max: 1.4, size: 10, color: '#555', kind: 'smoke' }); }
+          if (p.respawnIn > 0) {
+            ctx.font = `800 ${Math.round(p.radius * 0.8)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(String(Math.ceil(p.respawnIn)), pp.x + 2, pp.y + 2);
+            ctx.fillStyle = '#fbbf24'; ctx.fillText(String(Math.ceil(p.respawnIn)), pp.x, pp.y);
+          }
           continue;
+        }
+        // дым у повреждённой машины (< 35 % HP)
+        if (p.hp / p.maxHp < 0.35) {
+          const lastS = fx.lastSmoke.get(p.id) || 0;
+          if (now - lastS > 180) { fx.lastSmoke.set(p.id, now); fx.parts.push({ x: pp.x + (Math.random() - 0.5) * 24, y: pp.y, vx: 0, vy: -40 - Math.random() * 30, life: 1.1, max: 1.1, size: 9, color: '#666', kind: 'smoke' }); }
         }
         drawTank(ctx, pp, color, p.flash || 0, fx.flashes.get(p.userId) || 0, now, g.elapsed || 0);
         for (const [k, v] of fx.flashes) { const nv = v - dt; if (nv <= 0) fx.flashes.delete(k); else fx.flashes.set(k, nv); }
@@ -338,6 +377,13 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         const k = 1 - rg.life / 0.55; const rad = rg.max > rg.r ? lerp(rg.r, rg.max, Math.min(1, k)) : lerp(rg.r, rg.max, Math.min(1, k));
         ctx.strokeStyle = rg.color; ctx.globalAlpha = Math.max(0, rg.life / 0.55); ctx.lineWidth = 4 * (rg.life / 0.55) + 1;
         ctx.beginPath(); ctx.arc(rg.x, rg.y, rad, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      for (let i = fx.texts.length - 1; i >= 0; i--) {
+        const tx = fx.texts[i]; tx.life -= dt; if (tx.life <= 0) { fx.texts.splice(i, 1); continue; }
+        const k = tx.life / tx.max;
+        ctx.globalAlpha = Math.min(1, k * 2); ctx.font = `900 ${Math.round(26 + (1 - k) * 8)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText(tx.text, tx.x, tx.y - (1 - k) * 40);
+        ctx.fillStyle = tx.color; ctx.fillText(tx.text, tx.x, tx.y - (1 - k) * 40); ctx.globalAlpha = 1;
       }
       raf = requestAnimationFrame(frame);
     };
@@ -390,6 +436,26 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
           );
         })}
       </div>
+      {/* баннер убийства */}
+      {banner && Date.now() - banner.at < 2200 && (
+        <div key={banner.at} style={{ position: 'absolute', top: 120, left: '50%', transform: 'translateX(-50%)', padding: '10px 26px', borderRadius: 999, background: 'rgba(10,14,22,0.78)', border: '1px solid rgba(250,204,21,0.4)', fontSize: 22, fontWeight: 800, color: banner.color, whiteSpace: 'nowrap', animation: 'tanks-banner 2.2s ease-out both' }}>
+          💥 {banner.text}
+          <style>{`@keyframes tanks-banner{from{transform:translate(-50%,-16px);opacity:0}12%{transform:translate(-50%,0);opacity:1}80%{opacity:1}to{opacity:0}}`}</style>
+        </div>
+      )}
+      {/* разведка: карта и игроки на точках перед боем */}
+      {status === 'countdown' && cur && (
+        <div className="lg lg--quiet" style={{ position: 'absolute', right: 12, top: 300, width: 214, padding: 12, borderRadius: 14, background: 'rgba(10,14,22,0.8)', border: '1px solid rgba(255,255,255,0.14)' }}>
+          <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1 }}>РАЗВЕДКА · КАРТА</div>
+          <div style={{ fontFamily: 'var(--tv-font-display, Georgia), serif', fontSize: 24, marginTop: 2 }}>{cur.map?.name}</div>
+          <div style={{ fontSize: 13, opacity: 0.75, marginTop: 4, lineHeight: 1.4 }}>{mapSummary(cur.map?.id ?? 0).hint}</div>
+          <div style={{ fontSize: 12, opacity: 0.7, marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span><span style={{ color: '#4ade80' }}>●</span> аптечка +35 %</span>
+            <span><span style={{ color: '#facc15' }}>●</span> ускорение ×1,45</span>
+            <span><span style={{ color: '#7dd3fc' }}>◌</span> защита 2,5 с после возрождения</span>
+          </div>
+        </div>
+      )}
       {/* отсчёт */}
       {countdown != null && countdown > 0 && (
         <div key={countdown} style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
@@ -414,13 +480,18 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
                 {cur?.result?.winnerTeam ? (cur.result.winnerTeam === 'red' ? 'Победила Красная команда' : 'Победила Синяя команда') : 'Ничья между командами'}
               </div>
             )}
-            {sorted.slice(0, 3).map((p: any, i: number) => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '8px 0', fontSize: 22, justifyContent: 'center' }}>
-                <span style={{ fontSize: 26 }}>{['🥇', '🥈', '🥉'][i]}</span>
-                <span style={{ color: tankColor(p, mode), fontWeight: 800 }}>{p.nickname}</span>
-                <span style={{ opacity: 0.7 }}>{p.kills} уничтожено</span>
-              </div>
-            ))}
+            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr repeat(3, auto)', gap: '6px 18px', alignItems: 'center', fontSize: 20, marginTop: 8, textAlign: 'left' }}>
+              <span style={{ opacity: 0.5, fontSize: 13 }}>#</span><span style={{ opacity: 0.5, fontSize: 13 }}>Игрок</span><span style={{ opacity: 0.5, fontSize: 13 }}>Уничтожено</span><span style={{ opacity: 0.5, fontSize: 13 }}>Смертей</span><span style={{ opacity: 0.5, fontSize: 13 }}>Урон</span>
+              {sorted.map((p: any, i: number) => (
+                <React.Fragment key={p.id}>
+                  <span style={{ fontSize: 24 }}>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`}</span>
+                  <span style={{ color: tankColor(p, mode), fontWeight: 800 }}>{p.nickname} <span style={{ opacity: 0.55, fontWeight: 400, fontSize: 14 }}>{tankById(p.tankId)?.name}</span></span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.kills}</span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.deaths}</span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.dmg ?? 0}</span>
+                </React.Fragment>
+              ))}
+            </div>
           </div>
         </div>
       )}

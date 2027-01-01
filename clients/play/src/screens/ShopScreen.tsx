@@ -3,17 +3,20 @@ import { toast, confirmDialog } from '../components/Toast';
 import { api } from '../api';
 import { ItemPreview } from '../components/ItemPreview';
 import { BazaarScreen } from './BazaarScreen';
+import { ShopTanks } from '../Tanks';
 
-export function ShopScreen() {
-  const [tab, setTab] = useState<'items' | 'bazaar' | 'promo'>('items');
+export function ShopScreen({ onOpenGarage, onBalance }: { onOpenGarage?: () => void; onBalance?: (b: number) => void } = {}) {
+  const [tab, setTab] = useState<'items' | 'tanks' | 'bazaar' | 'promo'>('items');
   return (
     <div style={{ padding: 16 }}>
       <div className="lg" style={{ display: 'flex', gap: 4, marginBottom: 16, background: 'var(--card-bg)', borderRadius: 12, padding: 4 }}>
         <button onClick={() => setTab('items')} style={segBtn(tab === 'items')}>Витрина</button>
+        <button onClick={() => setTab('tanks')} style={segBtn(tab === 'tanks')}>🪖 Танки</button>
         <button onClick={() => setTab('bazaar')} style={segBtn(tab === 'bazaar')}>Бэзэр</button>
         <button onClick={() => setTab('promo')} style={segBtn(tab === 'promo')}>Промокод</button>
       </div>
       {tab === 'items' && <ShopItems />}
+      {tab === 'tanks' && <ShopTanks onOpenGarage={onOpenGarage} onBalance={onBalance} />}
       {tab === 'bazaar' && <BazaarScreen />}
       {tab === 'promo' && <PromoRedeem />}
     </div>

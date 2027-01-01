@@ -5,12 +5,14 @@
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { api } from './api';
+import { toast } from './components/Toast';
 import { tanksFeed } from './tanksFeed';
 import { cardCss } from './screens/ui';
 import {
   TANK_CATALOG, CLASS_NAMES, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine,
 } from '../../../games/tanks/catalog';
 import type { TanksEvent } from '../../../games/tanks/engine';
+import { drawMapPreview, mapSummary } from '../../../shared/src/tanks/mapPreview';
 
 const FFA_COLORS = ['#38bdf8', '#f472b6', '#facc15', '#4ade80', '#fb923c', '#a78bfa', '#f87171', '#2dd4bf'];
 const VIBRATE = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch { /* не поддерживается */ } };
@@ -19,7 +21,7 @@ const UPGRADES_MODE_NAMES: Record<string, string> = { full: 'Улучшения 
 
 // ─── Виртуальный джойстик ───────────────────────────────────────────────────────
 
-function Stick({ label, color, onChange, size = 132 }: { label: string; color: string; onChange: (x: number, y: number, active: boolean) => void; size?: number }) {
+function Stick({ label, color, onChange, size = 132, ring, threshold, onRing }: { label: string; color: string; onChange: (x: number, y: number, active: boolean) => void; size?: number; ring?: number; threshold?: number; onRing?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState<{ x: number; y: number } | null>(null);
   const active = useRef<number | null>(null);
@@ -45,8 +47,15 @@ function Stick({ label, color, onChange, size = 132 }: { label: string; color: s
         background: 'rgba(10,14,22,0.55)', border: `2px solid ${color}88`,
         boxShadow: `inset 0 0 30px ${color}22, 0 6px 20px rgba(0,0,0,0.4)`,
       }}>
+      {threshold != null && <div style={{ position: 'absolute', left: '50%', top: '50%', width: `${threshold * 200}%`, height: `${threshold * 200}%`, transform: 'translate(-50%, -50%)', borderRadius: '50%', border: '2px dashed rgba(255,255,255,0.25)', pointerEvents: 'none' }} />}
+      {ring != null && (
+        <svg viewBox="0 0 100 100" style={{ position: 'absolute', inset: -4, width: 'calc(100% + 8px)', height: 'calc(100% + 8px)', transform: 'rotate(-90deg)', pointerEvents: 'none' }} aria-hidden>
+          <circle cx="50" cy="50" r="47" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="5" />
+          <circle cx="50" cy="50" r="47" fill="none" stroke={ring >= 1 ? '#4ade80' : '#fbbf24'} strokeWidth="5" strokeDasharray={`${Math.max(0, Math.min(1, ring)) * 295.3} 295.3`} strokeLinecap="round" style={{ transition: 'stroke-dasharray 60ms linear' }} />
+        </svg>
+      )}
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: `${color}66`, fontWeight: 800, fontSize: 10, letterSpacing: 1, pointerEvents: 'none' }}>
-        {label.toUpperCase()}
+        {onRing || label.toUpperCase()}
       </div>
       <div style={{
         position: 'absolute', left: '50%', top: '50%', width: 56, height: 56, borderRadius: '50%', pointerEvents: 'none',
@@ -65,6 +74,8 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
   const pub = useSyncExternalStore(tanksFeed.subscribePub, tanksFeed.getPub);
   const input = useRef<{ move: { x: number; y: number }; aim: number | null; fire: boolean }>({ move: { x: 0, y: 0 }, aim: null, fire: false });
   const [lastKill, setLastKill] = useState<{ text: string; at: number } | null>(null);
+  const [hits, setHits] = useState<Array<{ id: number; angle: number; at: number }>>([]);
+  const [log, setLog] = useState<Array<{ id: number; text: string; color?: string }>>([]);
 
   // вход в сокет — 20 раз в секунду (лимит сервера 30)
   useEffect(() => {
@@ -78,9 +89,14 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
       const evs = tanksFeed.drain();
       for (const ev of evs) {
         if (ev.type === 'fire' && ev.ownerId === myUserId) VIBRATE(15);
-        else if (ev.type === 'hit' && ev.targetId === myUserId) VIBRATE(60);
+        else if (ev.type === 'hit' && ev.targetId === myUserId) {
+          VIBRATE(60);
+          const me = tanksFeed.getPriv()?.tank;
+          if (me) setHits(h => [...h.slice(-5), { id: Date.now() + Math.random(), angle: Math.atan2(ev.y - me.y, ev.x - me.x), at: Date.now() }]);
+        }
         else if (ev.type === 'hit' && ev.ownerId === myUserId) VIBRATE(10);
         else if (ev.type === 'kill') {
+          setLog(l => [...l.slice(-3), { id: Date.now() + Math.random(), text: ev.killerName && ev.killerId !== ev.victimId ? `${ev.killerName} уничтожил ${ev.victimName}` : `${ev.victimName} подорвался`, color: ev.killerId === myUserId || ev.victimId === myUserId ? '#fbbf24' : undefined }]);
           if (ev.killerId === myUserId && ev.victimId !== myUserId) { VIBRATE([40, 40, 80]); setLastKill({ text: `Вы уничтожили: ${ev.victimName}`, at: Date.now() }); }
           else if (ev.victimId === myUserId) { VIBRATE(200); setLastKill({ text: ev.killerName ? `Вас уничтожил: ${ev.killerName}` : 'Вы подорвались', at: Date.now() }); }
         }
@@ -96,27 +112,35 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
   const board = (priv?.board || []) as Array<{ id: number; n: string; team: string; k: number; d: number; hp: number }>;
   const sorted = [...board].sort((a, b) => b.k - a.k || b.hp - a.hp);
   const mode = pub?.settings?.mode || 'ffa';
+  const def = tank ? TANK_CATALOG.find(t => t.id === tank.tankId) : null;
+  const shieldLeft = tank && tank.shield > (pub?.elapsed ?? 0) ? tank.shield - (pub?.elapsed ?? 0) : 0;
+  const boostLeft = tank && tank.boost > (pub?.elapsed ?? 0) ? tank.boost - (pub?.elapsed ?? 0) : 0;
 
   return (
     <div style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column', color: 'var(--text)', fontFamily: 'var(--font-body)', overflow: 'hidden', touchAction: 'none' }}>
       {/* верх: HP, перезарядка, счёт */}
       <div className="lg lg--quiet" style={{ margin: '12px 12px 0', padding: 12, borderRadius: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 13, marginBottom: 6 }}>
-          <span style={{ fontWeight: 800 }}>{tank?.nickname || 'Танк'}</span>
-          <span style={{ opacity: 0.75 }}>{mode === 'teams' ? 'Команды' : 'Каждый за себя'} · {fmtTime(priv?.timeLeft ?? 0)}</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 6 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontWeight: 800, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tank?.nickname || 'Танк'}</div>
+            <div style={{ fontSize: 11, opacity: 0.65, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {def ? `${def.name} · ${CLASS_NAMES[def.class]}` : ''} · {mode === 'teams' ? 'Команды' : 'Каждый за себя'}{pub?.map?.name ? ` · ${pub.map.name}` : ''}
+            </div>
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 800, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>{fmtTime(priv?.timeLeft ?? 0)}</div>
         </div>
-        <div style={{ height: 14, borderRadius: 7, background: 'rgba(0,0,0,0.45)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)' }}>
+        <div style={{ height: 14, borderRadius: 7, background: 'rgba(0,0,0,0.45)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)', position: 'relative' }}>
           <div style={{ height: '100%', width: `${Math.max(0, hp / maxHp * 100)}%`, background: hp / maxHp > 0.5 ? 'linear-gradient(90deg,#22c55e,#4ade80)' : hp / maxHp > 0.25 ? 'linear-gradient(90deg,#d97706,#fbbf24)' : 'linear-gradient(90deg,#dc2626,#f87171)', transition: 'width 120ms' }} />
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 800, textShadow: '0 1px 2px rgba(0,0,0,0.8)', fontVariantNumeric: 'tabular-nums' }}>{Math.ceil(hp)} / {maxHp}</div>
         </div>
-        <div style={{ height: 6, marginTop: 6, borderRadius: 3, background: 'rgba(0,0,0,0.45)', overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${reloadFrac * 100}%`, background: 'linear-gradient(90deg,#0ea5e9,#38bdf8)', transition: 'width 60ms linear' }} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+          <span style={{ opacity: 0.8 }}>Уничтожено <b>{tank?.kills ?? 0}</b> · Смертей <b>{tank?.deaths ?? 0}</b></span>
+          <span style={{ color: reloadFrac >= 1 ? '#4ade80' : undefined, fontWeight: 700 }}>{reloadFrac >= 1 ? '● Орудие готово' : `Перезарядка ${((tank?.reload ?? 0)).toFixed(1)} с`}</span>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12 }}>
-          <span>{Math.ceil(hp)} / {maxHp} HP</span>
-          <span>{reloadFrac >= 1 ? '● Готово' : 'Перезарядка…'}</span>
-          <span>Уничтожено: <b>{tank?.kills ?? 0}</b> · Смертей: <b>{tank?.deaths ?? 0}</b></span>
+        <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+          {shieldLeft > 0 && <span style={{ fontSize: 12, color: '#7dd3fc', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(125,211,252,0.12)' }}>🛡 Защита {shieldLeft.toFixed(1)} с — выстрел снимает</span>}
+          {boostLeft > 0 && <span style={{ fontSize: 12, color: '#facc15', fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'rgba(250,204,21,0.12)' }}>⚡ Ускорение {boostLeft.toFixed(1)} с</span>}
         </div>
-        {(tank?.shield ?? 0) > 0 && <div style={{ marginTop: 6, fontSize: 12, color: '#7dd3fc', fontWeight: 700 }}>🛡 Защита после возрождения — выстрел снимает её</div>}
       </div>
 
       {/* середина: таблица и подсказка */}
@@ -137,7 +161,14 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
             );
           })}
         </div>
-        <div style={{ textAlign: 'center', opacity: 0.55, fontSize: 12, marginTop: 'auto' }}>Поле боя — на общем экране. Смотрите туда, а не на телефон.</div>
+        <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {log.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 3, padding: '8px 10px', borderRadius: 12, background: 'rgba(0,0,0,0.25)', fontSize: 12 }}>
+              {log.slice().reverse().map(l => <div key={l.id} style={{ opacity: 0.8, color: l.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>💥 {l.text}</div>)}
+            </div>
+          )}
+          <div style={{ textAlign: 'center', opacity: 0.55, fontSize: 12 }}>Поле боя — на общем экране. Смотрите туда, а не на телефон.</div>
+        </div>
       </div>
 
       {/* низ: джойстики */}
@@ -147,18 +178,38 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
           <span style={{ fontSize: 11, opacity: 0.6 }}>ход</span>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <Stick label="Огонь" color="#f472b6" size={150} onChange={(x, y, a) => {
-            const len = Math.hypot(x, y);
-            input.current.aim = a && len > 0.12 ? Math.atan2(y, x) : null;
-            input.current.fire = a && len > 0.3;
-          }} />
-          <span style={{ fontSize: 11, opacity: 0.6 }}>прицел — тяните дальше для выстрела</span>
+          <Stick label="Огонь" color="#f472b6" size={150} ring={reloadFrac} threshold={0.3} onRing={reloadFrac >= 1 ? 'ГОТОВО' : '…'}
+            onChange={(x, y, a) => {
+              const len = Math.hypot(x, y);
+              input.current.aim = a && len > 0.12 ? Math.atan2(y, x) : null;
+              input.current.fire = a && len > 0.3;
+            }} />
+          <span style={{ fontSize: 11, opacity: 0.6, textAlign: 'center', maxWidth: 170 }}>прицел — тяните за пунктир, чтобы стрелять</span>
         </div>
       </div>
 
+      {/* откуда прилетело: стрелки вокруг центра экрана */}
+      <div style={{ position: 'absolute', left: '50%', top: '45%', width: 0, height: 0, pointerEvents: 'none' }}>
+        {hits.filter(h => Date.now() - h.at < 900).map(h => (
+          <div key={h.id} style={{ position: 'absolute', left: -14, top: -150, width: 28, height: 28, transformOrigin: '14px 150px', transform: `rotate(${h.angle + Math.PI / 2}rad)`, opacity: 1 - (Date.now() - h.at) / 900 }}>
+            <div style={{ width: 0, height: 0, borderLeft: '14px solid transparent', borderRight: '14px solid transparent', borderBottom: '26px solid #ef4444', filter: 'drop-shadow(0 0 6px rgba(239,68,68,0.8))' }} />
+          </div>
+        ))}
+      </div>
       {/* оверлеи */}
       {status === 'countdown' && (
-        <Overlay><div style={{ fontSize: 96, fontWeight: 900 }}>{Math.ceil(priv?.countdownLeft ?? 3)}</div><div style={{ opacity: 0.8 }}>Приготовьтесь</div></Overlay>
+        <Overlay>
+          <div className="lg lg--quiet" style={{ width: 'min(86vw, 420px)', padding: 14, borderRadius: 18 }}>
+            <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, textAlign: 'center' }}>{mode === 'teams' ? 'КОМАНДЫ' : 'КАЖДЫЙ ЗА СЕБЯ'} · КАРТА</div>
+            <div style={{ fontFamily: 'var(--font-display, inherit)', fontSize: 26, fontWeight: 900, textAlign: 'center', marginTop: 2 }}>{pub?.map?.name || 'Арена'}</div>
+            <div style={{ margin: '10px auto', width: 'min(100%, 360px)' }}><MapPreview mapId={pub?.map?.id ?? 0} spawns={mode === 'teams' ? 'teams' : 'ffa'} /></div>
+            <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.7 }}>{mapSummary(pub?.map?.id ?? 0).hint}</div>
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'baseline', gap: 12, marginTop: 10 }}>
+              <div style={{ fontSize: 64, fontWeight: 900, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{Math.ceil(priv?.countdownLeft ?? 3)}</div>
+              <div style={{ opacity: 0.8, fontSize: 14 }}>приготовьтесь</div>
+            </div>
+          </div>
+        </Overlay>
       )}
       {tank && !tank.alive && status === 'playing' && (
         <Overlay><div style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>Машина уничтожена</div><div style={{ fontSize: 48, fontWeight: 900 }}>{Math.ceil(tank.respawnIn)}</div><div style={{ opacity: 0.7 }}>до возрождения</div></Overlay>
@@ -175,11 +226,8 @@ function Minimap({ pub, myId }: { pub: any; myId?: number }) {
     const c = ref.current; if (!c || !pub) return;
     const ctx = c.getContext('2d'); if (!ctx) return;
     const W = 1600, H = 900;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = 'rgba(8,12,20,0.6)'; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = 'rgba(59,130,246,0.7)'; ctx.lineWidth = 8; ctx.strokeRect(4, 4, W - 8, H - 8);
-    ctx.fillStyle = '#2a3343';
-    for (const o of pub.obstacles || []) ctx.fillRect(o.x, o.y, o.w, o.h);
+    drawMapPreview(c, pub.map?.id ?? 0, {});
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     for (const pu of pub.powerups || []) { ctx.fillStyle = pu.kind === 'repair' ? '#4ade80' : '#facc15'; ctx.beginPath(); ctx.arc(pu.x, pu.y, 18, 0, Math.PI * 2); ctx.fill(); }
     const mode = pub.settings?.mode || 'ffa';
     for (const p of pub.players || []) {
@@ -209,10 +257,18 @@ export async function loadGarage(): Promise<GarageData> { return api('/api/tanks
 
 // ─── Карточка в лобби ───────────────────────────────────────────────────────────
 
+export function MapPreview({ mapId, spawns = 'ffa' }: { mapId: number; spawns?: false | 'ffa' | 'teams' }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => { if (ref.current) drawMapPreview(ref.current, mapId, { spawns }); }, [mapId, spawns]);
+  return <canvas ref={ref} width={640} height={360} style={{ width: '100%', height: 'auto', aspectRatio: '16 / 9', borderRadius: 12, display: 'block', border: '1px solid var(--card-border)' }} />;
+}
+
 export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage: () => void }) {
   const [g, setG] = useState<GarageData | null>(null);
   useEffect(() => { loadGarage().then(setG).catch(() => {}); }, []);
   const s = room?.settings || {};
+  const mapId = Number(s.mapId) || 0;
+  const info = mapSummary(mapId);
   const cur = g?.tanks.find(t => t.selected);
   const def = TANK_CATALOG.find(t => t.id === cur?.id);
   return (
@@ -224,9 +280,14 @@ export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage
       <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.5 }}>
         {MODE_NAMES[s.mode] || 'Каждый за себя'} · {Math.round(s.durationS || 180)} с · {UPGRADES_MODE_NAMES[s.upgrades] || UPGRADES_MODE_NAMES.full}
       </div>
+      <div>
+        <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>🗺 Карта «{info.name}» · {info.theme}</div>
+        <MapPreview mapId={mapId} spawns={s.mode === 'teams' ? 'teams' : 'ffa'} />
+        <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>{info.hint}. Кружки — точки возрождения.</div>
+      </div>
       {g && cur && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}>
-          <span style={{ fontSize: 22 }}>🚗</span>
+          <TankIcon cls={def?.class || 'medium'} color="#38bdf8" size={40} />
           <span>Ваша машина: <b>{def?.name || cur.id}</b>{def ? ` · ${CLASS_NAMES[def.class]}` : ''}</span>
           <span style={{ marginLeft: 'auto', opacity: 0.7 }}>{cur.upgrades.gun + cur.upgrades.armor + cur.upgrades.engine + cur.upgrades.reload}/20 ур.</span>
         </div>
@@ -362,4 +423,74 @@ function statRows(st: TankStats, base: TankStats) {
     { label: 'Перезарядка', text: `${fmt(st.reload, 2)} с`, pct: pct(1.6 - st.reload * 0.5, 1.1) },
     { label: 'Дальность', text: fmt(st.shellSpeed * st.shellLife), pct: pct(st.shellSpeed * st.shellLife, 1700) },
   ];
+}
+
+// ─── Раздел магазина «Танки» ─────────────────────────────────────────────────────
+
+/** Витрина танков в магазине: все машины, цены и состояние; покупка — сразу, прокачка — в гараже */
+export function ShopTanks({ onOpenGarage, onBalance }: { onOpenGarage?: () => void; onBalance?: (b: number) => void }) {
+  const [cat, setCat] = useState<any>(null);
+  const [g, setG] = useState<GarageData | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => {
+    Promise.all([api('/api/tanks/catalog'), loadGarage()]).then(([c, gg]) => { setCat(c); setG(gg); }).catch(e => toast(e.message, 'error'));
+  };
+  useEffect(() => { load(); }, []);
+  if (!cat || !g) return <div style={{ opacity: 0.6 }}>Загрузка…</div>;
+  async function buy(id: string) {
+    setBusy(true);
+    try { const r = await api('/api/tanks/buy', { method: 'POST', body: JSON.stringify({ tankId: id }) }); toast(`Машина куплена — она в гараже`); onBalance?.(r.balance); load(); }
+    catch (e: any) { toast(e.message, 'error'); }
+    finally { setBusy(false); }
+  }
+  const byId = new Map((g.tanks || []).map((t: any) => [t.id, t]));
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+        <div style={{ fontSize: 12, opacity: 0.6 }}>Машины для «Танков». Все характеристики открыты; у всех машин одинаковый «бюджет силы» — разные только роли.</div>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {cat.catalog.filter((t: any) => !t.disabled).map((t: any) => {
+          const mine = byId.get(t.id);
+          const power = t.power?.base;
+          return (
+            <div key={t.id} className="lg" style={{ display: 'flex', gap: 12, padding: 14, borderRadius: 14, alignItems: 'center' }}>
+              <TankIcon cls={t.class} color={mine?.selected ? '#4ade80' : '#38bdf8'} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: 15, lineHeight: 1.2 }}>{t.name}</div>
+                <div style={{ fontSize: 11, opacity: 0.6, fontWeight: 600, marginTop: 1 }}>{t.className} · сила {power ?? '—'}</div>
+                <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>{t.description}</div>
+                <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>Прочность {t.stats.hp} · скорость {t.stats.speed} · урон {t.stats.damage} · перезарядка {t.stats.reload} с</div>
+              </div>
+              {mine?.owned ? (
+                <span style={{ fontSize: 12, fontWeight: 800, color: mine.selected ? '#4ade80' : undefined, whiteSpace: 'nowrap' }}>{mine.selected ? '✓ Выбрана' : 'В гараже'}</span>
+              ) : (
+                <button disabled={busy} onClick={() => buy(t.id)} style={{ padding: '10px 14px', borderRadius: 10, border: 'none', background: 'linear-gradient(90deg,#22d3ee,#8b5cf6)', color: '#fff', fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                  {t.price === 0 ? 'Бесплатно' : `${t.price} жьгъе`}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {onOpenGarage && <button onClick={onOpenGarage} style={{ marginTop: 14, width: '100%', padding: 14, borderRadius: 12, border: '1px solid var(--card-border)', background: 'transparent', color: 'var(--text)', fontWeight: 800, cursor: 'pointer' }}>Открыть гараж: улучшения и выбор машины</button>}
+    </div>
+  );
+}
+
+/** Значок машины сверху (силуэт по классу) */
+export function TankIcon({ cls, color, size = 52 }: { cls: string; color: string; size?: number }) {
+  const w = cls === 'heavy' ? 40 : cls === 'light' ? 28 : 34, l = cls === 'td' ? 54 : cls === 'light' ? 46 : 50;
+  const barrel = cls === 'td' ? 30 : cls === 'heavy' ? 22 : 26;
+  const c = size / 2;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden style={{ flexShrink: 0 }}>
+      <rect x={c - l / 2} y={c - w / 2} width={l} height={w} rx={5} fill={color} stroke="rgba(0,0,0,0.5)" />
+      <rect x={c - l / 2} y={c - w / 2 - 4} width={l} height={6} rx={2} fill="#0f141b" />
+      <rect x={c - l / 2} y={c + w / 2 - 2} width={l} height={6} rx={2} fill="#0f141b" />
+      <rect x={c} y={c - (cls === 'heavy' ? 5 : 3.5)} width={barrel} height={cls === 'heavy' ? 10 : 7} rx={2} fill="#1b2230" />
+      <circle cx={c} cy={c} r={cls === 'heavy' ? 13 : cls === 'light' ? 9 : 11} fill={color} stroke="rgba(0,0,0,0.5)" />
+      <circle cx={c - 3} cy={c - 3} r={3} fill="rgba(255,255,255,0.4)" />
+    </svg>
+  );
 }

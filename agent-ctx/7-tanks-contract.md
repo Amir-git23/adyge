@@ -21,9 +21,15 @@
   танков в ленту без setState.
 - Телефон: `clients/play/src/Tanks.tsx` — `TanksPhone` (два джойстика, HUD, мини-карта, вибрация), `TanksLobbyCard`,
   `TanksGarageScreen`; `tanksFeed.ts`; `tanksMock.tsx` (`/play/#tanks-mock`). Вход — `socket.emit('game:input', {input})` 20 Гц.
-- Админка: вкладка «Танки» (каталог, цены, вкл/выкл, статы, индекс силы, выдача, сброс улучшений);
-  `components/TanksSettings.tsx` — настройки комнаты при создании и в лобби.
-- Тесты: `scripts/test-tanks.mts` (81), `scripts/test-tanks-server.mts` (46), сквозной `scripts/qa-tanks-e2e.mjs`.
+- Админка: вкладка «Танки» — карточки машин (`components/TankCatalogCards.tsx`: `TanksCatalogView`, `TanksTools`,
+  `MapPicker`); тот же каталог — раздел «Танки» в `ItemsTab`; `components/TanksSettings.tsx` — настройки комнаты
+  при создании и в лобби с выбором карты по превью.
+- Магазин телефона: раздел «Танки» (`ShopTanks` в `clients/play/src/Tanks.tsx`, вкладка в `ShopScreen.tsx`).
+- `shared/src/tanks/mapPreview.ts` — `drawMapPreview`/`mapSummary`/`MAP_THEMES`: превью карты в лобби телефона,
+  в отсчёте на телефоне, в панели «Разведка» на ТВ и в `MapPicker` админки. Импортирует движок с расширением `.ts` —
+  в `shared/tsconfig.json` включено `allowImportingTsExtensions`.
+- Тесты: `scripts/test-tanks.mts` (91), `scripts/test-tanks-server.mts` (46), сквозные `scripts/qa-tanks-e2e.mjs` (17)
+  и `scripts/qa-tanks-visual.mjs` (10).
 
 ## Контракт
 - Вход игрока: `game:input { input: { move: {x,y}, aim: number|null, fire: boolean } }` → `onInput`; без ack, без рассылки.
@@ -41,6 +47,9 @@
 - Фланги карт: карта 0 «Крепость», 1 «Ущелье», 2 «Площадь»; точки спавна FFA — по периметру, команды — слева/справа.
 - В e2e боты должны использовать `transports: ['polling','websocket']` с cookie в extraHeaders — иначе сокет
   не авторизуется и `getUserActiveRoom` пуст.
+- `#tanks-mock` работает только под vite dev (`import.meta.env.DEV`) — в боевую сборку демо с ботами не попадает;
+  скриншоты мока снимать с порта vite, а не с сервера.
+- Ник для QA-игроков — не длиннее 16 символов, иначе регистрация молча отклоняется и логин даёт 401.
 
 ## Verification
 - `pnpm typecheck`, `pnpm build` — все пакеты; `pnpm test` — 580 + 81 + 46 проверок, 0 провалов.
