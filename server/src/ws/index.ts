@@ -5,7 +5,7 @@ import { db } from '../db/db.ts';
 import {
   joinRoom, leaveRoom, setRoomReady, getRoomPublicState, getUserActiveRoom,
   onlineUsers, handleGameAction, handleGameInput, activeMatches, gameModules,
-  broadcastMatchUpdate, restartRoom, getUserFinishedRoom,
+  broadcastMatchUpdate, restartRoom, getUserFinishedRoom, setRoomTeam,
 } from '../rooms/manager.ts';
 import { performModAction, type ModAction } from '../rooms/moderation.ts';
 import { getBalance } from '../economy/wallet.ts';
@@ -30,6 +30,7 @@ function inSummary(event: string, p: any): string {
     case 'bet:place': return `prediction=${p?.prediction ?? '?'} stake=${Number(p?.stake) || 0}`;
     case 'prediction:place': return `target=${p?.targetUserId ?? '?'}`;
     case 'emote:send': return `emote=${String(p?.emoteId ?? '?').slice(0, 16)}`;
+    case 'room:team': return `team=${String(p?.team ?? 'auto')}${p?.userId ? ` userId=${p.userId}` : ''}`;
     case 'mod:action': return `type=${p?.type ?? '?'}`;
     case 'tv:subscribe': return `roomId=${p?.roomId ?? 'null'}`;
     case 'tv:tournament': return `tournamentId=${p?.tournamentId ?? 'null'}`;
@@ -150,6 +151,22 @@ export function setupWS(httpServer: HttpServer) {
         if (state) emitOut(`room:${roomId}`, 'room:state', state);
       }
       ack?.({ ok: true });
+    });
+
+    // Выбор команды в лобби («Танки» и другие командные игры): себе — любой игрок, другим — модератор комнаты
+    socket.on('room:team', (payload: { team?: 'red' | 'blue' | null; userId?: number }, ack?: (r: any) => void) => {
+      if (!userId) return ack?.({ ok: false, error: { code: 'UNAUTHORIZED', message: 'Требуется вход' } });
+      const room = getUserActiveRoom(userId);
+      if (!room) return ack?.({ ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'Нет активной комнаты' } });
+      const team = payload?.team === 'red' || payload?.team === 'blue' ? payload.team : null;
+      const target = Number.isInteger(payload?.userId) && payload!.userId! > 0 ? payload!.userId! : userId;
+      try {
+        const state = setRoomTeam(room.id, userId, target, team);
+        emitOut(`room:${room.id}`, 'room:state', state);
+        ack?.({ ok: true, room: state });
+      } catch (e) {
+        ack?.({ ok: false, error: errPayload(e) });
+      }
     });
 
     socket.on('room:ready', (payload: { ready: boolean }, ack?: (r: any) => void) => {

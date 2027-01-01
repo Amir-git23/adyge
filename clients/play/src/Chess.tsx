@@ -1,3 +1,4 @@
+import { ReactionButton } from './components/Emotes';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { confirmDialog, toast } from './components/Toast';
 import { resolveAssetUrl } from './api';
@@ -71,6 +72,9 @@ export interface ChessPhoneProps {
   lastEvent?: ChessGameEvent | null;
   /** Публичное состояние партии (game:public): доска, часы, история. */
   pub?: ChessPublicView | null;
+  /** реакции (эмодзи) — кнопка в шапке; без onEmote кнопки нет */
+  onEmote?: (e: string) => void;
+  emojis?: string[];
 }
 
 // ─── Утилиты ─────────────────────────────────────────────────────────────────
@@ -586,6 +590,7 @@ export function ChessPhone(props: ChessPhoneProps) {
             </Badge>
           )}
         </div>
+        {props.onEmote && <ReactionButton onEmote={props.onEmote} emojis={props.emojis} />}
         <button type="button" onClick={() => setFlipOverride(!flipped)} style={{ ...btnStyle('ghost'), flexShrink: 0, padding: '8px 10px' }}
           aria-label="Повернуть доску" aria-pressed={flipped}>
           <span aria-hidden style={{ fontSize: 16 }}>↻</span> Повернуть

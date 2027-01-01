@@ -1,3 +1,4 @@
+import { ReactionButton } from './components/Emotes';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { confirmDialog, toast } from './components/Toast';
 import { resolveAssetUrl } from './api';
@@ -63,6 +64,9 @@ export interface CheckersPhoneProps {
   onAction: (action: string, data: any) => void;
   lastEvent?: ChessGameEvent | null;
   pub?: CheckersPublicView | null;
+  /** реакции (эмодзи) — кнопка в шапке; без onEmote кнопки нет */
+  onEmote?: (e: string) => void;
+  emojis?: string[];
 }
 
 // ─── Утилиты ─────────────────────────────────────────────────────────────────
@@ -195,7 +199,7 @@ function useClocks(pub: CheckersPublicView | null | undefined): { w: number | nu
 
 // ─── Экран партии ─────────────────────────────────────────────────────────────
 
-export function CheckersPhone({ room, priv, myUserId, onAction, lastEvent, pub }: CheckersPhoneProps) {
+export function CheckersPhone({ room, priv, myUserId, onAction, lastEvent, pub, onEmote, emojis }: CheckersPhoneProps) {
   const [flippedOverride, setFlippedOverride] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const [promoSeq, setPromoSeq] = useState<number | null>(null);
@@ -355,6 +359,7 @@ export function CheckersPhone({ room, priv, myUserId, onAction, lastEvent, pub }
             </Badge>
           )}
         </div>
+        {onEmote && <ReactionButton onEmote={onEmote} emojis={emojis} />}
         <button type="button" onClick={() => setFlippedOverride(v => !v)} style={{ ...btnStyle('ghost'), flexShrink: 0, padding: '8px 10px' }}
           aria-label="Повернуть доску" aria-pressed={flipped}>
           <span aria-hidden style={{ fontSize: 16 }}>↻</span> Повернуть

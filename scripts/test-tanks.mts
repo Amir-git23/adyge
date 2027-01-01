@@ -947,7 +947,7 @@ console.log('\n== Режимы боя ==');
   ok('блиц — ровно 60 с и бонусы чаще', bl.settings.durationS === 60 && bl.powerupInterval === 6 && bl.timeLeft <= 60);
   ok('в блице нет финальной минуты', !bl.finalMinute);
   ok('дуэль — ровно двое', MOD.validateStart?.([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }], { gameMode: 'duel' }) === null && typeof MOD.validateStart?.([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }, { userId: 3, nickname: 'c' }], { gameMode: 'duel' }) === 'string');
-  ok('неизвестный режим — перестрелка', E.mergeSettings({ gameMode: 'xxx' }).gameMode === 'deathmatch' && E.GAME_MODES.length === 6);
+  ok('неизвестный режим — перестрелка', E.mergeSettings({ gameMode: 'xxx' }).gameMode === 'deathmatch' && E.GAME_MODES.length === 9);
 }
 console.log('\n== Камуфляж и итоги ==');
 {
@@ -967,7 +967,7 @@ console.log('\n== Камуфляж и итоги ==');
   ok('статистика итогов — полная (для экономики и наград)', r0 && ['kills', 'deaths', 'damage', 'accuracy', 'shots', 'hits', 'bestStreak', 'firstBlood', 'leaderKills', 'revenges', 'ricochetKills', 'mineKills', 'ramKills', 'turretKills', 'survived', 'points', 'armsLevel', 'gameMode', 'tank', 'mode', 'team'].every(k => k in r0.stats), Object.keys(r0?.stats ?? {}));
   const ctx: any = MOD.getMatchContext(s);
   ok('контекст матча — игроки с местами', ctx.gameModuleId === 'tanks' && ctx.gameMode === 'deathmatch' && ctx.players.length === 2 && ctx.players.every((p: any) => typeof p.place === 'number' && typeof p.kills === 'number'));
-  ok('настройки модуля содержат режим боя', (MOD.settingsSchema as any).gameMode.options.length === 6);
+  ok('настройки модуля содержат режим боя', (MOD.settingsSchema as any).gameMode.options.length === 9);
 }
 function revive(p: E.Tank) { p.alive = true; p.hp = Math.max(1, Math.round(p.stats.hp * 0.5)); p.respawnAt = 0; p.shieldUntil = 0; }
 function frag(s: E.TanksState, killer: E.Tank, victim: E.Tank, ev: E.TanksEvent[]) {
@@ -978,5 +978,215 @@ function frag(s: E.TanksState, killer: E.Tank, victim: E.Tank, ev: E.TanksEvent[
   run(s, 0.9, ev);
   E.setInput(s, killer.userId, { move: { x: 0, y: 0 }, aim: 0, fire: false }, s.elapsed);
 }
+
+console.log('\n== Команды из лобби: выбор сторон ==')
+{
+  const P = [1, 2, 3, 4, 5, 6].map(i => ({ userId: i }));
+  ok('без выбора — по порядку входа', E.resolveTeams(P, 'teams').join() === 'red,blue,red,blue,red,blue');
+  ok('выбранные стороны соблюдаются, остальные добираются в меньшую команду', E.resolveTeams(P, 'teams', { 1: 'blue', 2: 'blue', 3: 'blue' }).join() === 'blue,blue,blue,red,red,red');
+  ok('в «каждом за себя» все красные', E.resolveTeams(P, 'ffa', { 1: 'blue' }).every(t => t === 'red'));
+  ok('мусор в выборе команд игнорируется', Object.keys(E.parseTeamPrefs({ a: 'red', 5: 'blue', 7: 'green', '-1': 'red', 9: 'red', x: null })).sort().join() === '5,9');
+  ok('уравновешенность проверяется', E.teamsBalanced(['red', 'blue', 'red', 'blue']) && !E.teamsBalanced(['red', 'red', 'blue']));
+  const four = [1, 2, 3, 4].map(i => ({ userId: i, nickname: 'P' + i }));
+  const why = MOD.validateStart!(four, { mode: 'teams', teams: { 1: 'red', 2: 'red', 3: 'red' } }) || '';
+  ok('validateStart: выбор делает команды неравными — ошибка с числом игроков', /уравновешены: красных 3, синих 1/.test(why), why);
+  ok('validateStart: уравновешенный выбор — старт разрешён', MOD.validateStart!(four, { mode: 'teams', teams: { 1: 'blue', 2: 'blue' } }) === null);
+  ok('validateStart: два выбрали красных, двое синих — тоже разрешён', MOD.validateStart!(four, { mode: 'teams', teams: { 1: 'red', 2: 'blue', 3: 'blue', 4: 'red' } }) === null);
+  const st = E.createTanksState(four, { mode: 'teams', teams: { 1: 'blue', 2: 'blue', 3: 'red', 4: 'red' } }, 1);
+  ok('движок расставляет машины по выбору лобби (свои стороны возрождения)', st.players.map(p => p.team).join() === 'blue,blue,red,red' && st.players[0].x > 1000 && st.players[2].x < 1000);
+  ok('validateStart: звенья — только 4 или 6 игроков', !!MOD.validateStart!(four.slice(0, 2), { gameMode: 'squads' }) && !!MOD.validateStart!(four.concat([{ userId: 5, nickname: 'P5' }]), { gameMode: 'squads' }) && MOD.validateStart!(four, { gameMode: 'squads' }) === null && MOD.validateStart!(P.map(i => ({ userId: i.userId, nickname: 'P' + i.userId })), { gameMode: 'squads' }) === null);
+  ok('validateStart: флаг — чётное число игроков, от четырёх', !!MOD.validateStart!(four.slice(0, 2), { gameMode: 'ctf' }) && !!MOD.validateStart!(four.slice(0, 3), { gameMode: 'ctf' }) && MOD.validateStart!(four, { gameMode: 'ctf' }) === null);
+  ok('звенья и флаг принудительно командные', E.mergeSettings({ gameMode: 'squads', mode: 'ffa' }).mode === 'teams' && E.mergeSettings({ gameMode: 'ctf', mode: 'ffa' }).mode === 'teams' && E.mergeSettings({ gameMode: 'koth', mode: 'ffa' }).mode === 'ffa');
+}
+
+console.log('\n== «Звенья 2×2 / 3×3»: общий запас возрождений, выбивание, командный счёт ==')
+{
+  const s = match(4, { gameMode: 'squads', powerups: false });
+  const [a, b, c, d] = s.players;
+  ok('запас возрождений: по 4 на машину (2×2 → 8 у каждой команды)', s.teamRespawns?.red === 8 && s.teamRespawns?.blue === 8 && !s.control && !s.hill && s.flags.length === 0);
+  const s6 = match(6, { gameMode: 'squads', powerups: false });
+  ok('3×3 → 12 у каждой команды', s6.teamRespawns?.red === 12 && s6.teamRespawns?.blue === 12 && s6.players.filter(p => p.team === 'red').length === 3);
+  ok('режим боя — звенья, команды по 2', s.gameMode === 'squads' && s.settings.mode === 'teams' && s.players.filter(p => p.team === 'red').length === 2 && s.players.filter(p => p.team === 'blue').length === 2);
+  const ev: E.TanksEvent[] = [];
+  frag(s, a, b, ev);
+  ok('синий уничтожен', !b.alive);
+  run(s, E.RESPAWN_S + 0.3, ev);
+  ok('возрождение тратит общий запас команды (не свой)', b.alive && s.teamRespawns!.blue === 7 && s.teamRespawns!.red === 8 && !E.isOut(s, b));
+  s.teamRespawns!.blue = 1;
+  frag(s, a, b, ev); run(s, E.RESPAWN_S + 0.3, ev);
+  ok('последнее возрождение израсходовало запас до нуля', b.alive && s.teamRespawns!.blue === 0);
+  frag(s, a, b, ev); run(s, E.RESPAWN_S + 0.3, ev);
+  ok('запас исчерпан — машина больше не выходит (выбыл)', !b.alive && E.isOut(s, b) && b.respawnAt < s.elapsed && s.status === 'playing');
+  const priv = MOD.getPrivateView(s, b.userId);
+  ok('телефон выбывшего: out, без отсчёта возрождения', priv.tank.out === true && priv.tank.respawnIn === 0 && priv.teamRespawns.blue === 0);
+  frag(s, c, d, ev); run(s, E.RESPAWN_S + 0.3, ev);
+  ok('звено без машин и запаса выбито — бой окончен, победили красные', s.status === 'finished' && s.result?.winnerTeam === 'red' && s.result?.reason === 'eliminated' && ev.some(e => e.type === 'modeWin' && e.reason === 'eliminated'));
+  const res = MOD.getResults(s);
+  ok('итоги: красные — 1-е место, синие — 2-е; счёт команды — уничтожения', res.filter(r => r.place === 1).length === 2 && res.find(r => r.userId === a.userId)!.place === 1 && res.find(r => r.userId === b.userId)!.place === 2 && res.find(r => r.userId === a.userId)!.score === 4, res.map(r => `${r.userId}:${r.place}:${r.score}`));
+  ok('публичная вьюха: запасы команд и выбывшие', (MOD.getPublicView(s) as any).teamRespawns.red === 8 && (MOD.getPublicView(s) as any).players.filter((p: any) => p.out).length === 2);
+
+  const s2 = match(4, { gameMode: 'squads', powerups: false, durationS: 60 });
+  ok('до боя счёт 0:0', E.teamScore(s2, 'red') === 0 && E.teamScore(s2, 'blue') === 0);
+  frag(s2, s2.players[0], s2.players[1], []);
+  ok('командный счёт — уничтожения звена: 1:0', E.teamScore(s2, 'red') === 1 && E.teamScore(s2, 'blue') === 0);
+  s2.elapsed = 59.9; run(s2, 0.3);
+  ok('конец времени: победа звена с большим счётом', s2.status === 'finished' && s2.result?.winnerTeam === 'red' && s2.result?.reason === 'time');
+
+  const s3 = match(4, { gameMode: 'squads', powerups: false, durationS: 60 });
+  s3.elapsed = 59.9; run(s3, 0.3);
+  ok('равный счёт в конце времени — внезапная смерть', s3.suddenDeath && s3.status === 'playing');
+  frag(s3, s3.players[2], s3.players[3], []);
+  ok('во внезапной смерти первый фраг решает', s3.status === 'finished' && s3.result?.winnerTeam === 'red' && s3.result?.reason === 'sudden_death');
+}
+
+console.log('\n== «Царь горы»: зоны на картах, ротация, очки, порог ==')
+{
+  for (const m of E.MAPS) {
+    const hills = E.pickHills(m, 1);
+    const sym = hills.every(h => hills.some(o => Math.abs(o.x - (E.ARENA_W - h.x)) <= 1 && Math.abs(o.y - (E.ARENA_H - h.y)) <= 1));
+    ok(`${m.name}: шесть зон, симметричный набор, внутри арены`, hills.length === E.HILLS_PER_MATCH && sym && hills.every(h => h.x > E.HILL_R && h.y > E.HILL_R && h.x < E.ARENA_W - E.HILL_R && h.y < E.ARENA_H - E.HILL_R), hills.map(h => `${h.x},${h.y}`).join(' '));
+  }
+  ok('стартовая зона зависит от seed (ротация)', E.pickHills(E.MAPS[0], 1)[0].x !== E.pickHills(E.MAPS[0], 2)[0].x && E.pickHills(E.MAPS[0], 1).length === E.pickHills(E.MAPS[0], 2).length);
+  const s = match(2, { gameMode: 'koth', powerups: false });
+  ok('создана зона «Царя горы» (без точки контроля)', !!s.hill && s.hill.r === E.HILL_R && s.hillSpots.length === 6 && !s.control && s.hill!.holder === null && s.hill!.nextAt === E.HILL_ROTATE_S);
+  clearArena(s);
+  const [a, b] = s.players;
+  const zero = { move: { x: 0, y: 0 }, aim: 0, fire: false };
+  const park = (p: E.Tank, x: number, y: number) => { p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.shieldUntil = 0; E.setInput(s, p.userId, zero, s.elapsed); };
+  const ev: E.TanksEvent[] = [];
+  const h0 = { x: s.hill!.x, y: s.hill!.y };
+  park(a, h0.x, h0.y); park(b, 1800, 1000);
+  run(s, 1.0, ev);
+  ok('зона не захвачена раньше 2,5 секунд', s.hill!.holder === null && s.hill!.capturer === `p:${a.id}` && a.score.points === 0);
+  run(s, E.HILL_CAPTURE_S, ev);
+  ok('зона захватывается за 2,5 с одной стороной', s.hill!.holder === `p:${a.id}` && ev.some(e => e.type === 'hill:capture') && a.score.captures === 1);
+  run(s, 3.1, ev);
+  ok('владелец получает очко в секунду', a.score.points > 3 && a.score.points < 4.5, a.score.points);
+  const pub = MOD.getPublicView(s) as any;
+  ok('публичная вьюха: зона, прогресс, порог', pub.hill.holder === `p:${a.id}` && pub.hill.target === E.HILL_TARGET && pub.hold == null && pub.hill.progress === 0 && pub.players[0].points > 3);
+  ok('таблица режима — очки зоны', MOD.getResults(s).length === 0 && E.standings(s)[0].userId === a.userId && E.standings(s)[0].score === Math.floor(a.score.points));
+  // спор: соперник входит в зону — очки не копятся
+  park(b, h0.x + 20, h0.y);
+  run(s, 1.0, ev);
+  const pts = a.score.points;
+  ok('две стороны в зоне — очки не начисляются', Math.abs(a.score.points - pts) < 1e-9 && b.score.points === 0);
+  park(b, 1800, 1000);
+  // ротация
+  run(s, E.HILL_ROTATE_S + 0.3, ev);
+  ok('через 30 секунд зона переезжает, владение сбрасывается', ev.some(e => e.type === 'hill:move') && s.hill!.index === 1 && s.hill!.holder === null && (s.hill!.x !== h0.x || s.hill!.y !== h0.y) && Math.abs(s.hill!.nextAt - E.HILL_ROTATE_S * 2) < 1e-6);
+  ok('очки сохраняются при переезде', a.score.points >= pts);
+  s.hill!.nextAt = s.elapsed + 2; run(s, 0.1, ev);
+  ok('следующая зона объявляется заранее', !!s.hill!.next && s.hill!.next.x === s.hillSpots[2].x);
+  // порог
+  a.score.points = E.HILL_TARGET - 0.6; park(a, s.hill!.x, s.hill!.y);
+  s.hill!.holder = `p:${a.id}`; s.hill!.capturer = null; s.hill!.progress = 0;
+  run(s, 1.0, ev);
+  ok('60 очков — победа до конца времени', s.status === 'finished' && s.result?.winnerUserId === a.userId && s.result?.reason === 'target' && ev.some(e => e.type === 'modeWin' && e.reason === 'target') && MOD.getResults(s).find(r => r.userId === a.userId)!.place === 1);
+
+  const t = match(4, { mode: 'teams', gameMode: 'koth', powerups: false });
+  clearArena(t);
+  const [r1, b1, r2, b2] = t.players;
+  ok('в командах зона та же геометрия', t.hill!.r === E.HILL_R && t.hillSpots.length === 6);
+  park2(t, r1, t.hill!.x, t.hill!.y); park2(t, r2, t.hill!.x + 30, t.hill!.y); park2(t, b1, 100, 100); park2(t, b2, 1900, 1000);
+  run(t, E.HILL_CAPTURE_S + 2.2, []);
+  ok('команда копит очко в секунду независимо от числа машин в зоне', t.hill!.holder === 'team:red' && Math.abs(r1.score.points + r2.score.points - 2.2) < 0.35, r1.score.points + r2.score.points);
+  ok('командный счёт — очки зоны (×10)', Math.floor(E.teamScore(t, 'red') / 10) === 2 && E.teamScore(t, 'blue') === 0 && E.standings(t).filter(r => r.place === 1).length === 2);
+  r1.score.points = E.HILL_TARGET; r2.score.points = 0; run(t, 0.1, []);
+  ok('в командах порог — победа команды', t.status === 'finished' && t.result?.winnerTeam === 'red' && t.result?.reason === 'target' && MOD.getResults(t).filter(r => r.place === 1).length === 2);
+
+  const u = match(2, { gameMode: 'koth', powerups: false, durationS: 60 });
+  clearArena(u);
+  u.elapsed = 59.95; run(u, 0.2);
+  ok('равенство очков в конце времени — внезапная смерть', u.suddenDeath && u.status === 'playing' && u.timeLeft > 0);
+  const [p, q] = u.players;
+  parkU(p, u.hill!.x, u.hill!.y); parkU(q, 1900, 1000);
+  run(u, E.HILL_CAPTURE_S + 1.2, []);
+  ok('во внезапной смерти первое очко зоны решает', u.status === 'finished' && u.result?.winnerUserId === p.userId && u.result?.reason === 'sudden_death');
+  function park2(st: E.TanksState, pl: E.Tank, x: number, y: number) { pl.x = x; pl.y = y; pl.vx = 0; pl.vy = 0; pl.shieldUntil = 0; E.setInput(st, pl.userId, zero, st.elapsed); }
+  function parkU(pl: E.Tank, x: number, y: number) { pl.x = x; pl.y = y; pl.vx = 0; pl.vy = 0; pl.shieldUntil = 0; E.setInput(u, pl.userId, zero, u.elapsed); }
+}
+
+console.log('\n== «Захват флага»: вынос, потеря, возврат, захват, порог ==')
+{
+  const dist = (x: number, y: number, o: any) => Math.hypot(x - Math.max(o.x, Math.min(x, o.x + o.w)), y - Math.max(o.y, Math.min(y, o.y + o.h)));
+  ok('базы флагов свободны на всех картах (не ближе 90 ед. до препятствия и 150 до турели — подход открыт)', E.MAPS.every(m => (['red', 'blue'] as const).every(team => Math.min(...m.obstacles.map(o => dist(E.FLAG_BASES[team].x, E.FLAG_BASES[team].y, o))) >= 90 && !m.turrets.some(t => Math.hypot(t.x - E.FLAG_BASES[team].x, t.y - E.FLAG_BASES[team].y) < 150))));
+  const s = match(4, { gameMode: 'ctf', powerups: false });
+  ok('два флага на базах, режим принудительно командный', s.flags.length === 2 && s.flags.every(f => f.home && f.carrierId == null) && s.settings.mode === 'teams' && !s.hill && !s.control);
+  clearArena(s);
+  const [r1, b1, r2, b2] = s.players;
+  const zero = { move: { x: 0, y: 0 }, aim: 0, fire: false };
+  const park = (p: E.Tank, x: number, y: number) => { p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.shieldUntil = 0; E.setInput(s, p.userId, zero, s.elapsed); };
+  const rf = s.flags.find(f => f.team === 'red')!, bf = s.flags.find(f => f.team === 'blue')!;
+  const ev: E.TanksEvent[] = [];
+  park(r1, E.FLAG_BASES.blue.x + 40, E.FLAG_BASES.blue.y); park(b1, 1000, 1000); park(r2, 1000, 200); park(b2, 1000, 800);
+  run(s, 0.1, ev);
+  ok('враг уносит флаг с базы', bf.carrierId === r1.id && !bf.home && ev.some(e => e.type === 'flag:take' && e.team === 'blue' && e.userId === r1.userId));
+  ok('флаг следует за носителем', Math.abs(bf.x - r1.x) < 1 && Math.abs(bf.y - r1.y) < 1);
+  ok('телефон носителя видит флаг', MOD.getPrivateView(s, r1.userId).tank.carrying === 'blue' && (MOD.getPublicView(s) as any).players.find((p: any) => p.userId === r1.userId).flag === 'blue');
+  // носитель медленнее: одинаковое время хода по прямой
+  park(r1, 900, 562); park(r2, 900, 462);
+  E.setInput(s, r1.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, s.elapsed);
+  E.setInput(s, r2.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, s.elapsed);
+  drive2(s, 0.6);
+  ok('носитель флага медленнее (×0,85)', (r1.x - 900) < (r2.x - 900) * 0.9 && (r2.x - 900) > 40, [r1.x - 900, r2.x - 900]);
+  park(r1, 900, 562); park(r2, 900, 462);
+  // захват: свой флаг дома
+  park(r1, E.FLAG_BASES.red.x + 40, E.FLAG_BASES.red.y); run(s, 0.1, ev);
+  ok('флаг доставлен на базу — захват, флаг вернулся домой', rf.home && bf.home && bf.carrierId == null && r1.score.flagCaptures === 1 && r1.score.captures === 1 && ev.some(e => e.type === 'flag:capture' && e.capturedTeam === 'blue') && E.teamScore(s, 'red') === 1);
+  // свой флаг не дома — захват не считается
+  park(b1, E.FLAG_BASES.red.x + 40, E.FLAG_BASES.red.y); run(s, 0.1, ev);
+  ok('синий унёс красный флаг', rf.carrierId === b1.id && !rf.home);
+  park(b1, 1500, 1000);
+  park(r1, E.FLAG_BASES.blue.x + 40, E.FLAG_BASES.blue.y); run(s, 0.1, ev);
+  ok('красный снова унёс синий флаг', bf.carrierId === r1.id);
+  park(r1, E.FLAG_BASES.red.x + 40, E.FLAG_BASES.red.y); run(s, 0.1, ev);
+  ok('свой флаг не дома — захват не считается', r1.score.flagCaptures === 1 && bf.carrierId === r1.id && !bf.home);
+  // носитель уничтожен — флаг падает
+  frag(s, b2, r1, ev);
+  ok('носитель уничтожен — флаг падает на месте гибели', bf.carrierId == null && !bf.home && Math.abs(bf.x - 600) < 1 && Math.abs(bf.y - 562) < 1 && ev.some(e => e.type === 'flag:drop') && (MOD.getPublicView(s) as any).flags.find((f: any) => f.team === 'blue').returnIn > 14);
+  park(r2, 600, 600); run(s, 0.1, ev);
+  ok('лежащий флаг может подобрать враг', bf.carrierId === r2.id && r2.score.flagReturns === 0 && !bf.home);
+  frag(s, b2, r2, ev);
+  ok('второй носитель уничтожен — флаг снова на поле', bf.carrierId == null && !bf.home && Math.abs(bf.x - 600) < 1);
+  park(b2, 600, 600); run(s, 0.1, ev);
+  ok('свой возвращает флаг прикосновением', bf.home && bf.carrierId == null && b2.score.flagReturns === 1 && ev.some(e => e.type === 'flag:return' && e.byUserId === b2.userId));
+  park(b2, 1800, 300);
+  // возврат по таймеру
+  park(r2, 1500, 300); park(r1, 1500, 500);
+  frag(s, r1, b1, ev);
+  ok('красный флаг упал на поле (носитель погиб)', !rf.home && rf.carrierId == null && rf.returnAt > s.elapsed);
+  run(s, E.FLAG_RETURN_S + 0.3, ev);
+  ok('через 15 секунд флаг сам возвращается домой', rf.home && rf.carrierId == null && ev.filter(e => e.type === 'flag:return' && e.byUserId == null).length >= 1);
+  // под защитой возрождения флаг не берут
+  park(b2, E.FLAG_BASES.red.x + 40, E.FLAG_BASES.red.y); b2.shieldUntil = s.elapsed + 2; run(s, 0.1, ev);
+  ok('под защитой возрождения флаг не берут', rf.home && rf.carrierId == null);
+  b2.shieldUntil = 0; run(s, 0.1, ev);
+  ok('защита спала — синий берёт флаг', rf.carrierId === b2.id);
+  park(b2, 1500, 800);
+  // порог: третий захват
+  r1.score.flagCaptures = 2; r1.alive = true; r1.hp = r1.stats.hp;
+  frag(s, r1, b2, ev);
+  ok('носитель снова уничтожен — флаг упал, свой его возвращает', !rf.home);
+  park(r2, rf.x, rf.y); run(s, 0.1, ev);
+  ok('свой флаг снова дома', rf.home);
+  park(r2, 1500, 300);
+  park(r1, E.FLAG_BASES.blue.x + 40, E.FLAG_BASES.blue.y); run(s, 0.1, ev);
+  park(r1, E.FLAG_BASES.red.x + 40, E.FLAG_BASES.red.y); run(s, 0.1, ev);
+  ok('три захвата — победа до конца времени', s.status === 'finished' && s.result?.winnerTeam === 'red' && s.result?.reason === 'target' && E.teamScore(s, 'red') === 3 && ev.some(e => e.type === 'modeWin' && e.reason === 'target'), { status: s.status, reason: s.result?.reason, fc: r1.score.flagCaptures, rf: { ...rf }, bf: { ...bf }, r1: { x: r1.x, y: r1.y, alive: r1.alive } });
+  const res = MOD.getResults(s);
+  ok('итоги: флаги в статистике, места по командам', res.find(r => r.userId === r1.userId)!.stats.flagCaptures === 3 && res.find(r => r.userId === r1.userId)!.place === 1 && res.find(r => r.userId === b1.userId)!.place === 2 && res.find(r => r.userId === r2.userId)!.stats.flagReturns === 1 && res.find(r => r.userId === b2.userId)!.stats.flagReturns === 1);
+
+  const u = match(4, { gameMode: 'ctf', powerups: false, durationS: 60 });
+  clearArena(u);
+  u.elapsed = 59.95; run(u, 0.2);
+  ok('равный счёт флагов в конце времени — внезапная смерть', u.suddenDeath && u.status === 'playing');
+  const [ur, ub] = u.players;
+  const upark = (p: E.Tank, x: number, y: number) => { p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.shieldUntil = 0; E.setInput(u, p.userId, zero, u.elapsed); };
+  upark(ur, E.FLAG_BASES.blue.x + 40, E.FLAG_BASES.blue.y); upark(ub, 1000, 1000); run(u, 0.1, []);
+  upark(ur, E.FLAG_BASES.red.x + 40, E.FLAG_BASES.red.y); run(u, 0.1, []);
+  ok('во внезапной смерти первый захват решает', u.status === 'finished' && u.result?.winnerTeam === 'red' && u.result?.reason === 'sudden_death');
+  function drive2(st: E.TanksState, seconds: number) { for (let k = 0; k < seconds; k += E.STEP) { E.setInput(st, r1.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, st.elapsed); E.setInput(st, r2.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, st.elapsed); E.advance(st, E.STEP, 1); } }
+}
+
 console.log(`\nИтого: ${passed} пройдено, ${failed} провалено`);
 process.exit(failed ? 1 : 0);

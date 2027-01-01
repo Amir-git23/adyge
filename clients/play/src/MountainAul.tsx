@@ -1,3 +1,4 @@
+import { ReactionButton } from './components/Emotes';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { api } from './api';
 import { Icon, RoleIcon } from './icons';
@@ -75,8 +76,8 @@ const ANIM_CSS = `
 `;
 
 export function MountainAulPhone({
-  room, priv, myUserId, onAction, onBet, onPredict, balance,
-}: { room: any; priv: any; myUserId: number; onAction: (a: string, d: any) => void; onBet?: (prediction: string, stake: number, ack: (res: any) => void) => void; onPredict?: (targetUserId: number, guessedRole: string, ack: (res: any) => void) => void; balance?: number }) {
+  room, priv, myUserId, onAction, onBet, onPredict, balance, onEmote, emojis,
+}: { room: any; priv: any; myUserId: number; onAction: (a: string, d: any) => void; onBet?: (prediction: string, stake: number, ack: (res: any) => void) => void; onPredict?: (targetUserId: number, guessedRole: string, ack: (res: any) => void) => void; balance?: number; onEmote?: (e: string) => void; emojis?: string[] }) {
   const [selectedTarget, setSelectedTarget] = useState<number | null>(null);
   const [voteTarget, setVoteTarget] = useState<number | null>(null);
   const [showConfirmVote, setShowConfirmVote] = useState<number | null>(null);
@@ -178,6 +179,8 @@ export function MountainAulPhone({
             </div>
             <div style={{ fontSize: 12, opacity: 0.78, marginTop: 2, lineHeight: 1.25 }}>{meta.instruction}</div>
           </div>
+          {/* реакция (эмодзи) — видна на общем экране */}
+          {onEmote && <ReactionButton onEmote={onEmote} emojis={emojis} />}
           <div style={{
             padding: '6px 12px', borderRadius: 12,
             background: 'rgba(0,0,0,0.6)',

@@ -6,7 +6,7 @@
  */
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { tanksFeed, RENDER_DELAY_MS, type Snap } from './tanksFeed';
-import { ARENA_W, ARENA_H, POWERUP_INFO, TURRET_RADIUS, TURRET_HP, WEATHER, ZONE_FX, GAME_MODES, type TanksEvent } from '../../../games/tanks/engine';
+import { ARENA_W, ARENA_H, POWERUP_INFO, TURRET_RADIUS, TURRET_HP, WEATHER, ZONE_FX, GAME_MODES, isPointsMode, FLAG_BASES, HILL_TARGET, CTF_TARGET, type TanksEvent } from '../../../games/tanks/engine';
 import { tankById, CLASS_NAMES, CLASS_ABILITY } from '../../../games/tanks/catalog';
 import { mapSummary } from '../../../shared/src/tanks/mapPreview';
 import { paintArena, drawTurretPad, mapTheme, mapLights, withAlpha, SCENE, MARGIN_X, MARGIN_Y, type MapLight } from '../../../shared/src/tanks/mapArt';
@@ -265,6 +265,27 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
     }
     case 'modeWin':
       sfx('finish', muted); break;
+    case 'hill:move':
+      fx.rings.push({ x: ev.x, y: ev.y, r: HILL_TARGET, max: 10, life: 0.8, color: '#fde68a' });
+      sfx('beep', muted); break;
+    case 'hill:capture':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 30, max: 150, life: 0.7, color: '#fde68a' });
+      fx.texts.push({ x: ev.x, y: ev.y - 60, life: 1.4, max: 1.4, text: 'ГОРА ВЗЯТА', color: '#fde68a' });
+      sfx('capture', muted); break;
+    case 'flag:take':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 90, life: 0.6, color: '#facc15' });
+      sfx('capture', muted); break;
+    case 'flag:drop':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 10, max: 60, life: 0.5, color: '#e2e8f0' });
+      sfx('hit', muted); break;
+    case 'flag:capture': {
+      const q = (tanksFeed.get()?.players || []).find((x: any) => x.userId === ev.userId);
+      fx.rings.push({ x: q?.x || 0, y: q?.y || 0, r: 30, max: 180, life: 0.8, color: '#facc15' });
+      fx.texts.push({ x: q?.x || 0, y: (q?.y || 0) - 70, life: 1.6, max: 1.6, text: `ФЛАГ: ${ev.nickname}`, color: '#facc15' });
+      sfx('streak', muted); break;
+    }
+    case 'flag:return':
+      sfx('powerup', muted); break;
     case 'finalMinute':
       sfx('go', muted); break;
     case 'suddenDeath':
@@ -340,7 +361,7 @@ function drawTank(ctx: CanvasRenderingContext2D, p: any, color: string, flash: n
 
 /** Единоличный лидер (для короны баунти): по очкам режима, строго больше второго */
 function leaderOf(players: any[], gameMode: string): number | null {
-  const score = (p: any) => gameMode === 'control' ? Math.floor(p.points || 0) : gameMode === 'armsrace' ? (p.armsLevel || 0) * 1000 + (p.kills || 0) : p.kills;
+  const score = (p: any) => isPointsMode(gameMode as any) ? Math.floor(p.points || 0) : gameMode === 'armsrace' ? (p.armsLevel || 0) * 1000 + (p.kills || 0) : p.kills;
   const sorted = [...players].sort((x, y) => score(y) - score(x));
   if (sorted.length < 2 || !(score(sorted[0]) > 0) || score(sorted[0]) === score(sorted[1])) return null;
   return sorted[0].id;
@@ -355,8 +376,8 @@ function sideColor(holder: string | null | undefined, mode: string, players: any
   return p ? tankColor(p, mode) : '#facc15';
 }
 
-/** Точка «Контроля»: круг на земле, цвет владельца, дуга захвата и подпись */
-function drawControlPoint(ctx: CanvasRenderingContext2D, c: any, now: number, mode: string, players: any[]): void {
+/** Точка «Контроля» (и зона «Царя горы»): круг на земле, цвет владельца, дуга захвата и подпись */
+function drawControlPoint(ctx: CanvasRenderingContext2D, c: any, now: number, mode: string, players: any[], label = 'ТОЧКА', icon = '◉'): void {
   const col = sideColor(c.holder, mode, players);
   const capCol = sideColor(c.capturer, mode, players);
   const pulse = 0.5 + 0.5 * Math.sin(now / 400);
@@ -367,9 +388,73 @@ function drawControlPoint(ctx: CanvasRenderingContext2D, c: any, now: number, mo
   ctx.beginPath(); ctx.arc(0, 0, c.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
   if (c.capturer && c.progress > 0) { ctx.lineWidth = 7; ctx.strokeStyle = capCol; ctx.beginPath(); ctx.arc(0, 0, c.r - 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, c.progress)); ctx.stroke(); }
   ctx.rotate(Math.PI / 4); ctx.fillStyle = c.holder ? col : 'rgba(226,232,240,0.85)'; ctx.fillRect(-14, -14, 28, 28); ctx.rotate(-Math.PI / 4);
-  ctx.fillStyle = '#0b1220'; ctx.font = `900 15px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('◉', 0, 1);
+  ctx.fillStyle = '#0b1220'; ctx.font = `900 15px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(icon, 0, 1);
   ctx.font = `800 17px ${CANVAS_FONT}`; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-  ctx.strokeText('ТОЧКА', 0, c.r + 8); ctx.fillStyle = c.holder ? col : '#e2e8f0'; ctx.fillText('ТОЧКА', 0, c.r + 8);
+  ctx.strokeText(label, 0, c.r + 8); ctx.fillStyle = c.holder ? col : '#e2e8f0'; ctx.fillText(label, 0, c.r + 8);
+  ctx.restore();
+}
+
+/** Зона «Царя горы»: та же отрисовка, что у точки, плюс призрачная метка следующей позиции перед переездом */
+function drawHill(ctx: CanvasRenderingContext2D, h: any, now: number, mode: string, players: any[]): void {
+  if (h.next) {
+    ctx.save(); ctx.translate(h.next.x, h.next.y);
+    ctx.fillStyle = 'rgba(250,204,21,0.07)'; ctx.beginPath(); ctx.arc(0, 0, h.r, 0, Math.PI * 2); ctx.fill();
+    ctx.setLineDash([10, 12]); ctx.lineDashOffset = -now / 50; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(250,204,21,0.6)';
+    ctx.beginPath(); ctx.arc(0, 0, h.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.font = `800 17px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.strokeText('ДАЛЕЕ', 0, 0); ctx.fillStyle = '#fde68a'; ctx.fillText('ДАЛЕЕ', 0, 0);
+    ctx.restore();
+  }
+  drawControlPoint(ctx, h, now, mode, players, 'ГОРА', '⛰');
+}
+
+/** База команды в «Захвате флага»: цветная площадка с подписью */
+function drawFlagBase(ctx: CanvasRenderingContext2D, team: string, now: number): void {
+  const b = FLAG_BASES[team as 'red' | 'blue']; const col = TEAM_COLORS[team as 'red' | 'blue'];
+  const pulse = 0.5 + 0.5 * Math.sin(now / 500);
+  ctx.save(); ctx.translate(b.x, b.y);
+  ctx.fillStyle = withAlpha(col, 0.14 + 0.05 * pulse); ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.fill();
+  ctx.setLineDash([12, 8]); ctx.lineWidth = 3; ctx.strokeStyle = withAlpha(col, 0.75); ctx.beginPath(); ctx.arc(0, 0, 62, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = `900 15px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+  ctx.strokeText('БАЗА', 0, 76); ctx.fillStyle = col; ctx.fillText('БАЗА', 0, 76);
+  ctx.restore();
+}
+
+/** Флаг: на базе или на поле — на подставке с таймером возврата; у носителя — над машиной */
+function drawFlag(ctx: CanvasRenderingContext2D, f: any, now: number, players: any[], elapsed: number): void {
+  const col = TEAM_COLORS[f.team as 'red' | 'blue'];
+  const carrier = f.carrierId != null ? players.find(q => q.id === f.carrierId) : null;
+  const bob = carrier ? 0 : Math.sin(now / 300 + (f.team === 'red' ? 1 : 2)) * 3;
+  ctx.save(); ctx.translate(f.x, f.y);
+  const ground = carrier ? -((carrier.radius || 40) * 0.2) : 0;
+  if (!carrier) {
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(2, 4, 14, 6, 0, 0, Math.PI * 2); ctx.fill();
+    if (!f.home) {
+      const k = 0.5 + 0.5 * Math.sin(now / 120);
+      ctx.strokeStyle = withAlpha(col, 0.5 + 0.4 * k); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 26 + 6 * k, 0, Math.PI * 2); ctx.stroke();
+      if (f.returnIn > 0) {
+        ctx.font = `900 16px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+        ctx.strokeText(`${Math.ceil(f.returnIn)}`, 0, -72); ctx.fillStyle = '#fff'; ctx.fillText(`${Math.ceil(f.returnIn)}`, 0, -72);
+      }
+    }
+  }
+  const top = ground - 48 + bob;
+  ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(0, ground); ctx.lineTo(0, top); ctx.stroke();
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(2, top); ctx.lineTo(36, top + 11); ctx.lineTo(2, top + 22); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+  void elapsed;
+}
+
+/** Реакция игрока: эмодзи над именем машины — появляется и тает */
+function drawEmote(ctx: CanvasRenderingContext2D, x: number, y: number, emoji: string, age: number, s: number): void {
+  const pop = Math.min(1, age / 0.2), fade = age < 2.6 ? 1 : Math.max(0, 1 - (age - 2.6) / 0.6);
+  if (fade <= 0) return;
+  const size = Math.max(26, 30 / s) * (0.6 + 0.4 * pop);
+  ctx.save(); ctx.globalAlpha = fade; ctx.translate(x, y - (1 - pop) * 10);
+  ctx.font = `${Math.round(size)}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(3, 4 / s); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(emoji, 0, 0);
+  ctx.fillText(emoji, 0, 0);
   ctx.restore();
 }
 
@@ -490,8 +575,12 @@ function drawNight(ctx: CanvasRenderingContext2D, ref: React.MutableRefObject<HT
 
 // ─── Экран ──────────────────────────────────────────────────────────────────────
 
-export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean }) {
+export interface TanksTvEmote { userId: number | null; emoteId: string; at: number }
+export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted: boolean; emotes?: TanksTvEmote[] }) {
   const cur = useSyncExternalStore(tanksFeed.subscribe, tanksFeed.get);
+  // реакции приходят через React-проп, а кадр рисуется в raf-цикле — читаем через ref
+  const emotesRef = useRef<TanksTvEmote[]>([]);
+  emotesRef.current = (emotes || []).filter(e => Date.now() - e.at < 3300);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
   const nightRef = useRef<HTMLCanvasElement | null>(null);
@@ -519,6 +608,14 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         else if (ev.type === 'finalMinute') B('⏱', 'Финальная минута — убийства ×2', '#fb923c');
         else if (ev.type === 'suddenDeath') B('☠️', 'Внезапная смерть — первое убийство решает всё', '#f87171');
         else if (ev.type === 'control:capture') B('◉', `Точка захвачена · ${ev.holder === 'team:red' ? 'Красные' : ev.holder === 'team:blue' ? 'Синие' : nickOf(q => `p:${q.id}` === ev.holder)}`, '#34d399');
+        else if (ev.type === 'hill:move') B('⛰', 'Зона переезжает — держите новую гору!', '#fde68a');
+        else if (ev.type === 'hill:capture') B('⛰', `Гора взята · ${ev.holder === 'team:red' ? 'Красные' : ev.holder === 'team:blue' ? 'Синие' : nickOf(q => `p:${q.id}` === ev.holder)}`, '#fde68a');
+        else if (ev.type === 'flag:take') B('⚑', `${ev.nickname} уносит ${ev.team === 'red' ? 'красный' : 'синий'} флаг!`, ev.team === 'red' ? '#f87171' : '#60a5fa');
+        else if (ev.type === 'flag:drop') B('⚑', `${ev.team === 'red' ? 'Красный' : 'Синий'} флаг упал — верните его!`, '#94a3b8');
+        else if (ev.type === 'flag:return') B('⚑', `${ev.team === 'red' ? 'Красный' : 'Синий'} флаг снова дома`, ev.team === 'red' ? '#f87171' : '#60a5fa');
+        else if (ev.type === 'flag:capture') B('🏆', `${ev.nickname} приносит флаг! Захват ${ev.team === 'red' ? 'красных' : 'синих'}`, ev.team === 'red' ? '#f87171' : '#60a5fa');
+        else if (ev.type === 'modeWin' && ev.reason === 'eliminated') B('🏆', ev.nickname ? `${ev.nickname} — звено противника выбито!` : 'Оба звена выбиты — ничья', '#facc15');
+        else if (ev.type === 'modeWin' && ev.reason === 'target') B('🏆', ev.nickname ? `${ev.nickname} — победа по очкам!` : 'Порог достигнут — победа!', '#facc15');
         else if (ev.type === 'rankUp') B('⬆️', `${nickOf(q => q.userId === ev.userId)} пересаживается на «${tankById(ev.tankId)?.name || ev.tankId}»`, '#34d399');
         else if (ev.type === 'modeWin') B('🏆', ev.userId != null ? `${ev.nickname} — победа!` : 'Бой окончен', '#facc15');
         else if (ev.type === 'turret:capture') B('🛡', `Турель захвачена · ${ev.ownerId >= 0 ? nickOf(q => q.userId === ev.ownerId) : 'Никто'}`, '#34d399');
@@ -556,6 +653,9 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       if (fx.shake > 0.2) { shx = (Math.random() - 0.5) * fx.shake * dpr; shy = (Math.random() - 0.5) * fx.shake * dpr; fx.shake *= Math.pow(0.02, dt); }
       const { a, b, alpha } = tanksFeed.pair(now - RENDER_DELAY_MS);
       const g = b?.g || a?.g;
+      // «комната играет» приходит раньше первого снимка арены: пока снимка нет, кадр ничего не рисует
+      // (раньше здесь падали на g.weather — и холст оставался пустым весь бой)
+      if (!g) { raf = requestAnimationFrame(frame); return; }
       const mapId = Number(g?.map?.id ?? 0) || 0;
       const th = mapTheme(mapId);
       // фон-виньетка в тонах карты
@@ -577,7 +677,6 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       if (fx.ambientKind !== particle) seedAmbient(fx, particle);
       ctx.drawImage(layerRef.current.canvas, ox - MARGIN_X * s + shx, oy - MARGIN_Y * s + shy);
       ctx.setTransform(s, 0, 0, s, ox + shx, oy + shy);
-      if (!g) { raf = requestAnimationFrame(frame); return; }
       const t = alpha;
       const mode: string = g.settings?.mode || 'ffa';
       const gameMode: string = g.gameMode || 'deathmatch';
@@ -613,6 +712,9 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       }
       // точка «Контроля»: круг на земле, цвет владельца, дуга захвата
       if (g.control) drawControlPoint(ctx, g.control, now, mode, players0(g));
+      // «Царь горы»: зона и метка следующей позиции; «Захват флага»: базы
+      if (g.hill) drawHill(ctx, g.hill, now, mode, players0(g));
+      if (g.flags?.length) { for (const f of g.flags) drawFlagBase(ctx, f.team, now); }
       // турели: тумба, ствол, кольцо владельца, прогресс захвата, полоска прочности
       for (const tr of g.turrets || []) drawTurret(ctx, tr, now, g.elapsed || 0, mode);
       // мины: тёмный диск с мигающим огоньком (жёлтый — взводится, красный — готова)
@@ -699,6 +801,7 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
           if (now - lastS > 180) { fx.lastSmoke.set(p.id, now); fx.parts.push({ x: pp.x + (Math.random() - 0.5) * 24, y: pp.y, vx: 0, vy: -40 - Math.random() * 30, life: 1.1, max: 1.1, size: 9, color: '#666', kind: 'smoke' }); }
         }
         drawTank(ctx, pp, color, p.flash || 0, fx.flashes.get(p.userId) || 0, now, g.elapsed || 0);
+        if (p.flag) drawFlag(ctx, { team: p.flag, x: pp.x, y: pp.y, carrierId: p.id, home: false, returnIn: 0 }, now, players, g.elapsed || 0);
         for (const [k, v] of fx.flashes) { const nv = v - dt; if (nv <= 0) fx.flashes.delete(k); else fx.flashes.set(k, nv); }
         // имя и полоска HP
         // подписи не мельче 13 px на экране независимо от масштаба арены
@@ -718,7 +821,11 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         const hg = ctx.createLinearGradient(pp.x - bw / 2, 0, pp.x + bw / 2, 0);
         hg.addColorStop(0, frac > 0.5 ? '#4ade80' : '#facc15'); hg.addColorStop(1, frac > 0.5 ? '#22c55e' : frac > 0.25 ? '#f59e0b' : '#ef4444');
         ctx.fillStyle = hg; if (frac > 0) { rr(ctx, pp.x - bw / 2, pp.y - r - 12 / s, Math.max(bh, bw * frac), bh, 3.5); ctx.fill(); }
+        // реакции: эмодзи над именем (кто отправил — тот и показывает)
+        for (const em of emotesRef.current || []) if (em.userId === p.userId) drawEmote(ctx, pp.x, pp.y - ny - namePx - 16 / s, em.emoteId, (Date.now() - em.at) / 1000, s);
       }
+      // лежащие флаги (без носителя) — поверх машин
+      for (const f of g.flags || []) if (f.carrierId == null) drawFlag(ctx, f, now, players, g.elapsed || 0);
       // эффекты
       for (let i = fx.parts.length - 1; i >= 0; i--) {
         const p = fx.parts[i]; p.life -= dt; if (p.life <= 0) { fx.parts.splice(i, 1); continue; }
@@ -750,8 +857,16 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
   const players = cur?.players || [];
   const mode = cur?.settings?.mode || 'ffa';
   const gameMode: string = cur?.gameMode || 'deathmatch';
-  const scoreOf = (p: any) => gameMode === 'control' ? Math.floor(p.points || 0) : gameMode === 'armsrace' ? (p.armsLevel || 0) * 1000 + (p.kills || 0) : p.kills;
+  const scoreOf = (p: any) => isPointsMode(gameMode as any) ? Math.floor(p.points || 0) : gameMode === 'armsrace' ? (p.armsLevel || 0) * 1000 + (p.kills || 0) : gameMode === 'ctf' ? (p.fc || 0) * 1000 + (p.kills || 0) : p.kills;
   const sorted = [...players].sort((x, y) => scoreOf(y) - scoreOf(x) || (y.hp / y.maxHp) - (x.hp / x.maxHp));
+  // командный счёт по режиму: очки зоны / флаги / уничтожения (+ запас возрождений звена)
+  const pointsMode = isPointsMode(gameMode as any);
+  const ofTeam = (team: string, pick: (p: any) => number) => players.filter(p => p.team === team).reduce((n, p) => n + pick(p), 0);
+  const teamLabel = (team: 'red' | 'blue') => pointsMode ? `⛰ ${Math.floor(ofTeam(team, p => p.points || 0))} / ${cur?.hill?.target ?? HILL_TARGET}`
+    : gameMode === 'ctf' ? `⚑ ${ofTeam(team, p => p.fc || 0)} / ${cur?.flagTarget ?? CTF_TARGET}`
+    : `✕ ${ofTeam(team, p => p.kills || 0)}`;
+  const squadSize = players.length ? players.filter(p => p.team === 'red').length : 0;
+  const modeName = gameMode === 'squads' ? `Звенья ${squadSize}×${squadSize}` : GAME_MODES.find(m => m.id === gameMode)?.name || '';
   const leader = sorted[0];
   const status = cur?.status;
   const roomName = roomRef.current?.name || roomRef.current?.title;
@@ -764,8 +879,17 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
         <div className="lg lg--quiet" style={{ padding: '8px 22px', borderRadius: 999, border: `1px solid ${cur?.suddenDeath ? 'rgba(248,113,113,0.6)' : cur?.finalMinute ? 'rgba(251,146,60,0.5)' : 'rgba(255,255,255,0.14)'}`, background: 'rgba(10,14,22,0.6)', fontSize: 30, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: cur?.suddenDeath ? '#f87171' : cur?.finalMinute ? '#fb923c' : (cur?.timeLeft ?? 99) <= 10 && status === 'playing' ? '#f87171' : '#fff' }}>
           {status === 'countdown' ? 'Подготовка' : fmtTime(cur?.timeLeft ?? 0)}{cur?.suddenDeath && status === 'playing' ? ' ☠' : cur?.finalMinute && status === 'playing' ? ' ×2' : ''}
         </div>
-        <div style={{ fontSize: 16, opacity: 0.75 }}>{GAME_MODES.find(m => m.id === (cur?.gameMode || 'deathmatch'))?.name || ''} · {mode === 'teams' ? 'Команды' : 'Каждый за себя'} · {cur?.map?.name || ''}{cur?.weather ? ` · ${WEATHER[cur.weather as keyof typeof WEATHER]?.label || ''}` : ''}{roomName ? ` · ${roomName}` : ''}</div>
+        <div style={{ fontSize: 16, opacity: 0.75 }}>{modeName} · {mode === 'teams' ? 'Команды' : 'Каждый за себя'} · {cur?.map?.name || ''}{cur?.weather ? ` · ${WEATHER[cur.weather as keyof typeof WEATHER]?.label || ''}` : ''}{roomName ? ` · ${roomName}` : ''}</div>
       </div>
+      {/* командный счёт: красные слева, синие справа; для звеньев — общий запас возрождений */}
+      {mode === 'teams' && status !== 'finished' && (
+        <div className="lg lg--quiet" style={{ position: 'absolute', top: 62, left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: 14, padding: '5px 16px', borderRadius: 999, background: 'rgba(10,14,22,0.72)', border: '1px solid rgba(255,255,255,0.14)', fontSize: 19, fontWeight: 800, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+          <span style={{ color: '#f87171' }}>🔴 {teamLabel('red')}</span>
+          {gameMode === 'squads' && cur?.teamRespawns && <span style={{ opacity: 0.7, fontSize: 15 }}>· запас ⟳{cur.teamRespawns.red} : {cur.teamRespawns.blue}</span>}
+          {gameMode === 'koth' && cur?.hill && <span style={{ opacity: 0.7, fontSize: 15 }}>· смена зоны через {Math.ceil(cur.hill.nextIn)} с</span>}
+          <span style={{ color: '#60a5fa' }}>{teamLabel('blue')} 🔵</span>
+        </div>
+      )}
       {/* лента убийств */}
       <div style={{ position: 'absolute', top: 70, left: 18, display: 'flex', flexDirection: 'column', gap: 6 }}>
         {(cur?.killFeed || []).slice(0, 4).map((k: any, i: number) => {
@@ -781,15 +905,15 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
       </div>
       {/* таблица */}
       <div className="lg lg--quiet" style={{ position: 'absolute', top: 70, right: 12, padding: '8px 12px', borderRadius: 14, background: 'rgba(10,14,22,0.78)', border: '1px solid rgba(255,255,255,0.14)', minWidth: 0 }}>
-        <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 6, letterSpacing: 1 }}>{gameMode === 'control' ? 'ТАБЛИЦА · ОЧКИ ТОЧКИ' : gameMode === 'armsrace' ? 'ТАБЛИЦА · СТУПЕНЬ / K' : 'ТАБЛИЦА · K / D'}</div>
+        <div style={{ fontSize: 13, opacity: 0.6, marginBottom: 6, letterSpacing: 1 }}>{pointsMode ? (gameMode === 'koth' ? 'ТАБЛИЦА · ОЧКИ ГОРЫ' : 'ТАБЛИЦА · ОЧКИ ТОЧКИ') : gameMode === 'armsrace' ? 'ТАБЛИЦА · СТУПЕНЬ / K' : gameMode === 'ctf' ? 'ТАБЛИЦА · ФЛАГИ / K' : 'ТАБЛИЦА · K / D'}</div>
         {sorted.map((p: any) => {
           const def = tankById(p.tankId);
           return (
             <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', opacity: p.alive ? 1 : 0.55 }}>
               <span style={{ width: 10, height: 10, borderRadius: 3, background: tankColor(p, mode), boxShadow: p.id === leader?.id ? '0 0 10px #facc15' : 'none' }} />
               <span style={{ flex: 1, fontWeight: 700, fontSize: 17, whiteSpace: 'nowrap' }} title={def?.name || p.tankId}>{p.id === leader?.id ? '👑 ' : ''}{p.nickname}</span>
-              <span style={{ opacity: 0.7, fontSize: 13, width: 28, textAlign: 'right' }}>{gameMode === 'control' ? `◉${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆${p.armsLevel || 0}` : p.captures ? `⚑${p.captures}` : ''}</span>
-              <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 17, width: 56, textAlign: 'right' }}>{p.kills} / {p.deaths}</span>
+              <span style={{ opacity: 0.7, fontSize: 13, width: 28, textAlign: 'right' }}>{pointsMode ? `${gameMode === 'koth' ? '⛰' : '◉'}${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆${p.armsLevel || 0}` : gameMode === 'ctf' ? `⚑${p.fc || 0}` : p.captures ? `⚑${p.captures}` : ''}</span>
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 17, width: 56, textAlign: 'right' }}>{p.kills} / {p.deaths}{p.out ? ' · ✕' : p.flag ? ' ⚑' : ''}</span>
             </div>
           );
         })}
@@ -820,6 +944,9 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
             {(Object.keys(POWERUP_INFO) as Array<keyof typeof POWERUP_INFO>).map(k => <span key={k}><span style={{ color: POWERUP_INFO[k].color }}>●</span> {POWERUP_INFO[k].label.toLowerCase()}</span>)}
             <span><span style={{ color: '#7dd3fc' }}>◌</span> защита 2,5 с после возрождения</span>
           </div>
+          {gameMode === 'squads' && <div style={{ fontSize: 12, opacity: 0.8, marginTop: 8, lineHeight: 1.4 }}><span style={{ color: '#7dd3fc' }}>⟳</span> у каждого звена общий запас возрождений — {cur.teamRespawns?.red}; когда он исчерпан, выбывшие больше не выходят, а звено без машин проигрывает</div>}
+          {gameMode === 'koth' && <div style={{ fontSize: 12, opacity: 0.8, marginTop: 8, lineHeight: 1.4 }}><span style={{ color: '#fde68a' }}>⛰</span> зона переезжает каждые 30 секунд; удержите её одной стороной — очко в секунду, <b>{cur.hill?.target}</b> очков — победа</div>}
+          {gameMode === 'ctf' && <div style={{ fontSize: 12, opacity: 0.8, marginTop: 8, lineHeight: 1.4 }}><span style={{ color: '#facc15' }}>⚑</span> унесите флаг противника на свою базу, пока ваш стоит дома; носитель медленнее, флаг с погибшего падает и возвращается за 15 секунд; <b>{cur.flagTarget}</b> захвата — победа</div>}
           <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, marginTop: 10 }}>МАШИНЫ В БОЮ</div>
           <div style={{ fontSize: 12, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 5 }}>
             {players.slice(0, 8).map((p: any) => { const d = TANK_DESIGNS[p.tankId] || TANK_DESIGNS.aslan; return (
@@ -853,21 +980,23 @@ export function TanksTvScreen({ room, sfxMuted }: { room: any; sfxMuted: boolean
             {cur?.result?.reason === 'sudden_death' && <div style={{ fontSize: 16, opacity: 0.7, marginTop: -8, marginBottom: 8 }}>Решено во внезапной смерти</div>}
             {cur?.result?.winnerUserId != null && mode !== 'teams' && <div style={{ fontSize: 24, color: '#facc15', fontWeight: 800, marginBottom: 10 }}>🏆 Победитель — {players.find((p: any) => p.userId === cur.result.winnerUserId)?.nickname || ''}</div>}
             {cur?.result?.reason === 'armsrace' && <div style={{ fontSize: 16, opacity: 0.7, marginBottom: 8 }}>Фраг на «Громе» завершает гонку</div>}
+            {cur?.result?.reason === 'target' && <div style={{ fontSize: 16, opacity: 0.7, marginBottom: 8 }}>{gameMode === 'ctf' ? 'Победа по захватам флага' : 'Победа по очкам горы'}</div>}
+            {cur?.result?.reason === 'eliminated' && <div style={{ fontSize: 16, opacity: 0.7, marginBottom: 8 }}>{cur?.result?.winnerTeam ? 'Звено противника выбито — запас возрождений исчерпан' : 'Оба звена выбиты'}</div>}
             {mode === 'teams' && (
               <div style={{ fontSize: 22, color: cur?.result?.winnerTeam === 'red' ? '#ef4444' : cur?.result?.winnerTeam === 'blue' ? '#3b82f6' : '#facc15', fontWeight: 800, marginBottom: 10 }}>
                 {cur?.result?.winnerTeam ? (cur.result.winnerTeam === 'red' ? 'Победила Красная команда' : 'Победила Синяя команда') : 'Ничья между командами'}
               </div>
             )}
             <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr repeat(4, auto)', gap: '6px 18px', alignItems: 'center', fontSize: 20, marginTop: 8, textAlign: 'left' }}>
-              <span style={{ opacity: 0.5, fontSize: 13 }}>#</span><span style={{ opacity: 0.5, fontSize: 13 }}>Игрок</span><span style={{ opacity: 0.5, fontSize: 13 }}>{gameMode === 'control' ? 'Очки точки' : gameMode === 'armsrace' ? 'Ступень' : 'Уничтожено'}</span><span style={{ opacity: 0.5, fontSize: 13 }}>Смертей</span><span style={{ opacity: 0.5, fontSize: 13 }}>Урон</span><span style={{ opacity: 0.5, fontSize: 13 }}>{gameMode === 'control' ? 'Фраги' : 'Турели'}</span>
+              <span style={{ opacity: 0.5, fontSize: 13 }}>#</span><span style={{ opacity: 0.5, fontSize: 13 }}>Игрок</span><span style={{ opacity: 0.5, fontSize: 13 }}>{pointsMode ? (gameMode === 'koth' ? 'Очки горы' : 'Очки точки') : gameMode === 'armsrace' ? 'Ступень' : gameMode === 'ctf' ? 'Флаги' : 'Уничтожено'}</span><span style={{ opacity: 0.5, fontSize: 13 }}>Смертей</span><span style={{ opacity: 0.5, fontSize: 13 }}>Урон</span><span style={{ opacity: 0.5, fontSize: 13 }}>{pointsMode ? 'Фраги' : gameMode === 'ctf' ? 'Возвраты' : 'Турели'}</span>
               {sorted.map((p: any, i: number) => (
                 <React.Fragment key={p.id}>
                   <span style={{ fontSize: 24 }}>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`}</span>
                   <span style={{ color: tankColor(p, mode), fontWeight: 800 }}>{p.nickname} <span style={{ opacity: 0.55, fontWeight: 400, fontSize: 14 }}>{tankById(p.tankId)?.name}</span></span>
-                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{gameMode === 'control' ? `◉ ${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆ ${p.armsLevel || 0}` : p.kills}</span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums' }}>{pointsMode ? `${gameMode === 'koth' ? '⛰' : '◉'} ${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆ ${p.armsLevel || 0}` : gameMode === 'ctf' ? `⚑ ${p.fc || 0}` : p.kills}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.deaths}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.dmg ?? 0}</span>
-                  <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 15 }}>{gameMode === 'control' ? p.kills : `⚑ ${p.captures ?? 0}`}</span>
+                  <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 15 }}>{pointsMode ? p.kills : gameMode === 'ctf' ? `↩ ${p.fr ?? 0}` : `⚑ ${p.captures ?? 0}`}</span>
                 </React.Fragment>
               ))}
             </div>

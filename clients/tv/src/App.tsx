@@ -1,3 +1,4 @@
+import { resolveTeams, parseTeamPrefs } from '../../../games/tanks/engine';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { QRCodeCanvas } from 'qrcode.react';
@@ -34,7 +35,7 @@ const isDuelModule = (gameModuleId: string | null | undefined): boolean => gameM
 import { TanksTvScreen } from './Tanks';
 import { tanksFeed } from './tanksFeed';
 
-interface EmotePopup { id: number; nickname: string; emoteId: string; left: number; drift: number; dur: number; size: number; }
+interface EmotePopup { id: number; userId: number | null; nickname: string; emoteId: string; left: number; drift: number; dur: number; size: number; at: number; }
 interface EventBanner { id: number; text: string; kind: 'info' | 'finish' | 'big'; }
 interface PlayLink { ip: string; url: string; label: string; loopback: boolean; }
 interface AchPopup {
@@ -451,7 +452,7 @@ function App() {
       const id = Date.now() + Math.random();
       // Живые реакции: максимум 12 пузырей, дальше вытесняют старые
       setEmotes(prev => [...prev.slice(-11), {
-        id, nickname: e.nickname, emoteId: e.emoteId,
+        id, userId: typeof e.userId === 'number' ? e.userId : null, nickname: e.nickname, emoteId: e.emoteId, at: Date.now(),
         left: 3 + Math.random() * 62,
         drift: (Math.random() - 0.5) * 130,
         dur: 3.8 + Math.random() * 1.8,
@@ -713,7 +714,7 @@ function App() {
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', zIndex: 1 }}>
         {emotes.length > 0 && emotes.map(e => (
           <div key={e.id} style={{
-            position: 'fixed', left: `${e.left}%`, bottom: 40, zIndex: 60, pointerEvents: 'none',
+            position: 'fixed', left: `${e.left}%`, bottom: 40, zIndex: 200, pointerEvents: 'none',
             ['--react-drift' as any]: `${e.drift}px`,
             animation: `tv-react-rise ${e.dur}s ease-out forwards`,
           }}>
@@ -770,7 +771,7 @@ function App() {
         ) : !room ? (
           <WaitingScreen playUrl={playLink?.url} />
         ) : room.gameModuleId === 'tanks' && (room.status === 'playing' || tanksFeed.get()?.status === 'finished') ? (
-          <TanksTvScreen room={room} sfxMuted={sfxMuted} />
+          <TanksTvScreen room={room} sfxMuted={sfxMuted} emotes={emotes} />
         ) : (room.status === 'playing' || gamePublic?.winner
              // шахматы/шашки: финальный оверлей остаётся на экране, пока комната не сменится
              || (isDuelModule(room.gameModuleId) && gamePublic?.status === 'finished')) && gamePublic ? (
@@ -1151,7 +1152,7 @@ function WaitingScreen({ playUrl }: { playUrl?: string }) {
 
 // ─── Карточка игрока («игровое поле») ────────────────────────────────────────
 
-function PlayerCard({ p }: { p: any }) {
+function PlayerCard({ p, team }: { p: any; team?: 'red' | 'blue' | null }) {
   // Ленивая инициализация: иначе pickEntryAnim вызывается на каждый рендер,
   // пул анимаций игрока быстро исчерпывается и анимации начинают повторяться
   const entryAnimRef = useRef<string | null>(null);
@@ -1209,6 +1210,11 @@ function PlayerCard({ p }: { p: any }) {
           >
             {p.nickname}
           </div>
+          {team && (
+            <span title={team === 'red' ? 'Красные' : 'Синие'} style={{ flexShrink: 0, padding: '2px 12px', borderRadius: 999, fontSize: v(22), fontWeight: 700, color: '#fff', background: team === 'red' ? 'rgba(239,68,68,0.85)' : 'rgba(59,130,246,0.85)' }}>
+              {team === 'red' ? '🔴' : '🔵'}
+            </span>
+          )}
           {p.isModerator && <span title="Модератор"><Icon name="crown" size={28} color="#facc15" /></span>}
           {/* «В сети / не в сети» — только цветная точка, без текста */}
           <span title={p.online ? 'в сети' : 'не в сети'} style={{
@@ -1255,6 +1261,17 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
   const isAul = room.gameModuleId === 'mountain_aul';
   const rolesPreview = isAul ? previewAulRoles(room.players.length, room.settings) : null;
   const timeEst = isAul ? estimateRoundSeconds(room.settings, room.players.length) : null;
+  // «Танки» с командами: стороны из лобби (выбор игроков + добор поровну) — плитки подсвечены цветом
+  const lobbyTeams = useMemo(() => {
+    if (room.gameModuleId !== 'tanks') return null;
+    const st = room.settings || {};
+    if (st.mode !== 'teams' && st.gameMode !== 'squads' && st.gameMode !== 'ctf') return null;
+    const players: Array<{ userId: number }> = (room.players || []).map((p: any) => ({ userId: p.userId }));
+    const sides = resolveTeams(players, 'teams', parseTeamPrefs(st.teams));
+    const out: Record<number, 'red' | 'blue'> = {};
+    players.forEach((p, i) => { out[p.userId] = sides[i]; });
+    return out;
+  }, [room.gameModuleId, room.settings, room.players]);
   const s = room.settings || {};
   const readyCount = (room.players || []).filter((p: any) => p.ready).length;
   const onlineCount = (room.players || []).filter((p: any) => p.online).length;
@@ -1330,7 +1347,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
         {/* Слева — крупные плитки игроков */}
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto' }} className="tv-scroll">
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${v(360)}, 1fr))`, gap: v(16), alignContent: 'flex-start' }}>
-            {room.players.map((p: any) => <PlayerCard key={p.userId} p={p} />)}
+            {room.players.map((p: any) => <PlayerCard key={p.userId} p={p} team={lobbyTeams ? lobbyTeams[p.userId] ?? null : null} />)}
             {room.players.length === 0 && (
               <div style={{ opacity: 0.8, fontSize: v(32), padding: v(32), border: '1px dashed var(--tv-border)', borderRadius: 20, gridColumn: '1 / -1' }}>
                 Пока никто не подключился. Отсканируйте QR-код справа.

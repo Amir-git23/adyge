@@ -7,6 +7,7 @@ import { abilityOfClass } from '../../../games/tanks/catalog';
 import { tanksFeed } from './tanksFeed';
 import { TanksPhone } from './Tanks';
 import { applyLiquidGlass } from '../../../shared/src/liquid-glass/runtime';
+import { toast } from './components/Toast';
 import { GLASS_DEFAULTS } from '../../../shared/src/liquid-glass/config';
 
 export function TanksMockHarness() {
@@ -15,7 +16,7 @@ export function TanksMockHarness() {
     applyLiquidGlass({ cfg: GLASS_DEFAULTS, theme: { cardBg: '#12172e', textColor: '#e8ecf5', accent: '#22d3ee' } });
     st = createTanksState(
       [0, 1, 2, 3].map(i => ({ userId: 100 + i, nickname: ['Аслан', 'Нарт', 'Тамара', 'Марьян'][i], loadout: { tankId: ['aslan', 'veter', 'sokol', 'nart'][i], upgrades: { engine: 0, armor: 0, gun: 0, reload: 0 } } })),
-      { mode: 'ffa', durationS: 180, powerups: true, mapId: Number(new URLSearchParams(location.hash.split('?')[1] || '').get('map')) || 0 }, 3,
+      { mode: new URLSearchParams(location.hash.split('?')[1] || '').get('mode') === 'teams' ? 'teams' : 'ffa', gameMode: new URLSearchParams(location.hash.split('?')[1] || '').get('gm') || 'deathmatch', durationS: 180, powerups: true, mapId: Number(new URLSearchParams(location.hash.split('?')[1] || '').get('map')) || 0 }, 3,
     );
     const state = st;
     state.players.forEach(p => { p.mines = 2; p.smokes = 2; p.ammo.ap = 5; p.ammo.he = 5; });
@@ -30,13 +31,17 @@ export function TanksMockHarness() {
       const m = state.players.find(p => p.userId === me)!;
       return {
         game: 'tanks', you: m.id, status: state.status, timeLeft: state.timeLeft, countdownLeft: state.countdownLeft,
-        elapsed: state.elapsed, weather: state.weather, map: { id: state.map.id, name: state.map.name }, mode: state.settings.mode,
+        elapsed: state.elapsed, weather: state.weather, map: { id: state.map.id, name: state.map.name }, mode: state.settings.mode, gameMode: state.gameMode,
+        hill: state.hill ? { x: state.hill.x, y: state.hill.y, r: state.hill.r, holder: state.hill.holder, progress: state.hill.progress / 2.5, index: state.hill.index, total: state.hillSpots.length, nextIn: Math.max(0, state.hill.nextAt - state.elapsed), next: state.hill.next, target: 60 } : null,
+        flags: state.flags.map(f => ({ team: f.team, x: f.x, y: f.y, carrierId: f.carrierId, home: f.home, returnIn: !f.home && f.carrierId == null ? Math.max(0, f.returnAt - state.elapsed) : 0 })),
+        flagTarget: state.gameMode === 'ctf' ? 3 : null, teamRespawns: state.teamRespawns ? { ...state.teamRespawns } : null,
         tank: {
           ...pub().players[m.id], respawnIn: m.alive ? 0 : Math.max(0, m.respawnAt - state.elapsed), reload: m.reloadLeft, reloadTotal: m.stats.reload,
           ammo: { sel: m.ammoSel, ap: m.ammo.ap, he: m.ammo.he }, mines: m.mines, smokes: m.smokes, deployReadyIn: Math.max(0, m.deployReadyAt - state.elapsed),
+          out: !m.alive && !!state.teamRespawns && state.teamRespawns[m.team] <= 0, carrying: state.flags.find(f => f.carrierId === m.id)?.team ?? null, fc: m.score.flagCaptures,
           ability: (() => { const a = abilityOfClass(m.cls); return { kind: a.kind, name: a.name, short: a.short, icon: a.icon, cooldown: a.cooldown, readyIn: Math.max(0, m.abilityReadyAt - state.elapsed), activeUntil: Math.max(m.dashUntil, m.fastReloadUntil, m.guardUntil, m.sniperUntil) }; })(),
         },
-        board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)), c: p.score.captures })),
+        board: state.players.map(p => ({ id: p.id, n: p.nickname, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)), c: p.score.captures, pts: Math.floor(p.score.points), fc: p.score.flagCaptures })),
         killFeed: state.killFeed.slice(0, 4),
       };
     };
@@ -56,5 +61,5 @@ export function TanksMockHarness() {
     };
     tick();
   }
-  return <TanksPhone myUserId={100} send={(input) => { if (st) setInput(st, 100, input, st.elapsed); }} />;
+  return <TanksPhone myUserId={100} send={(input) => { if (st) setInput(st, 100, input, st.elapsed); }} onEmote={e => toast(`Реакция ${e} — в бою она появится на ТВ`, 'info')} />;
 }

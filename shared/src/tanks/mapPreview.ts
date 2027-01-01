@@ -2,7 +2,7 @@
  * Превью карт «Танков» для телефона, ТВ и админки: та же отрисовка, что и в бою
  * (shared/src/tanks/mapArt.ts), поверх — точки возрождения, бонусы и танки.
  */
-import { MAPS, SPAWN_POINTS, TEAM_SPAWNS, ARENA_W, ARENA_H, POWERUP_INFO, type ObstacleDef } from '../../../games/tanks/engine.ts';
+import { MAPS, SPAWN_POINTS, TEAM_SPAWNS, ARENA_W, ARENA_H, POWERUP_INFO, FLAG_BASES, type ObstacleDef } from '../../../games/tanks/engine.ts';
 import { MAP_PALETTES, WALL, mapById, mapTheme as paletteOf, paintArena, drawTurretPad, mapSummary as summaryOf, type MapPalette } from './mapArt.ts';
 
 export { MAP_PALETTES as MAP_THEMES, mapById };
@@ -26,6 +26,8 @@ export interface MapPreviewOpts {
   /** мины и дым для мини-карты */
   mines?: Array<{ x: number; y: number; own?: boolean }>;
   smokes?: Array<{ x: number; y: number; r: number }>;
+  /** базы с флагами «Захвата флага»: красная слева, синяя справа */
+  flags?: boolean;
 }
 
 /** Рисует превью в канвас (размер канваса задаёт вызывающий; арена масштабируется целиком) */
@@ -48,6 +50,15 @@ export function drawMapPreview(canvas: HTMLCanvasElement, mapId: number, opts: M
     drawTurretPad(ctx, t.x, t.y, th);
     if (t.dead) { ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(t.x - 16, t.y - 16); ctx.lineTo(t.x + 16, t.y + 16); ctx.moveTo(t.x + 16, t.y - 16); ctx.lineTo(t.x - 16, t.y + 16); ctx.stroke(); continue; }
     ctx.strokeStyle = t.color || '#e8ecf5'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(t.x, t.y, 20, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (opts.flags) {
+    for (const team of ['red', 'blue'] as const) {
+      const b = FLAG_BASES[team], c = team === 'red' ? '#ef4444' : '#3b82f6';
+      ctx.beginPath(); ctx.arc(b.x, b.y, 62, 0, Math.PI * 2); ctx.fillStyle = c + '33'; ctx.fill();
+      ctx.strokeStyle = c; ctx.lineWidth = 5; ctx.setLineDash([14, 10]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(b.x - 6, b.y + 26); ctx.lineTo(b.x - 6, b.y - 30); ctx.stroke();
+      ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(b.x - 4, b.y - 30); ctx.lineTo(b.x + 30, b.y - 18); ctx.lineTo(b.x - 4, b.y - 6); ctx.closePath(); ctx.fill();
+    }
   }
   for (const m of opts.mines || []) {
     ctx.fillStyle = m.own ? '#fb7185' : 'rgba(251,113,133,0.55)'; ctx.beginPath(); ctx.arc(m.x, m.y, 10, 0, Math.PI * 2); ctx.fill();

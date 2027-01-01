@@ -128,8 +128,12 @@ export const ZONE_FX: Record<ZoneKind, { speed: number; turn: number; grip: numb
 
 export type Mode = 'ffa' | 'teams';
 export type UpgradesMode = 'full' | 'cap2' | 'off';
-/** Режим боя: перестрелка / контроль точки / последний герой / гонка вооружений / блиц / дуэль */
-export type GameMode = 'deathmatch' | 'control' | 'lastman' | 'armsrace' | 'duel' | 'blitz';
+/**
+ * Режим боя: перестрелка / контроль точки / последний герой / гонка вооружений / блиц / дуэль /
+ * звенья 2×2–3×3 (командный счёт и общий запас возрождений) / царь горы (зона переезжает, очки до порога) /
+ * захват флага (унести флаг противника на свою базу)
+ */
+export type GameMode = 'deathmatch' | 'control' | 'lastman' | 'armsrace' | 'duel' | 'blitz' | 'squads' | 'koth' | 'ctf';
 export const GAME_MODES: Array<{ id: GameMode; name: string; hint: string; players?: string }> = [
   { id: 'deathmatch', name: 'Перестрелка', hint: 'Кто больше уничтожил — тот победил; финальная минута ×2, при равенстве — внезапная смерть' },
   { id: 'control', name: 'Контроль точки', hint: 'Держите точку в центре: 1 очко за секунду владения; убийства не считаются' },
@@ -137,7 +141,15 @@ export const GAME_MODES: Array<{ id: GameMode; name: string; hint: string; playe
   { id: 'armsrace', name: 'Гонка вооружений', hint: 'Каждое убийство пересаживает на следующую машину; победа — фраг на «Громе»' },
   { id: 'blitz', name: 'Блиц', hint: '60 секунд, бонусы каждые 6 секунд' },
   { id: 'duel', name: 'Дуэль 1×1', hint: 'Два игрока, без ничьих: при равенстве — внезапная смерть', players: '2' },
+  { id: 'squads', name: 'Звенья 2×2 / 3×3', hint: 'Два звена по 2 или 3 машины: командный счёт и общий запас возрождений — когда он исчерпан, выбывшие больше не выходят; звено без машин и запаса проигрывает', players: '4 или 6' },
+  { id: 'koth', name: 'Царь горы', hint: 'Зона каждые 30 секунд переезжает: удержите её одной стороной и копите очки (1 в секунду). 60 очков — победа, иначе решает время', },
+  { id: 'ctf', name: 'Захват флага', hint: 'Только команды: унесите флаг противника на свою базу, пока ваш флаг стоит дома. 3 захвата — победа', players: 'чётное, от 4' },
 ];
+/** режимы, где победителя определяют очки зоны (владение точкой или горой) */
+export const POINTS_MODES: GameMode[] = ['control', 'koth'];
+/** режимы, которые играются только командами */
+export const TEAM_ONLY_MODES: GameMode[] = ['squads', 'ctf'];
+export function isPointsMode(m: GameMode): boolean { return POINTS_MODES.includes(m); }
 /** масса по классу — для тарана */
 export const CLASS_MASS: Record<TankClass, number> = { light: 0.7, medium: 1, heavy: 1.6, td: 0.9 };
 export const RAM_MIN_SPEED = 110;
@@ -150,6 +162,47 @@ export const CONTROL_R = 110;
 export const CONTROL_CAPTURE_S = 2.5;
 export const ARMS_RACE = ['aslan', 'veter', 'shtorm', 'sokol', 'nart', 'grom'];
 export type Team = 'red' | 'blue';
+
+// ─── «Звенья 2×2 / 3×3»: общий запас возрождений ────────────────────────────────
+/** возрождений на команду = по столько на каждую машину звена (2×2 → 8, 3×3 → 12) */
+export const SQUAD_RESPAWNS_PER_PLAYER = 4;
+export const SQUAD_SIZES = [2, 3];
+
+// ─── «Царь горы»: зона переезжает, очки копятся до порога ──────────────────────
+export const HILL_R = 130;
+/** сколько зона стоит на одном месте, с */
+export const HILL_ROTATE_S = 30;
+export const HILL_CAPTURE_S = 2.5;
+/** столько очков владения — победа до истечения времени */
+export const HILL_TARGET = 60;
+/** за столько секунд до переезда появляется метка следующей зоны */
+export const HILL_ANNOUNCE_S = 5;
+/** доля свободной площади круга, чтобы позиция подошла под зону */
+const HILL_MIN_FREE = 0.55;
+/** кандидаты под зону — в порядке предпочтения; в матч попадают симметричные наборы */
+const HILL_CANDIDATES: Array<{ x: number; y: number }> = [
+  { x: 1000, y: 200 }, { x: 1000, y: 925 },
+  { x: 640, y: 220 }, { x: 1360, y: 220 }, { x: 640, y: 905 }, { x: 1360, y: 905 },
+  { x: 300, y: 562 }, { x: 1700, y: 562 },
+  { x: 350, y: 200 }, { x: 1650, y: 200 }, { x: 350, y: 925 }, { x: 1650, y: 925 },
+  { x: 420, y: 420 }, { x: 1580, y: 420 }, { x: 420, y: 705 }, { x: 1580, y: 705 },
+  { x: 500, y: 300 }, { x: 1500, y: 300 }, { x: 500, y: 825 }, { x: 1500, y: 825 },
+  { x: 700, y: 562 }, { x: 1300, y: 562 }, { x: 1000, y: 380 }, { x: 1000, y: 745 },
+  { x: 560, y: 562 }, { x: 1440, y: 562 }, { x: 1000, y: 562 },
+];
+/** сколько зон в ротации матча */
+export const HILLS_PER_MATCH = 6;
+
+// ─── «Захват флага» ─────────────────────────────────────────────────────────────
+export const FLAG_R = 22;
+/** унесённый с базы флаг сам возвращается домой через столько секунд */
+export const FLAG_RETURN_S = 15;
+/** носитель флага медленнее — за ним можно угнаться */
+export const FLAG_CARRIER_SPEED = 0.85;
+/** столько захватов — победа до истечения времени */
+export const CTF_TARGET = 3;
+/** базы команд: красные — слева, синие — справа, на уровне верхней пары точек возрождения (свободно на всех картах) */
+export const FLAG_BASES: Record<Team, { x: number; y: number }> = { red: { x: 100, y: 330 }, blue: { x: 1900, y: 330 } };
 export type PowerUpKind = 'repair' | 'boost' | 'mine' | 'smoke' | 'ap' | 'he' | 'rage';
 export type GameStatus = 'countdown' | 'playing' | 'finished';
 export type AmmoKind = 'std' | 'ap' | 'he';
@@ -189,15 +242,89 @@ const clampNum = (v: unknown, fallback: number, min: number, max: number) => {
 
 export function mergeSettings(input: unknown): TanksSettings {
   const s = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const gameMode = GAME_MODE_IDS.includes(s.gameMode as GameMode) ? (s.gameMode as GameMode) : 'deathmatch';
+  // «Звенья» и «Захват флага» играются только командами — режим комнат принудительно командный
+  const teamsOnly = TEAM_ONLY_MODES.includes(gameMode);
   return {
-    mode: s.mode === 'teams' ? 'teams' : 'ffa',
+    mode: s.mode === 'teams' || teamsOnly ? 'teams' : 'ffa',
     durationS: clampNum(s.durationS, DEFAULT_SETTINGS.durationS, 30, 900),
     upgrades: s.upgrades === 'cap2' || s.upgrades === 'off' ? s.upgrades : 'full',
     powerups: typeof s.powerups === 'boolean' ? s.powerups : DEFAULT_SETTINGS.powerups,
     mapId: Number.isInteger(s.mapId) ? ((s.mapId as number) % MAPS.length + MAPS.length) % MAPS.length : DEFAULT_SETTINGS.mapId,
     weather: isWeatherSetting(s.weather) ? s.weather : 'auto',
-    gameMode: GAME_MODE_IDS.includes(s.gameMode as GameMode) ? (s.gameMode as GameMode) : 'deathmatch',
+    gameMode,
   };
+}
+
+/** Выбор команд в лобби (настройка комнаты `teams`): userId → сторона; мусор игнорируется */
+export function parseTeamPrefs(raw: unknown): Record<number, Team> {
+  const d = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out: Record<number, Team> = {};
+  for (const [k, v] of Object.entries(d)) {
+    if (v !== 'red' && v !== 'blue') continue;
+    const id = Number(k);
+    if (Number.isInteger(id) && id > 0) out[id] = v;
+  }
+  return out;
+}
+
+/**
+ * Команды матча: кто выбрал сторону в лобби — попадает туда; остальные по порядку входа
+ * добираются в меньшую команду. Вне команд всем «красные».
+ */
+export function resolveTeams(players: Array<{ userId: number }>, mode: Mode, prefs: Record<number, Team> = {}): Team[] {
+  if (mode !== 'teams') return players.map(() => 'red');
+  const out: Array<Team | null> = players.map(p => prefs[p.userId] ?? null);
+  const count = (t: Team) => out.filter(x => x === t).length;
+  for (let i = 0; i < out.length; i++) if (out[i] == null) out[i] = count('red') <= count('blue') ? 'red' : 'blue';
+  return out as Team[];
+}
+
+/** Команды равной численности */
+export function teamsBalanced(teams: Team[]): boolean {
+  return teams.filter(t => t === 'red').length * 2 === teams.length;
+}
+
+/**
+ * Позиции зоны «Царя горы»: из кандидатов — симметричный набор из свободных мест карты
+ * (не меньше HILL_MIN_FREE площади круга должна быть свободна для машин). Стартовая зона
+ * зависит от seed — бои на одной карте не начинаются одинаково.
+ */
+export function pickHills(map: TankMap, seed = 1): Array<{ x: number; y: number }> {
+  const free = (x: number, y: number) => Math.min(x, y, ARENA_W - x, ARENA_H - y) >= 50
+    && !map.obstacles.some(o => distPointAabb(x, y, o) < 50)
+    && !map.turrets.some(t => Math.hypot(t.x - x, t.y - y) < 50 + TURRET_RADIUS);
+  const share = (c: { x: number; y: number }) => {
+    let total = 0, ok = 0;
+    for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+      const dx = i * 20, dy = j * 20;
+      if (Math.hypot(dx, dy) > HILL_R) continue;
+      total++;
+      if (free(c.x + dx, c.y + dy)) ok++;
+    }
+    return ok / total;
+  };
+  const mirrors = (c: { x: number; y: number }) => [
+    { x: ARENA_W - c.x, y: c.y }, { x: c.x, y: ARENA_H - c.y }, { x: ARENA_W - c.x, y: ARENA_H - c.y },
+  ];
+  const eligible = new Map<string, { x: number; y: number }>();
+  for (const c of HILL_CANDIDATES) if (share(c) >= HILL_MIN_FREE) eligible.set(`${c.x},${c.y}`, c);
+  const chosen: Array<{ x: number; y: number }> = [];
+  const taken = new Set<string>();
+  for (const c of HILL_CANDIDATES) {
+    const key = `${c.x},${c.y}`;
+    if (taken.has(key) || !eligible.has(key) || chosen.length >= HILLS_PER_MATCH) continue;
+    for (const m of [c, ...mirrors(c)]) {
+      const mk = `${m.x},${m.y}`;
+      if (taken.has(mk) || !eligible.has(mk) || chosen.length >= HILLS_PER_MATCH) continue;
+      taken.add(mk); chosen.push(eligible.get(mk)!);
+    }
+  }
+  // карта плотнее, чем рассчитывали: берём любых пригодных кандидатов, в крайнем случае — центр
+  for (const c of HILL_CANDIDATES) if (chosen.length < Math.min(4, HILLS_PER_MATCH) && eligible.has(`${c.x},${c.y}`) && !taken.has(`${c.x},${c.y}`)) { taken.add(`${c.x},${c.y}`); chosen.push(c); }
+  if (!chosen.length) chosen.push({ x: ARENA_W / 2, y: ARENA_H / 2 });
+  const start = seed % chosen.length;
+  return [...chosen.slice(start), ...chosen.slice(0, start)];
 }
 
 /** Длительность с учётом режима: блиц — ровно минута */
@@ -466,8 +593,10 @@ export interface Tank {
     firstBlood: number; leaderKills: number; revenges: number;
     /** чем убито: отскочивший снаряд, мина, таран, турель */
     ricochetKills: number; mineKills: number; ramKills: number; turretKills: number;
-    /** очки «Контроля точки» (дробные, копятся по секундам) */
+    /** очки «Контроля точки» и «Царя горы» (дробные, копятся по секундам владения) */
     points: number;
+    /** «Захват флага»: флагов унесено на базу и возвращено домой */
+    flagCaptures: number; flagReturns: number;
   };
   /** мигание при попадании (с), только для отрисовки */
   flash: number;
@@ -523,6 +652,30 @@ export interface KillFeedEntry { id: number; killerId: number; killerName: strin
 /** Точка «Контроля»: держит одна сторона (в командах — команда, иначе — игрок) */
 export interface ControlPoint { x: number; y: number; r: number; holder: string | null; capturer: string | null; progress: number }
 
+/** Зона «Царя горы»: держит одна сторону; каждые HILL_ROTATE_S секунд переезжает на другую позицию */
+export interface HillState {
+  x: number; y: number; r: number;
+  holder: string | null; capturer: string | null; progress: number;
+  /** какая по счёту позиция из ротации */
+  index: number;
+  /** серверное время (с) переезда на следующую позицию */
+  nextAt: number;
+  /** следующая позиция — появляется в публичной вьюхе заранее, чтобы ТВ показал метку */
+  next: { x: number; y: number } | null;
+}
+
+/** Флаг «Захвата флага»: стоит на базе, пока враг не унесёт; потерявший носителя лежит на поле до возврата */
+export interface FlagState {
+  team: Team;
+  x: number; y: number;
+  /** id танка-носителя или null */
+  carrierId: number | null;
+  /** стоит на своей базе */
+  home: boolean;
+  /** до этого времени (с) лежит на поле, потом сам возвращается домой */
+  returnAt: number;
+}
+
 export interface TankPlayerSeed {
   userId: number;
   nickname: string;
@@ -549,6 +702,17 @@ export interface TanksState {
   gameMode: GameMode;
   /** режим «Контроль точки» */
   control: ControlPoint | null;
+  /** режим «Царь горы»: активная зона и ротация позиций */
+  hill: HillState | null;
+  hillSpots: Array<{ x: number; y: number }>;
+  /** режим «Захват флага»: по флагу на команду */
+  flags: FlagState[];
+  /** режим «Звенья»: общий запас возрождений на команду */
+  teamRespawns: Record<Team, number> | null;
+  /** победившая сторона вне времени: 'team:red' / 'p:3' (царь горы, захват флага, выбивание звена) */
+  winnerSide: string | null;
+  /** чем решён бой вне времени: порог очков/захватов или выбивание звена */
+  winReason: 'target' | 'eliminated' | null;
   /** финальная минута: убийства ×2 */
   finalMinute: boolean;
   /** внезапная смерть: первое убийство завершает бой */
@@ -577,7 +741,7 @@ export interface TanksState {
   nextFeedId: number;
   seed: number;
   rngState: number;
-  result: null | { kind: 'ffa' | 'teams'; winnerTeam: Team | null; reason: 'time' | 'sudden_death' | 'armsrace' | 'lastman'; winnerUserId: number | null };
+  result: null | { kind: 'ffa' | 'teams'; winnerTeam: Team | null; reason: 'time' | 'sudden_death' | 'armsrace' | 'lastman' | 'target' | 'eliminated'; winnerUserId: number | null };
 }
 
 export type TanksEvent =
@@ -611,7 +775,13 @@ export type TanksEvent =
   | { type: 'suddenDeath' }
   | { type: 'control:capture'; holder: string; x: number; y: number }
   | { type: 'rankUp'; userId: number; tankId: string; level: number }
-  | { type: 'modeWin'; userId: number | null; reason: 'armsrace' | 'lastman' | 'sudden_death'; nickname: string }
+  | { type: 'modeWin'; userId: number | null; reason: 'armsrace' | 'lastman' | 'sudden_death' | 'target' | 'eliminated'; nickname: string }
+  | { type: 'hill:move'; x: number; y: number; index: number; nextAt: number }
+  | { type: 'hill:capture'; holder: string; x: number; y: number }
+  | { type: 'flag:take'; team: Team; userId: number; nickname: string; x: number; y: number }
+  | { type: 'flag:drop'; team: Team; x: number; y: number }
+  | { type: 'flag:return'; team: Team; byUserId: number | null }
+  | { type: 'flag:capture'; team: Team; userId: number; nickname: string; capturedTeam: Team }
   | { type: 'finish' };
 
 // ─── Случайность с seed (mulberry32) ─────────────────────────────────────────────
@@ -663,18 +833,15 @@ export function applyUpgradesMode(u: Upgrades, mode: UpgradesMode): Upgrades {
   return u;
 }
 
-export function assignTeams(count: number, mode: Mode): Team[] {
-  if (mode !== 'teams') return Array.from({ length: count }, () => 'red');
-  const out: Team[] = [];
-  for (let i = 0; i < count; i++) out.push(i % 2 === 0 ? 'red' : 'blue');
-  return out;
-}
-
 export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown, seed = 1, loadouts?: Record<number, Loadout | null>, catalog?: TankDef[]): TanksState {
   const settings = mergeSettings(settingsRaw);
   if (settings.gameMode === 'blitz') settings.durationS = 60;
   const map = MAPS[settings.mapId];
-  const teams = assignTeams(players.length, settings.mode);
+  // стороны: выбор из лобби (settings.teams) + добор остальных в меньшую команду
+  const prefs = parseTeamPrefs((settingsRaw as Record<string, unknown> | null)?.teams);
+  const teams = resolveTeams(players, settings.mode, prefs);
+  const hillSpots = settings.gameMode === 'koth' ? pickHills(map, seed) : [];
+  const perTeam = players.filter((_p, i) => teams[i] === 'red').length;
   const state: TanksState = {
     game: 'tanks', status: 'countdown', settings, arena: { w: ARENA_W, h: ARENA_H }, map: { id: map.id, name: map.name, theme: map.theme, tagline: map.tagline },
     obstacles: map.obstacles.map(o => { const hp = OBSTACLE_MATERIAL[o.kind].hp; return { ...o, hp, maxHp: hp }; }),
@@ -682,6 +849,11 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
     turrets: map.turrets.map((p, i) => ({ id: i, x: p.x, y: p.y, hp: TURRET_HP, alive: true, respawnAt: 0, ownerId: null, team: null, angle: i * 1.3, reloadLeft: 0, capturer: null, capture: 0 })),
     weather: resolveWeather(settings, map), gameMode: settings.gameMode,
     control: settings.gameMode === 'control' ? { x: ARENA_W / 2, y: ARENA_H / 2, r: CONTROL_R, holder: null, capturer: null, progress: 0 } : null,
+    hill: hillSpots.length ? { x: hillSpots[0].x, y: hillSpots[0].y, r: HILL_R, holder: null, capturer: null, progress: 0, index: 0, nextAt: HILL_ROTATE_S, next: null } : null,
+    hillSpots,
+    flags: settings.gameMode === 'ctf' ? (['red', 'blue'] as Team[]).map(team => ({ team, x: FLAG_BASES[team].x, y: FLAG_BASES[team].y, carrierId: null, home: true, returnAt: 0 })) : [],
+    teamRespawns: settings.gameMode === 'squads' ? { red: perTeam * SQUAD_RESPAWNS_PER_PLAYER, blue: perTeam * SQUAD_RESPAWNS_PER_PLAYER } : null,
+    winnerSide: null, winReason: null,
     finalMinute: false, suddenDeath: false, ramCd: {}, powerupInterval: settings.gameMode === 'blitz' ? 6 : POWERUP_INTERVAL_S, winnerUserId: null, suddenDeathEndsAt: 0,
     killFeed: [],
     elapsed: 0, timeLeft: settings.durationS, lastTickAt: null, countdownLeft: COUNTDOWN_S,
@@ -702,7 +874,7 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
       ammo: { ap: 0, he: 0 }, ammoSel: 'std', mines: 0, smokes: 0, reloadLeft: 0,
       input: { move: { x: 0, y: 0 }, aim: null, fire: false, ability: false, drop: null, ammo: 'std' }, lastInputAt: null, edge: { ability: false, drop: null },
       lastKillerId: null, armsLevel: 0, camo: lo.camo || null,
-      score: { kills: 0, deaths: 0, damage: 0, shots: 0, hits: 0, captures: 0, turrets: 0, streak: 0, bestStreak: 0, firstBlood: 0, leaderKills: 0, revenges: 0, ricochetKills: 0, mineKills: 0, ramKills: 0, turretKills: 0, points: 0 }, flash: 0,
+      score: { kills: 0, deaths: 0, damage: 0, shots: 0, hits: 0, captures: 0, turrets: 0, streak: 0, bestStreak: 0, firstBlood: 0, leaderKills: 0, revenges: 0, ricochetKills: 0, mineKills: 0, ramKills: 0, turretKills: 0, points: 0, flagCaptures: 0, flagReturns: 0 }, flash: 0,
     });
   });
   return state;
@@ -875,7 +1047,8 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
     p.flash = Math.max(0, p.flash - h);
     p.reloadLeft = Math.max(0, p.reloadLeft - h);
     if (!p.alive) {
-      if (state.gameMode !== 'lastman' && t >= p.respawnAt) respawn(state, p, events);
+      // «Звенья»: возрождение тратит общий запас команды; исчерпан — машина больше не выходит
+      if (state.gameMode !== 'lastman' && t >= p.respawnAt && canRespawn(state, p)) respawn(state, p, events);
       continue;
     }
     // потерянная связь с телефоном: вход гаснет, танк останавливается
@@ -891,7 +1064,8 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
     const zone = zoneAt(state, p.x, p.y);
     const zf = zone ? ZONE_FX[zone.kind] : null;
     const boost = p.boostUntil > t ? BOOST_FACTOR : 1;
-    const speed = p.stats.speed * boost * wx.speed * (zf ? zf.speed : 1);
+    // носитель флага медленнее — за ним можно угнаться
+    const speed = p.stats.speed * boost * wx.speed * (zf ? zf.speed : 1) * (carryingFlag(state, p) ? FLAG_CARRIER_SPEED : 1);
     const turn = p.stats.turnRate * wx.turn * (zf ? zf.turn : 1);
     const grip = Math.max(wx.grip, zf ? zf.grip : 0);
 
@@ -940,6 +1114,8 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
   stepShells(state, h, events);
   stepMines(state, h, events);
   if (state.control) stepControl(state, h, events);
+  if (state.hill) stepHill(state, h, events);
+  if (state.flags.length) stepFlags(state, h, events);
 
   // ── Дым: рассеивается
   for (let i = state.smokes.length - 1; i >= 0; i--) if (state.smokes[i].until <= state.elapsed) state.smokes.splice(i, 1);
@@ -965,8 +1141,21 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
     state.finalMinute = true;
     events.push({ type: 'finalMinute' });
   }
-  // ── Внезапная смерть: первое убийство решает исход
-  if (state.winnerUserId != null && (state.suddenDeath || state.gameMode === 'armsrace')) {
+  // ── «Звенья»: звено без машин и без запаса возрождений выбито — бой окончен (оба — ничья)
+  if (state.gameMode === 'squads' && state.teamRespawns && state.winReason == null) {
+    const out = (team: Team) => state.teamRespawns![team] <= 0 && !state.players.some(q => q.team === team && q.alive);
+    const redOut = out('red'), blueOut = out('blue');
+    if (redOut || blueOut) {
+      state.winReason = 'eliminated';
+      state.winnerSide = redOut && blueOut ? null : redOut ? 'team:blue' : 'team:red';
+      events.push({ type: 'modeWin', userId: null, reason: 'eliminated', nickname: redOut && blueOut ? '' : redOut ? 'Синие' : 'Красные' });
+      finish(state, events);
+      return;
+    }
+  }
+  // ── Бой решён вне времени: внезапная смерть (первый фраг / очко / захват), гонка вооружений,
+  //    порог очков «Царя горы» или захватов флага
+  if (state.winReason != null || ((state.winnerSide != null || state.winnerUserId != null) && (state.suddenDeath || state.gameMode === 'armsrace'))) {
     finish(state, events);
     return;
   }
@@ -993,24 +1182,33 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
   }
 }
 
-/** Итог боя (кроме «внезапной смерти» — она заканчивается первым убийством) */
+/** Итог боя (кроме «внезапной смерти» — она заканчивается первым решающим действием) */
 function finish(state: TanksState, events: TanksEvent[]): void {
   state.status = 'finished';
   state.timeLeft = 0;
   const st = standings(state);
   const top = st[0];
   const tie = st.length > 1 && st[1].place === top.place;
-  let red = teamKills(state, 'red'), blue = teamKills(state, 'blue');
-  if (state.gameMode === 'control' && state.settings.mode === 'teams') {
-    red = Math.floor(teamPoints(state, 'red') * 10); blue = Math.floor(teamPoints(state, 'blue') * 10);
+  let winnerTeam: Team | null = null;
+  if (state.settings.mode === 'teams') {
+    if (state.winnerSide?.startsWith('team:')) winnerTeam = state.winnerSide === 'team:red' ? 'red' : 'blue';
+    else if (state.winReason !== 'eliminated') {
+      const red = teamScore(state, 'red'), blue = teamScore(state, 'blue');
+      winnerTeam = red === blue ? null : red > blue ? 'red' : 'blue';
+    }
   }
   state.result = {
     kind: state.settings.mode,
-    winnerTeam: state.settings.mode === 'teams' ? (red === blue ? null : red > blue ? 'red' : 'blue') : null,
-    reason: state.suddenDeath ? 'sudden_death' : state.gameMode === 'armsrace' && state.winnerUserId != null ? 'armsrace' : state.gameMode === 'lastman' ? 'lastman' : 'time',
+    winnerTeam,
+    reason: state.suddenDeath ? 'sudden_death' : state.gameMode === 'armsrace' && state.winnerUserId != null ? 'armsrace' : state.gameMode === 'lastman' ? 'lastman' : state.winReason ?? 'time',
     winnerUserId: state.winnerUserId,
   };
+  // сторона-победитель — игрок («Царь горы» в «каждом за себя», внезапная смерть)
+  if (state.winnerUserId == null && state.winnerSide?.startsWith('p:')) {
+    state.winnerUserId = state.players.find(q => q.id === Number(state.winnerSide!.slice(2)))?.userId ?? null;
+  }
   if (state.winnerUserId == null && !tie && top) state.winnerUserId = top.userId;
+  if (state.result.winnerUserId == null) state.result.winnerUserId = state.winnerUserId;
   events.push({ type: 'finish' });
 }
 
@@ -1018,12 +1216,166 @@ function teamPoints(state: TanksState, team: Team): number {
   return state.players.filter(p => p.team === team).reduce((sum, p) => sum + p.score.points, 0);
 }
 
+function teamFlagCaptures(state: TanksState, team: Team): number {
+  return state.players.filter(p => p.team === team).reduce((sum, p) => sum + p.score.flagCaptures, 0);
+}
+
+/** Командный счёт по режиму: очки зоны (×10 — одна десятая), флаги или уничтожения */
+export function teamScore(state: TanksState, team: Team): number {
+  if (isPointsMode(state.gameMode)) return Math.floor(teamPoints(state, team) * 10);
+  if (state.gameMode === 'ctf') return teamFlagCaptures(state, team);
+  return teamKills(state, team);
+}
+
+/** Уничтожение решает исход внезапной смерти (в «Царе горы» и «Захвате флага» решают очки и захваты) */
+function killDecides(state: TanksState): boolean {
+  return !isPointsMode(state.gameMode) && state.gameMode !== 'ctf';
+}
+
 /** Ничья по основному показателю — бой уходит в внезапную смерть (только там, где победитель один) */
 function needSuddenDeath(state: TanksState): boolean {
-  if (state.gameMode === 'control' || state.gameMode === 'lastman' || state.gameMode === 'armsrace') return false;
+  const gm = state.gameMode;
+  if (gm === 'control' || gm === 'lastman' || gm === 'armsrace') return false;
+  if (gm === 'koth') {
+    if (state.settings.mode === 'teams') return Math.floor(teamPoints(state, 'red') * 10) === Math.floor(teamPoints(state, 'blue') * 10);
+    const sorted = [...state.players].sort((a, b) => b.score.points - a.score.points || a.id - b.id);
+    return sorted.length > 1 && Math.floor(sorted[0].score.points * 10) === Math.floor(sorted[1].score.points * 10);
+  }
+  if (gm === 'ctf') return teamFlagCaptures(state, 'red') === teamFlagCaptures(state, 'blue');
   if (state.settings.mode === 'teams') return teamKills(state, 'red') === teamKills(state, 'blue');
   const sorted = [...state.players].sort((a, b) => b.score.kills - a.score.kills || b.score.damage - a.score.damage);
   return sorted.length > 1 && sorted[0].score.kills === sorted[1].score.kills && sorted[0].score.damage === sorted[1].score.damage;
+}
+
+/** userId стороны-игрока ('p:3') или null для команды */
+function sideUserId(state: TanksState, side: string): number | null {
+  if (!side.startsWith('p:')) return null;
+  return state.players.find(q => q.id === Number(side.slice(2)))?.userId ?? null;
+}
+
+/**
+ * «Царь горы»: зона держится одной стороной (захват 2,5 с, как точка), владелец получает очко в секунду,
+ * каждые HILL_ROTATE_S секунд зона переезжает. HILL_TARGET очков — победа до конца времени.
+ */
+function stepHill(state: TanksState, h: number, events: TanksEvent[]): void {
+  const hill = state.hill!;
+  const t = state.elapsed;
+  if (t >= hill.nextAt) {
+    hill.index = (hill.index + 1) % state.hillSpots.length;
+    const spot = state.hillSpots[hill.index];
+    hill.x = spot.x; hill.y = spot.y; hill.holder = null; hill.capturer = null; hill.progress = 0;
+    hill.nextAt += HILL_ROTATE_S;
+    events.push({ type: 'hill:move', x: hill.x, y: hill.y, index: hill.index, nextAt: hill.nextAt });
+  }
+  // следующая позиция объявляется заранее — ТВ рисует метку, телефоны подсказывают
+  hill.next = hill.nextAt - t <= HILL_ANNOUNCE_S ? state.hillSpots[(hill.index + 1) % state.hillSpots.length] : null;
+
+  const present = state.players.filter(p => p.alive && Math.hypot(p.x - hill.x, p.y - hill.y) <= hill.r);
+  const sides = new Set(present.map(p => sideKey(state, p)));
+  if (sides.size === 1 && present.length) {
+    const side = [...sides][0];
+    const members = present.filter(q => sideKey(state, q) === side);
+    if (side === hill.holder) {
+      hill.capturer = null; hill.progress = 0;
+      // очко в секунду на сторону — делится между стоящими в зоне
+      for (const q of members) q.score.points += h / members.length;
+      // внезапная смерть: первое очко решает
+      if (state.suddenDeath && state.winnerSide == null) {
+        state.winnerSide = side;
+        const u = sideUserId(state, side);
+        events.push({ type: 'modeWin', userId: u, reason: 'sudden_death', nickname: u != null ? state.players.find(q => q.userId === u)?.nickname || '' : side === 'team:red' ? 'Красные' : 'Синие' });
+      }
+    } else {
+      if (hill.capturer !== side) { hill.capturer = side; hill.progress = 0; }
+      hill.progress += h;
+      if (hill.progress >= HILL_CAPTURE_S) {
+        hill.holder = side; hill.progress = 0; hill.capturer = null;
+        // захват зоны считается захватом (награда «Захватчик» и оплата tanks_capture)
+        for (const q of members) q.score.captures++;
+        events.push({ type: 'hill:capture', holder: side, x: hill.x, y: hill.y });
+      }
+    }
+  } else { hill.progress = Math.max(0, hill.progress - h * 2); if (hill.progress === 0) hill.capturer = null; }
+
+  // порог очков: сторона набрала HILL_TARGET — победа
+  if (state.winReason == null && !state.suddenDeath) {
+    for (const side of new Set(state.players.map(q => sideKey(state, q)))) {
+      const pts = state.players.filter(q => sideKey(state, q) === side).reduce((s, q) => s + q.score.points, 0);
+      if (pts < HILL_TARGET) continue;
+      state.winReason = 'target'; state.winnerSide = side;
+      const u = sideUserId(state, side);
+      events.push({ type: 'modeWin', userId: u, reason: 'target', nickname: u != null ? state.players.find(q => q.userId === u)?.nickname || '' : side === 'team:red' ? 'Красные' : 'Синие' });
+      break;
+    }
+  }
+}
+
+// ─── Захват флага ───────────────────────────────────────────────────────────────
+
+function carryingFlag(state: TanksState, p: Tank): boolean {
+  return state.flags.some(f => f.carrierId === p.id);
+}
+
+function takeFlag(state: TanksState, f: FlagState, p: Tank, events: TanksEvent[]): void {
+  f.carrierId = p.id; f.home = false;
+  events.push({ type: 'flag:take', team: f.team, userId: p.userId, nickname: p.nickname, x: f.x, y: f.y });
+}
+
+/** Носитель уничтожен: флаг падает там, где он погиб, и сам возвращается домой через FLAG_RETURN_S */
+function dropFlag(state: TanksState, f: FlagState, x: number, y: number, events: TanksEvent[]): void {
+  f.carrierId = null; f.x = x; f.y = y; f.home = false; f.returnAt = state.elapsed + FLAG_RETURN_S;
+  events.push({ type: 'flag:drop', team: f.team, x, y });
+}
+
+function returnFlag(state: TanksState, f: FlagState, by: Tank | null, events: TanksEvent[]): void {
+  f.carrierId = null; f.x = FLAG_BASES[f.team].x; f.y = FLAG_BASES[f.team].y; f.home = true;
+  if (by) by.score.flagReturns++;
+  events.push({ type: 'flag:return', team: f.team, byUserId: by ? by.userId : null });
+}
+
+/** Флаг унесён на свою базу, пока свой флаг дома: зачёт захвата (награда «Захватчик», оплата tanks_capture) */
+function captureFlag(state: TanksState, f: FlagState, p: Tank, events: TanksEvent[]): void {
+  returnFlag(state, f, null, events);
+  p.score.flagCaptures++; p.score.captures++;
+  events.push({ type: 'flag:capture', team: p.team, userId: p.userId, nickname: p.nickname, capturedTeam: f.team });
+  const team: Team = p.team;
+  if (teamFlagCaptures(state, team) >= CTF_TARGET && state.winReason == null) {
+    state.winReason = 'target'; state.winnerSide = `team:${team}`;
+    events.push({ type: 'modeWin', userId: p.userId, reason: 'target', nickname: p.nickname });
+  } else if (state.suddenDeath && state.winnerSide == null) {
+    state.winnerSide = `team:${team}`;
+    events.push({ type: 'modeWin', userId: p.userId, reason: 'sudden_death', nickname: p.nickname });
+  }
+}
+
+/**
+ * «Захват флага»: враг, коснувшисься флага, уносит его (медленнее); уничтоженный носитель роняет флаг;
+ * лежащий флаг возвращается домой от прикосновения своего или по таймеру. Захват — донести флаг
+ * противника до своей базы, пока свой флаг стоит дома.
+ */
+function stepFlags(state: TanksState, _h: number, events: TanksEvent[]): void {
+  const t = state.elapsed;
+  for (const f of state.flags) {
+    const carrier = f.carrierId != null ? state.players.find(q => q.id === f.carrierId) || null : null;
+    if (carrier) {
+      if (!carrier.alive) { dropFlag(state, f, carrier.x, carrier.y, events); continue; }
+      f.x = carrier.x; f.y = carrier.y;
+      // захват: носитель на своей базе, пока свой флаг стоит дома
+      const own = state.flags.find(o => o.team === carrier.team);
+      const home = FLAG_BASES[carrier.team];
+      const atBase = Math.hypot(carrier.x - home.x, carrier.y - home.y) <= carrier.stats.radius + FLAG_R + 8;
+      if (own && own.carrierId == null && own.home && atBase) captureFlag(state, f, carrier, events);
+      continue;
+    }
+    if (!f.home) {
+      const mate = state.players.find(q => q.alive && q.team === f.team && Math.hypot(q.x - f.x, q.y - f.y) <= q.stats.radius + FLAG_R);
+      if (mate) { returnFlag(state, f, mate, events); continue; }
+      if (t >= f.returnAt) { returnFlag(state, f, null, events); continue; }
+    }
+    // под защитой возрождения флаг не берут — иначе носителя не сбить
+    const foe = state.players.find(q => q.alive && q.team !== f.team && q.shieldUntil <= t && Math.hypot(q.x - f.x, q.y - f.y) <= q.stats.radius + FLAG_R);
+    if (foe) takeFlag(state, f, foe, events);
+  }
 }
 
 /** Контроль точки: одна сторона в круге 2,5 с захватывает; владелец получает очко за секунду */
@@ -1369,6 +1721,8 @@ function applyDamage(state: TanksState, p: Tank, dmg: number, attacker: Tank | n
     p.lastKillerId = real0 ? real0.id : null;
     p.vx = 0; p.vy = 0; p.input = sanitizeInput(null); p.edge = { ability: false, drop: null };
     p.boostUntil = 0; p.guardUntil = 0; p.rageUntil = 0; p.dashUntil = 0; p.fastReloadUntil = 0; p.sniperUntil = 0;
+    // «Захват флага»: носитель уничтожен — флаг падает здесь
+    for (const f of state.flags) if (f.carrierId === p.id) dropFlag(state, f, p.x, p.y, events);
     const real = real0;
     if (real) {
       real.score.kills += killWeight;
@@ -1387,8 +1741,8 @@ function applyDamage(state: TanksState, p: Tank, dmg: number, attacker: Tank | n
       if (real.lastKillerId === p.id) { real.score.revenges++; events.push({ type: 'revenge', userId: real.userId, nickname: real.nickname, victimName: p.nickname, x: p.x, y: p.y }); }
       // серии
       if (real.score.streak >= 3) events.push({ type: 'streak', userId: real.userId, n: real.score.streak, nickname: real.nickname, x: real.x, y: real.y });
-      // внезапная смерть решена
-      if (state.suddenDeath && state.winnerUserId == null) { state.winnerUserId = real.userId; events.push({ type: 'modeWin', userId: real.userId, reason: 'sudden_death', nickname: real.nickname }); }
+      // внезапная смерть решена (в режимах, где исход решает уничтожение)
+      if (state.suddenDeath && state.winnerUserId == null && state.winnerSide == null && killDecides(state)) { state.winnerUserId = real.userId; events.push({ type: 'modeWin', userId: real.userId, reason: 'sudden_death', nickname: real.nickname }); }
       // гонка вооружений: фраг пересаживает на следующую машину
       if (state.gameMode === 'armsrace') {
         if (real.armsLevel >= ARMS_RACE.length - 1) { state.winnerUserId = real.userId; events.push({ type: 'modeWin', userId: real.userId, reason: 'armsrace', nickname: real.nickname }); }
@@ -1532,8 +1886,20 @@ function rankUp(state: TanksState, p: Tank, events: TanksEvent[]): void {
 
 // ─── Возрождение и бонусы ───────────────────────────────────────────────────────
 
+/** «Звенья»: возрождение возможно, пока у команды есть общий запас */
+function canRespawn(state: TanksState, p: Tank): boolean {
+  if (state.gameMode !== 'squads' || !state.teamRespawns) return true;
+  return state.teamRespawns[p.team] > 0;
+}
+
+/** выбыл окончательно («Звенья»: машина уничтожена, а запас возрождений команды исчерпан) */
+export function isOut(state: TanksState, p: Tank): boolean {
+  return !p.alive && state.gameMode === 'squads' && !!state.teamRespawns && state.teamRespawns[p.team] <= 0;
+}
+
 function respawn(state: TanksState, p: Tank, events: TanksEvent[]): void {
   const pt = pickSpawn(state, p.team, p.id);
+  if (state.gameMode === 'squads' && state.teamRespawns) state.teamRespawns[p.team] = Math.max(0, state.teamRespawns[p.team] - 1);
   p.x = pt.x; p.y = pt.y; p.vx = 0; p.vy = 0;
   p.angle = p.team === 'blue' ? Math.PI : 0;
   p.turret = p.angle;
@@ -1579,10 +1945,10 @@ export function standings(state: TanksState): TankStanding[] {
   const acc = (p: Tank) => (p.score.shots ? p.score.hits / p.score.shots : 0);
   const rows = state.players.map(p => ({ p, kills: p.score.kills, deaths: p.score.deaths, damage: Math.round(p.score.damage), accuracy: acc(p), captures: p.score.captures, turrets: p.score.turrets }));
   // «Контроль точки»: места по очкам владения; «Гонка вооружений»: по ступени машины; «Последний герой»: выжившие выше
-  if (state.gameMode === 'control' || state.gameMode === 'armsrace' || state.gameMode === 'lastman') {
-    const key = (r: typeof rows[number]) => state.gameMode === 'control' ? Math.floor(r.p.score.points * 10) : state.gameMode === 'armsrace' ? r.p.armsLevel * 1000 + r.kills * 10 + (r.p.alive ? 5 : 0) : (r.p.alive ? 1e6 : 0) + r.kills * 1000 + r.damage;
+  if (isPointsMode(state.gameMode) || state.gameMode === 'armsrace' || state.gameMode === 'lastman') {
+    const key = (r: typeof rows[number]) => isPointsMode(state.gameMode) ? Math.floor(r.p.score.points * 10) : state.gameMode === 'armsrace' ? r.p.armsLevel * 1000 + r.kills * 10 + (r.p.alive ? 5 : 0) : (r.p.alive ? 1e6 : 0) + r.kills * 1000 + r.damage;
     const sorted = [...rows].sort((a, b) => key(b) - key(a) || a.p.id - b.p.id);
-    if (state.settings.mode === 'teams' && state.gameMode === 'control') {
+    if (state.settings.mode === 'teams' && isPointsMode(state.gameMode)) {
       const pts = (team: Team) => rows.filter(r => r.p.team === team).reduce((sum, r) => sum + Math.floor(r.p.score.points * 10), 0);
       const red = pts('red'), blue = pts('blue'), tie = red === blue;
       return rows.map(r => ({ userId: r.p.userId, place: tie ? 1 : (r.p.team === 'red' ? red : blue) === Math.max(red, blue) ? 1 : 2, draw: tie, score: Math.floor((r.p.team === 'red' ? red : blue) / 10), kills: r.kills, deaths: r.deaths, damage: r.damage, accuracy: r.accuracy, captures: r.captures, turrets: r.turrets }));
@@ -1591,16 +1957,18 @@ export function standings(state: TanksState): TankStanding[] {
     sorted.forEach((r, i) => {
       const prev = sorted[i - 1];
       const tied = !!prev && key(prev) === key(r);
-      out.push({ userId: r.p.userId, place: tied ? out[i - 1].place : i + 1, draw: false, score: state.gameMode === 'control' ? Math.floor(r.p.score.points) : state.gameMode === 'armsrace' ? r.p.armsLevel : r.kills, kills: r.kills, deaths: r.deaths, damage: r.damage, accuracy: r.accuracy, captures: r.captures, turrets: r.turrets });
+      out.push({ userId: r.p.userId, place: tied ? out[i - 1].place : i + 1, draw: false, score: isPointsMode(state.gameMode) ? Math.floor(r.p.score.points) : state.gameMode === 'armsrace' ? r.p.armsLevel : r.kills, kills: r.kills, deaths: r.deaths, damage: r.damage, accuracy: r.accuracy, captures: r.captures, turrets: r.turrets });
     });
     if (out.filter(o => o.place === 1).length > 1) for (const o of out) if (o.place === 1) o.draw = true;
     return out;
   }
   if (state.settings.mode === 'teams') {
-    const red = teamKills(state, 'red'), blue = teamKills(state, 'blue');
+    // «Захват флага»: счёт по флагам, равенство — ничья; иначе — уничтожения, при равенстве — урон
+    const ctf = state.gameMode === 'ctf';
+    const red = teamScore(state, 'red'), blue = teamScore(state, 'blue');
     const redDmg = rows.filter(r => r.p.team === 'red').reduce((s, r) => s + r.damage, 0);
     const blueDmg = rows.filter(r => r.p.team === 'blue').reduce((s, r) => s + r.damage, 0);
-    const tie = red === blue && redDmg === blueDmg;
+    const tie = red === blue && (ctf || redDmg === blueDmg);
     const winner: Team | null = tie ? null : red !== blue ? (red > blue ? 'red' : 'blue') : (redDmg > blueDmg ? 'red' : 'blue');
     return rows.map(r => ({
       userId: r.p.userId, place: tie ? 1 : r.p.team === winner ? 1 : 2, draw: tie,

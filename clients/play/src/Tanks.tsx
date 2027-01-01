@@ -11,7 +11,8 @@ import { cardCss } from './screens/ui';
 import {
   TANK_CATALOG, CLASS_NAMES, CLASS_ABILITY, abilityOfClass, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine, type CamoSpec, type CamoPattern,
 } from '../../../games/tanks/catalog';
-import { POWERUP_INFO, WEATHER, MAPS, type TanksEvent } from '../../../games/tanks/engine';
+import { POWERUP_INFO, WEATHER, MAPS, GAME_MODES, resolveTeams, parseTeamPrefs, type TanksEvent } from '../../../games/tanks/engine';
+import { ReactionButton } from './components/Emotes';
 import { drawMapPreview, mapSummary } from '../../../shared/src/tanks/mapPreview';
 import { paintTankPortrait, tankDesign, drawCamoOverlay, CAMO_PATTERN_LABELS } from '../../../shared/src/tanks/models';
 
@@ -89,7 +90,7 @@ const HUD: CSSProperties = { background: 'rgba(10,14,22,0.74)', border: '1px sol
 type Input = { move: { x: number; y: number }; aim: number | null; fire: boolean; ability: boolean; drop: 'mine' | 'smoke' | null; ammo: 'std' | 'ap' | 'he' };
 const EMPTY_INPUT = (u: Input) => ({ move: { x: u.move.x, y: u.move.y }, aim: u.aim, fire: u.fire, ability: u.ability, drop: u.drop, ammo: u.ammo });
 
-export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input: unknown) => void }) {
+export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: number; send: (input: unknown) => void; onEmote?: (e: string) => void; emojis?: string[] }) {
   const priv = useSyncExternalStore(tanksFeed.subscribePriv, tanksFeed.getPriv);
   const input = useRef<Input>({ move: { x: 0, y: 0 }, aim: null, fire: false, ability: false, drop: null, ammo: 'std' });
   const sendRef = useRef(send); sendRef.current = send;
@@ -177,12 +178,31 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
   if (streak >= 3) chips.push({ color: streak >= 5 ? '#fb923c' : '#facc15', text: `🔥 ${streak} подряд` });
   if (priv?.suddenDeath) chips.push({ color: '#f87171', text: '☠️ смерть решает' });
   else if (priv?.finalMinute) chips.push({ color: '#fb923c', text: '⏱ фраги ×2' });
+  // чья сторона держит точку/зону: 'вы', команда или соперник
+  const sideName = (h: string | null | undefined) => {
+    const mine = h === `p:${tank?.id}` || (mode === 'teams' && h === `team:${tank?.team}`);
+    return { mine, text: !h ? 'никто' : h === 'team:red' ? 'красные' : h === 'team:blue' ? 'синие' : mine ? 'вы' : 'соперник' };
+  };
   if (priv?.control) {
     const h = priv.control.holder as string | null;
-    const mine = h === `p:${tank?.id}` || (mode === 'teams' && h === `team:${tank?.team}`);
-    const who = !h ? 'никто' : h === 'team:red' ? 'красные' : h === 'team:blue' ? 'синие' : mine ? 'вы' : 'соперник';
-    chips.push({ color: !h ? '#e2e8f0' : mine ? '#4ade80' : '#f87171', text: `◉ точка: ${who}${Math.floor(tank?.points ?? 0) ? ` · ${Math.floor(tank?.points ?? 0)}` : ''}` });
+    const w = sideName(h);
+    chips.push({ color: !h ? '#e2e8f0' : w.mine ? '#4ade80' : '#f87171', text: `◉ точка: ${w.text}${Math.floor(tank?.points ?? 0) ? ` · ${Math.floor(tank?.points ?? 0)}` : ''}` });
   }
+  // «Царь горы»: зона и очки до порога; «Захват флага»: кто чей флаг несёт; «Звенья»: запас возрождений
+  if (priv?.hill) {
+    const w = sideName(priv.hill.holder as string | null);
+    const pts = Math.floor((priv.board || []).filter((b: any) => mode === 'teams' && tank ? b.team === tank.team : b.id === tank?.id).reduce((sum: number, b: any) => sum + (b.pts || 0), 0));
+    chips.push({ color: priv.hill.holder ? (w.mine ? '#4ade80' : '#f87171') : '#fde68a', text: `⛰ зона: ${w.text} · ${pts}/${priv.hill.target}${priv.hill.nextIn <= 5 ? ' · скоро переезд' : ''}` });
+  }
+  if (priv?.flags?.length) {
+    const enemy = priv.flags.find((f: any) => f.carrierId != null && f.team !== tank?.team);
+    const ours = priv.flags.find((f: any) => f.team === tank?.team && f.carrierId != null && f.carrierId !== tank?.id);
+    if (tank?.carrying) chips.push({ color: '#facc15', text: '⚑ вы несёте флаг — на базу!' });
+    else if (enemy) chips.push({ color: '#4ade80', text: '⚑ ваш игрок несёт флаг' });
+    if (ours) chips.push({ color: '#f87171', text: '⚑ наш флаг уносят!' });
+    else if (priv.flags.some((f: any) => f.team === tank?.team && !f.home)) chips.push({ color: '#fb923c', text: '⚑ наш флаг на поле — верните' });
+  }
+  if (priv?.teamRespawns && tank) chips.push({ color: priv.teamRespawns[tank.team] <= 2 ? '#f87171' : '#7dd3fc', text: `⟳ запас команды: ${priv.teamRespawns[tank.team]}` });
 
   const pulse = (set: (v: Input) => void, clear: (v: Input) => void) => { set(input.current); flush(); setTimeout(() => { clear(input.current); flush(); }, 120); };
   const pressAbility = useCallback(() => pulse(v => { v.ability = true; }, v => { v.ability = false; }), []);
@@ -221,13 +241,26 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
           {reloadFrac < 1 && <span style={{ fontSize: 11, opacity: 0.75, fontVariantNumeric: 'tabular-nums', alignSelf: 'center' }}>перезарядка {(tank?.reload ?? 0).toFixed(1)} с</span>}
         </div>
       </div>
-      {/* верх по центру: таймер */}
+      {/* верх по центру: таймер и рядом кнопка реакции */}
       <div style={{ ...HUD, position: 'absolute', left: '50%', top: 8, transform: 'translateX(-50%)', padding: '4px 16px', borderRadius: 999, fontSize: 22, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: (priv?.timeLeft ?? 99) <= 10 && status === 'playing' ? '#f87171' : '#fff' }}>
         {fmtTime(priv?.timeLeft ?? 0)}
       </div>
+      {onEmote && status === 'playing' && (
+        <div style={{ position: 'absolute', left: '50%', top: 9, transform: 'translateX(calc(-50% + 62px))', zIndex: 70 }}>
+          <ReactionButton onEmote={onEmote} emojis={emojis} />
+        </div>
+      )}
       {/* верх справа: счёт и погода */}
       <div style={{ ...HUD, position: 'absolute', right: 10, top: 8, padding: '8px 12px', borderRadius: 14, textAlign: 'right', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
         <div style={{ fontWeight: 800, fontSize: 14 }}>Уничтожено <b>{tank?.kills ?? 0}</b> · Смертей <b>{tank?.deaths ?? 0}</b>{tank?.captures ? ` · ⚑ ${tank.captures}` : ''}</div>
+        {mode === 'teams' && (priv?.gameMode === 'koth' || priv?.gameMode === 'ctf' || priv?.gameMode === 'squads' || priv?.gameMode === 'control' || priv?.gameMode === 'deathmatch') && (
+          <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
+            <span style={{ color: '#f87171' }}>🔴 {teamScore(priv, 'red')}</span>
+            <span style={{ opacity: 0.5 }}> : </span>
+            <span style={{ color: '#60a5fa' }}>{teamScore(priv, 'blue')} 🔵</span>
+            {priv?.flagTarget ? ` / ${priv.flagTarget}` : ''}
+          </div>
+        )}
         <div style={{ opacity: 0.6, fontSize: 11, whiteSpace: 'nowrap' }}>{priv?.map?.name || ''}{priv?.weather && priv.weather !== 'clear' ? ` · ${WEATHER_LABEL(priv.weather)}` : ''}</div>
       </div>
       {/* откуда прилетело: стрелки вокруг центра */}
@@ -264,7 +297,8 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
       {status === 'countdown' && (
         <Overlay>
           <div style={{ ...HUD, width: 'min(80vw, 520px)', padding: 12, borderRadius: 18 }}>
-            <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, textAlign: 'center' }}>{mode === 'teams' ? 'КОМАНДЫ' : 'КАЖДЫЙ ЗА СЕБЯ'} · КАРТА «{priv?.map?.name || 'Арена'}»{priv?.weather && priv.weather !== 'clear' ? ` · ${WEATHER_LABEL(priv.weather).toUpperCase()}` : ''}</div>
+            <div style={{ fontSize: 12, opacity: 0.6, letterSpacing: 1, textAlign: 'center' }}>{mode === 'teams' ? 'КОМАНДЫ' : 'КАЖДЫЙ ЗА СЕБЯ'} · {(GAME_MODES.find(g => g.id === priv?.gameMode)?.name || 'ПЕРЕСТРЕЛКА').toUpperCase()} · КАРТА «{priv?.map?.name || 'Арена'}»{priv?.weather && priv.weather !== 'clear' ? ` · ${WEATHER_LABEL(priv.weather).toUpperCase()}` : ''}</div>
+            {priv?.gameMode && MODE_HINTS[priv.gameMode] && <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.85, marginTop: 4, color: '#fde68a' }}>{MODE_HINTS[priv.gameMode]}</div>}
             <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.75, marginTop: 4 }}>{mapSummary(priv?.map?.id ?? 0).hint}</div>
             <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.85, marginTop: 4, color: '#34d399' }}>◉ турели — постойте рядом 2,5 с, чтобы захватить</div>
             {ab && <div style={{ textAlign: 'center', fontSize: 12, opacity: 0.75, marginTop: 4, lineHeight: 1.35 }}>{ab.icon} <b style={{ color: '#fbbf24' }}>{ab.name}</b> — {abilityOfClass(def?.class).description}. Кнопка слева внизу.</div>}
@@ -275,9 +309,14 @@ export function TanksPhone({ myUserId, send }: { myUserId: number; send: (input:
           </div>
         </Overlay>
       )}
-      {tank && !tank.alive && status === 'playing' && (
-        <Overlay><div style={{ fontSize: 20, fontWeight: 800, marginBottom: 4 }}>Машина уничтожена</div><div style={{ fontSize: 44, fontWeight: 900 }}>{Math.ceil(tank.respawnIn)}</div><div style={{ opacity: 0.7 }}>до возрождения</div></Overlay>
-      )}
+      {tank && !tank.alive && status === 'playing' && (tank.out ? (
+        <Overlay>
+          <div style={{ fontSize: 22, fontWeight: 800, marginBottom: 6 }}>Вы выбыли</div>
+          <div style={{ fontSize: 14, opacity: 0.8, maxWidth: 360, lineHeight: 1.4 }}>Запас возрождений команды исчерпан. Поддержите своих реакцией — итоги на общем экране</div>
+        </Overlay>
+      ) : (
+        <Overlay><div style={{ fontSize: 20, fontWeight: 800, marginBottom: 4 }}>Машина уничтожена</div><div style={{ fontSize: 44, fontWeight: 900 }}>{Math.ceil(tank.respawnIn)}</div><div style={{ opacity: 0.7 }}>до возрождения{priv?.teamRespawns ? ` · запас команды: ${priv.teamRespawns[tank.team]}` : ''}</div></Overlay>
+      ))}
       {status === 'finished' && <Overlay><div style={{ fontSize: 24, fontWeight: 900 }}>Бой окончен</div><div style={{ opacity: 0.8, marginTop: 4 }}>Итоги — на общем экране</div></Overlay>}
       {portrait && status === 'playing' && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 50, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(4,7,12,0.92)', textAlign: 'center', padding: 24 }}>
@@ -320,6 +359,22 @@ function Overlay({ children }: { children: ReactNode }) {
   return <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'rgba(4,7,12,0.55)', pointerEvents: 'none', textAlign: 'center', fontFamily: 'var(--font-display)' }}>{children}</div>;
 }
 function fmtTime(s: number) { const t = Math.max(0, Math.ceil(s)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }
+/** подсказка режима на экране отсчёта */
+const MODE_HINTS: Record<string, string> = {
+  squads: '⟳ у каждого звена общий запас возрождений — когда он кончится, выбывшие больше не выйдут',
+  koth: '⛰ зона переезжает каждые 30 секунд: удержите её своей стороной — очко в секунду, 60 очков — победа',
+  ctf: '⚑ унесите флаг противника на свою базу, пока ваш флаг дома. Носитель медленнее — прикрывайте своего',
+  control: '◉ держите точку в центре одной стороной — очко за секунду владения',
+};
+/** командный счёт по режиму из компактной таблицы телефона */
+function teamScore(priv: any, team: 'red' | 'blue'): string {
+  const rows = (priv?.board || []).filter((b: any) => b.team === team);
+  const gm = priv?.gameMode;
+  if (gm === 'koth' || gm === 'control') return String(rows.reduce((n: number, b: any) => n + Math.floor(b.pts || 0), 0));
+  if (gm === 'ctf') return String(rows.reduce((n: number, b: any) => n + (b.fc || 0), 0));
+  if (gm === 'squads') return `${rows.reduce((n: number, b: any) => n + (b.k || 0), 0)} · ⟳${priv?.teamRespawns?.[team] ?? '—'}`;
+  return String(rows.reduce((n: number, b: any) => n + (b.k || 0), 0));
+}
 
 // ─── Данные гаража ──────────────────────────────────────────────────────────────
 
@@ -385,16 +440,25 @@ function CamoChip({ camo, base, active, onPick }: { camo: GarageCamo | null; bas
 
 // ─── Карточка в лобби ───────────────────────────────────────────────────────────
 
-export function MapPreview({ mapId, spawns = 'ffa' }: { mapId: number; spawns?: false | 'ffa' | 'teams' }) {
+export function MapPreview({ mapId, spawns = 'ffa', flags = false }: { mapId: number; spawns?: false | 'ffa' | 'teams'; flags?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (ref.current) drawMapPreview(ref.current, mapId, { spawns }); }, [mapId, spawns]);
+  useEffect(() => { if (ref.current) drawMapPreview(ref.current, mapId, { spawns, flags }); }, [mapId, spawns, flags]);
   return <canvas ref={ref} width={640} height={360} style={{ width: '100%', height: 'auto', aspectRatio: '16 / 9', borderRadius: 12, display: 'block', border: '1px solid var(--card-border)' }} />;
 }
 
-export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage: () => void }) {
+export function TanksLobbyCard({ room, onOpenGarage, myUserId, onTeam }: { room: any; onOpenGarage: () => void; myUserId?: number; onTeam?: (team: 'red' | 'blue' | null) => void }) {
   const [g, setG] = useState<GarageData | null>(null);
   useEffect(() => { loadGarage().then(setG).catch(() => {}); }, []);
   const s = room?.settings || {};
+  // командные режимы: игроки выбирают стороны в лобби; без выбора — добор в меньшую команду
+  const teamsMode = s.mode === 'teams' || s.gameMode === 'squads' || s.gameMode === 'ctf';
+  const teamMode: 'teams' | 'ffa' = teamsMode ? 'teams' : 'ffa';
+  const players: Array<{ userId: number; nickname: string }> = room?.players || [];
+  const prefs = parseTeamPrefs(s.teams);
+  const sides = resolveTeams(players, 'teams', prefs);
+  const red = players.filter((_p, i) => sides[i] === 'red'), blue = players.filter((_p, i) => sides[i] === 'blue');
+  const balanced = red.length === blue.length;
+  const myPick = myUserId ? prefs[myUserId] : undefined;
   const mapId = Number(s.mapId) || 0;
   const info = mapSummary(mapId);
   const cur = g?.tanks.find(t => t.selected);
@@ -407,12 +471,29 @@ export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage
         <button onClick={onOpenGarage} style={{ padding: '6px 12px', borderRadius: 10, background: 'var(--accent)', color: '#06121a', border: 'none', fontWeight: 800, fontSize: 13, cursor: 'pointer' }}>Гараж</button>
       </div>
       <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.5 }}>
-        {MODE_NAMES[s.mode] || 'Каждый за себя'} · {Math.round(s.durationS || 180)} с · {UPGRADES_MODE_NAMES[s.upgrades] || UPGRADES_MODE_NAMES.full}
+        {MODE_NAMES[teamMode] || 'Каждый за себя'}{GAME_MODES.find(m => m.id === s.gameMode && m.id !== 'deathmatch') ? ` · ${GAME_MODES.find(m => m.id === s.gameMode)!.name}` : ''} · {Math.round(s.durationS || 180)} с · {UPGRADES_MODE_NAMES[s.upgrades] || UPGRADES_MODE_NAMES.full}
       </div>
+      {teamsMode && (
+        <div style={{ padding: 10, borderRadius: 12, background: 'rgba(0,0,0,0.18)', border: '1px solid var(--card-border)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Команды {balanced ? '' : <span style={{ color: '#f87171' }}>· не поровну — бой не начнётся</span>}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <TeamRoster color="#f87171" label="Красные" list={red} />
+            <TeamRoster color="#60a5fa" label="Синие" list={blue} />
+          </div>
+          {myUserId && onTeam && (
+            <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+              <button onClick={() => onTeam('red')} aria-pressed={myPick === 'red'} style={{ flex: 1, padding: '8px 6px', borderRadius: 10, border: myPick === 'red' ? '2px solid #f87171' : '1px solid var(--card-border)', background: myPick === 'red' ? 'rgba(248,113,113,0.18)' : 'transparent', color: 'var(--text)', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}>🔴 В красные</button>
+              <button onClick={() => onTeam('blue')} aria-pressed={myPick === 'blue'} style={{ flex: 1, padding: '8px 6px', borderRadius: 10, border: myPick === 'blue' ? '2px solid #60a5fa' : '1px solid var(--card-border)', background: myPick === 'blue' ? 'rgba(96,165,250,0.18)' : 'transparent', color: 'var(--text)', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}>🔵 В синие</button>
+              <button onClick={() => onTeam(null)} disabled={!myPick} aria-pressed={!myPick} style={{ flex: 1, padding: '8px 6px', borderRadius: 10, border: '1px solid var(--card-border)', background: 'transparent', color: 'var(--text)', fontWeight: 800, fontSize: 12, cursor: myPick ? 'pointer' : 'default', opacity: myPick ? 1 : 0.6 }}>Авто</button>
+            </div>
+          )}
+          <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>Сторону выбирает каждый сам; без выбора игроки добираются поровну.</div>
+        </div>
+      )}
       <div>
         <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>🗺 Карта «{info.name}» · {info.theme}</div>
-        <MapPreview mapId={mapId} spawns={s.mode === 'teams' ? 'teams' : 'ffa'} />
-        <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>{info.hint}. Кружки — точки возрождения, восьмиугольники — нейтральные турели.</div>
+        <MapPreview mapId={mapId} spawns={teamMode === 'teams' ? 'teams' : 'ffa'} flags={s.gameMode === 'ctf'} />
+        <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>{info.hint}. Кружки — точки возрождения, восьмиугольники — нейтральные турели{s.gameMode === 'ctf' ? ', флажки — базы команд' : ''}.</div>
         <div style={{ fontSize: 11, opacity: 0.75, marginTop: 2 }}>Погода: <b>{WEATHER_LABEL(s.weather === 'auto' || !s.weather ? (MAPS[mapId]?.weather || 'clear') : s.weather)}</b> · лоб ×0,8 / борт ×1,15 / корма ×1,4 · рикошеты от стали и льда</div>
       </div>
       {g && cur && (
@@ -423,6 +504,16 @@ export function TanksLobbyCard({ room, onOpenGarage }: { room: any; onOpenGarage
         </div>
       )}
       <div style={{ fontSize: 12, opacity: 0.6 }}>Телефон — джойстики: слева ход, справа прицел и огонь. Поле боя — на ТВ.</div>
+    </div>
+  );
+}
+
+function TeamRoster({ color, label, list }: { color: string; label: string; list: Array<{ userId: number; nickname: string }> }) {
+  return (
+    <div style={{ padding: '6px 8px', borderRadius: 10, border: `1px solid ${color}55`, background: `${color}14` }}>
+      <div style={{ fontSize: 11, fontWeight: 800, color }}>{label} · {list.length}</div>
+      {list.length === 0 && <div style={{ fontSize: 11, opacity: 0.5 }}>пусто</div>}
+      {list.map(p => <div key={p.userId} style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nickname}</div>)}
     </div>
   );
 }

@@ -1,6 +1,47 @@
 # Task 7 — «Танки»: аркада в реальном времени (телефон — джойстик, ТВ — экран) + гараж
 
-## Status: DONE (v3.0 — v2 + 6 режимов боя, таран, драма матча, камуфляж, экономика/награды/достижения)
+## Status: DONE (v4.0 — v3 + команды из лобби, «Звенья 2×2 / 3×3», «Царь горы», «Захват флага», реакции во всех играх)
+
+## v4.0 (что добавлено)
+- `settings.gameMode`: + `squads` | `koth` | `ctf` (`GAME_MODES` — 9). `TEAM_ONLY_MODES` (squads, ctf) принудительно
+  дают `mode: 'teams'` в `mergeSettings`. `POINTS_MODES` = control, koth (`isPointsMode`) — места по `score.points`.
+- **Команды из лобби**: `settings.teams` комнаты (`{ [userId]: 'red' | 'blue' }`), `parseTeamPrefs`, `resolveTeams(players,
+  mode, prefs)` (выбранные — как выбрали, остальные в меньшую команду), `teamsBalanced`. `validateStart` проверяет
+  уравновешенность (422 «Команды не уравновешены…»). Сервер: `setRoomTeam` (manager) + ws `room:team { team, userId? }`
+  (себе — любой, другим — модератор комнаты); `updateRoomSettings` переносит `teams` из прежних настроек, если форма
+  ведущего их не прислала. Телефон: `TanksLobbyCard` — ростеры и кнопки «В красные / В синие / Авто»; ТВ — бейдж 🔴/🔵
+  на плитке игрока (`lobbyTeams` в `LobbyScreen`).
+- **Звенья** (`squads`): `state.teamRespawns { red, blue }` = машины звена × `SQUAD_RESPAWNS_PER_PLAYER` (4); `canRespawn`
+  (respawn тратит запас команды), `isOut(state, p)` (выбыл), выбивание звена → `winReason = 'eliminated'`, `modeWin`.
+- **Царь горы** (`koth`): `state.hill` (`HillState`) + `state.hillSpots` (`pickHills(map, seed)` — симметричный набор из 6
+  свободных позиций, стартовая зависит от seed). `HILL_ROTATE_S` 30, `HILL_CAPTURE_S` 2,5, `HILL_TARGET` 60,
+`HILL_ANNOUNCE_S` 5 (`hill.next` в публичной вьюхе). События `hill:move`, `hill:capture`. Захват зоны пишет
+  `score.captures` (оплата `tanks_capture`).
+- **Захват флага** (`ctf`): `state.flags: FlagState[]` (`team, x, y, carrierId, home, returnAt`), `FLAG_BASES`
+  (100,330)/(1900,330) — свободны на всех картах, `FLAG_R` 22, `FLAG_RETURN_S` 15, `FLAG_CARRIER_SPEED` 0,85,
+  `CTF_TARGET` 3. События `flag:take/drop/return/capture`; `score.flagCaptures` (пишет и `captures`), `score.flagReturns`.
+  Захват — только когда свой флаг дома и без носителя. Под защитой возрождения флаг не берут.
+- `state.winnerSide` ('team:red' | 'p:N') + `state.winReason` ('target' | 'eliminated'); `result.reason` + target, eliminated.
+  `teamScore(state, team)` — очки зоны ×10 / флаги / уничтожения. Внезапная смерть в koth решается первым очком,
+  в ctf — первым захватом (`killDecides`).
+- Публичная вьюха: `hill { x,y,r,holder,capturer,progress,index,total,nextIn,next,target }`, `flags[]`,
+  `teamRespawns`, `flagTarget`, `winReason`, `players[].flag/out/fc/fr`. Приватная: то же + `tank.out/carrying/fc`.
+  `resultStats` + `flagCaptures`, `flagReturns`.
+- **Реакции**: `clients/play/src/components/Emotes.tsx` (`ReactionButton`) — кнопка 😀 в шапке «Аула», шахмат, шашек и
+  рядом с таймером в бою «Танков»; `GameScreen` передаёт `onEmote/emojis` во все четыре экрана. ТВ: `emote:show` →
+  `EmotePopup.userId`, слой пузырей zIndex 200, `TanksTvScreen` получает `emotes` и рисует эмодзи над машиной.
+- ТВ: `drawHill` (зона + метка «далее»), `drawFlagBase`, `drawFlag` (на базе / на поле с таймером / над носителем),
+  командная полоса счёта под таймером, таблица и итоги по режиму, баннеры новых событий. Исправление: кадр ТВ больше
+  не падает, когда «комната играет» пришла раньше первого снимка арены (ранний выход при `!g`).
+
+## Gotchas v4
+- `pickHills` считает долю свободной площади круга (шаг 20 ед, радиус танка 50); на всех 8 картах набирается
+  симметричный набор из 6 позиций. Если добавите карту — тест «шесть зон, симметричный набор» проверит её.
+- Флаг может подобрать враг, стоя на лежащем флаге; свой возвращает его прикосновением. В тестах не ставьте
+  чужой танк на лежащий флаг, если не хотите его подбора.
+- Носитель флага определяется по `flag.carrierId`; при гибели `applyDamage` вызывает `dropFlag` — в тестах
+  `frag()` ставит жертву в (600, 562), флаг падает там же.
+- `frag()` в командных тестах считается в командный счёт: ожидаемый `score` в итогах — сумма фрагов команды.
 
 ## v3.0 (что добавлено)
 - `settings.gameMode`: deathmatch | control | lastman | armsrace | blitz | duel (`GAME_MODES`, `validateStart`: duel — ровно 2,

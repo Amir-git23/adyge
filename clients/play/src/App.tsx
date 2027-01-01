@@ -459,6 +459,12 @@ function AppInner() {
       if (!res?.ok) addToast(res?.error?.message || 'Ошибка', 'error');
     });
   };
+  /** выбор команды в лобби (командные игры): null — «как решит ведущий» (авторасстановка) */
+  const sendTeam = (team: 'red' | 'blue' | null) => {
+    socketRef.current?.emit('room:team', { team }, (res: any) => {
+      if (!res?.ok) addToast(res?.error?.message || 'Не удалось выбрать команду', 'error');
+    });
+  };
 
   const bgImage = theme.bgImage ? resolveAssetUrl(theme.bgImage) : null;
   const rootStyle: CSSProperties = {
@@ -558,7 +564,7 @@ function AppInner() {
       {ToastLayer}<ToastHost />
         {tapShield && <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }} aria-hidden />}
       {AwardsLayer}
-      <LobbyScreen room={room} emojis={emojis}
+      <LobbyScreen room={room} emojis={emojis} myUserId={user.id} onTeam={sendTeam}
         onLeave={async () => {
           socketRef.current?.emit('room:leave', {});
           await api('/api/rooms/leave', { method: 'POST' });
@@ -1672,7 +1678,7 @@ function EmoteBar({ onEmote, emojis }: { onEmote: (e: string) => void; emojis: s
   );
 }
 
-function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides, onOpenTanks }: any) {
+function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides, onOpenTanks, myUserId, onTeam }: any) {
   const [showEmotes, setShowEmotes] = useState(false);
   const isAul = room.gameModuleId === 'mountain_aul';
 
@@ -1727,7 +1733,7 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides, onOpenTanks
       {/* Шахматы: контроль времени, вариант, игроки и цвета */}
       {room.gameModuleId === 'chess' && <ChessLobbyCard room={room} />}
       {room.gameModuleId === 'checkers' && <CheckersLobbyCard room={room} />}
-      {room.gameModuleId === 'tanks' && <TanksLobbyCard room={room} onOpenGarage={onOpenTanks} />}
+      {room.gameModuleId === 'tanks' && <TanksLobbyCard room={room} onOpenGarage={onOpenTanks} myUserId={myUserId} onTeam={onTeam} />}
 
       <div className="lg" style={{ padding: 14, background: 'var(--card-bg)', borderRadius: 'var(--radius)', border: '1px solid var(--card-border)' }}>
         <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Игроки ({room.players.length})</div>
@@ -1779,18 +1785,20 @@ function LobbyScreen({ room, onLeave, onEmote, emojis, onOpenGuides, onOpenTanks
 
 function GameScreen({ room, priv, myUserId, onAction, onInput, onMod, onEmote, emojis, onBet, onPredict, balance, pub, lastEvent }: any) {
   // Танки: телефон — джойстик; вход уходит в сокет 20 раз в секунду, состояние — из ленты
+  // во всех играх работает кнопка реакции (😀 в шапке): реакция уходит в комнату и показывается на ТВ
+  const emote = { onEmote, emojis };
   if (room.gameModuleId === 'tanks') {
-    return <TanksPhone myUserId={myUserId} send={onInput} />;
+    return <TanksPhone myUserId={myUserId} send={onInput} {...emote} />;
   }
   if (room.gameModuleId === 'mountain_aul') {
-    return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} onPredict={onPredict} balance={balance} />;
+    return <MountainAulPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} onBet={onBet} onPredict={onPredict} balance={balance} {...emote} />;
   }
   // Шахматы: доска, часы и история — в публичном состоянии (pub), мои права — в priv
   if (room.gameModuleId === 'chess') {
-    return <ChessPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} lastEvent={lastEvent} pub={pub} />;
+    return <ChessPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} lastEvent={lastEvent} pub={pub} {...emote} />;
   }
   if (room.gameModuleId === 'checkers') {
-    return <CheckersPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} lastEvent={lastEvent} pub={pub} />;
+    return <CheckersPhone room={room} priv={priv} myUserId={myUserId} onAction={onAction} lastEvent={lastEvent} pub={pub} {...emote} />;
   }
 
   const [showMod, setShowMod] = useState(false);

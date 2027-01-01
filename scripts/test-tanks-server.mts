@@ -137,5 +137,48 @@ console.log('== Реальное время: вход и тик ==')
     ok('комната завершена', db.prepare('SELECT status FROM rooms WHERE id = ?').get(rid)!.status === 'finished');
   }
 }
+
+console.log('\n== Команды из лобби: выбор сторон, сохранение настроек, старт ==');
+{
+  const u3 = uid('tank_3'), u4 = uid('tank_4');
+  const rid = Number(db.prepare("INSERT INTO rooms (join_code, game_module_id, status, settings_json, created_at) VALUES ('778001', 'tanks', 'lobby', ?, ?)").run(JSON.stringify({ mode: 'teams', gameMode: 'squads', durationS: 120 }), Date.now()).lastInsertRowid);
+  for (const u of [u1, u2, u3, u4]) db.prepare('INSERT INTO room_players (room_id, user_id, joined_at) VALUES (?, ?, ?)').run(rid, u, Date.now());
+  (globalThis as any).__io = { to: () => ({ emit: () => {}, except: () => ({ emit: () => {} }) }) };
+  let st: any = M.setRoomTeam(rid, u2, u2, 'blue');
+  ok('игрок выбирает себе команду — выбор лежит в настройках комнаты', st.settings.teams?.[u2] === 'blue' && st.players.length === 4);
+  let code = '';
+  try { M.setRoomTeam(rid, u1, u3, 'blue'); } catch (e: any) { code = e.code; }
+  ok('чужую команду меняет только модератор комнаты (FORBIDDEN)', code === 'FORBIDDEN');
+  const Mods = await import('../server/src/rooms/moderators.ts');
+  Mods.assignModerator(rid, u1, 'player_mod', adminId);
+  st = M.setRoomTeam(rid, u1, u3, 'red');
+  ok('модератор комнаты может расставить игроков по командам', st.settings.teams?.[u3] === 'red');
+  code = '';
+  try { M.setRoomTeam(rid, u1, 999999, 'red'); } catch (e: any) { code = e.code; }
+  ok('нельзя выбрать команду игроку не из комнаты', code === 'NOT_FOUND');
+  M.setRoomTeam(rid, u3, u3, 'blue');
+  M.updateRoomSettings(rid, { mode: 'teams', gameMode: 'squads', durationS: 90, mapId: 2 });
+  ok('сохранение настроек ведущим (форма без teams) не теряет выбор команд', JSON.parse(M.getRoomById(rid)!.settings_json).teams?.[u3] === 'blue' && JSON.parse(M.getRoomById(rid)!.settings_json).durationS === 90);
+  M.setRoomTeam(rid, u1, u1, 'blue');
+  code = ''; let msg = '';
+  try { M.startMatch(rid); } catch (e: any) { code = e.code; msg = e.message; }
+  ok('неравные команды не стартуют: 422 с подсказкой', code === 'VALIDATION' && /уравновешены: красных 1, синих 3/.test(msg), msg);
+  ok('комната осталась в лобби', db.prepare('SELECT status FROM rooms WHERE id = ?').get(rid)!.status === 'lobby');
+  M.setRoomTeam(rid, u1, u1, null);
+  st = M.getRoomPublicState(rid)!;
+  ok('сброс выбора: снова уравновешено', Object.keys(st.settings.teams).length === 2);
+  M.startMatch(rid);
+  const m = M.activeMatches.get(rid)!;
+  ok('«Звенья» стартовали: команды по выбору лобби (без выбора — добор в меньшую), запасы по 8', m.state.players.map((p: any) => p.team).join() === 'red,blue,blue,red' && m.state.teamRespawns.red === 8 && m.state.teamRespawns.blue === 8, m.state.players.map((p: any) => p.team));
+  ok('синие стоят на своей стороне', m.state.players.filter((p: any) => p.team === 'blue').every((p: any) => p.x > 1000));
+  code = '';
+  try { M.setRoomTeam(rid, u1, u1, 'red'); } catch (e: any) { code = e.code; }
+  ok('во время боя команды не меняют', code === 'ROOM_STATUS_INVALID');
+  // реванш возвращает комнату в лобби; выбор команд при этом сохраняется
+  db.prepare("UPDATE rooms SET status = 'finished', finished_at = ? WHERE id = ?").run(Date.now(), rid);
+  M.restartRoom(rid);
+  ok('после реванша выбор команд сохранён', JSON.parse(M.getRoomById(rid)!.settings_json).teams?.[u2] === 'blue');
+}
+
 console.log(`\nИтого: ${passed} пройдено, ${failed} провалено`);
 process.exit(failed ? 1 : 0);

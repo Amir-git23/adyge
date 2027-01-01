@@ -13,6 +13,7 @@ import { recordMatchStarted, recordMatchFinished, recordChronicleEvent } from '.
 import { computeAutoAwards, settleMvp, type AutoAward } from '../awards/index.ts';
 import { settleBets } from '../bets/index.ts';
 import { settlePredictions } from '../predictions/index.ts';
+import { getModerator } from './moderators.ts';
 
 export interface RoomRow {
   id: number;
@@ -337,6 +338,13 @@ export function updateRoomSettings(roomId: number, settings: Record<string, any>
   if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', 404);
   if (room.status !== 'lobby') throw new AppError('ROOM_STATUS_INVALID', 'Настройки можно менять только в лобби', 409);
 
+  // выбор команд игроками (settings.teams) живёт в настройках комнаты: форма ведущего про него не знает,
+  // поэтому при сохранении настроек переносим его из прежних
+  let prev: Record<string, any> = {};
+  try { prev = room.settings_json ? JSON.parse(room.settings_json) : {}; } catch { /* битый JSON — пустые настройки */ }
+  if (prev.teams && typeof prev.teams === 'object' && settings && typeof settings === 'object' && settings.teams == null) {
+    settings = { ...settings, teams: prev.teams };
+  }
   db.prepare('UPDATE rooms SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings || {}), roomId);
   const io = (globalThis as any).__io;
   if (io) {
@@ -344,6 +352,30 @@ export function updateRoomSettings(roomId: number, settings: Record<string, any>
     if (state) io.to(`room:${roomId}`).emit('room:state', state);
   }
   return getRoomById(roomId)!;
+}
+
+/**
+ * Выбор команды в лобби (командные игры — «Танки»): settings.teams — userId → 'red' | 'blue'.
+ * Игрок выбирает себе; чужую команду меняет только модератор комнаты. Записи выбывших игроков убираются.
+ */
+export function setRoomTeam(roomId: number, actorUserId: number, targetUserId: number, team: 'red' | 'blue' | null): RoomPublicState {
+  const room = getRoomById(roomId);
+  if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', 404);
+  if (room.status !== 'lobby') throw new AppError('ROOM_STATUS_INVALID', 'Команды можно выбирать только в лобби', 409);
+  if (targetUserId !== actorUserId && !getModerator(roomId, actorUserId)) {
+    throw new AppError('FORBIDDEN', 'Только модератор комнаты меняет команду другим игрокам', 403);
+  }
+  const present = new Set((db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(roomId) as Array<{ user_id: number }>).map(r => r.user_id));
+  if (!present.has(targetUserId)) throw new AppError('NOT_FOUND', 'Игрок не в этой комнате', 404);
+  let settings: Record<string, any> = {};
+  try { settings = room.settings_json ? JSON.parse(room.settings_json) : {}; } catch { /* битый JSON — пустые настройки */ }
+  const raw = settings.teams && typeof settings.teams === 'object' && !Array.isArray(settings.teams) ? settings.teams : {};
+  const teams: Record<string, 'red' | 'blue'> = {};
+  for (const [k, v] of Object.entries(raw)) if (v === 'red' || v === 'blue' && Number(k) > 0 && present.has(Number(k))) teams[k] = v as 'red' | 'blue';
+  if (team === 'red' || team === 'blue') teams[String(targetUserId)] = team; else delete teams[String(targetUserId)];
+  settings.teams = teams;
+  db.prepare('UPDATE rooms SET settings_json = ? WHERE id = ?').run(JSON.stringify(settings), roomId);
+  return getRoomPublicState(roomId)!;
 }
 
 export function restartRoom(roomId: number): void {
