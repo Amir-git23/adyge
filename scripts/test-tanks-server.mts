@@ -186,5 +186,42 @@ console.log('\n== Команды из лобби: выбор сторон, со�
   ok('после реванша выбор команд сохранён', JSON.parse(M.getRoomById(rid)!.settings_json).teams?.[u2] === 'blue');
 }
 
+console.log('\n== v5: боты на сервере — комната одного игрока, итоги без ботов ==');
+{
+  const u5 = uid('tank_solo');
+  const rid = Number(db.prepare("INSERT INTO rooms (join_code, game_module_id, status, settings_json, created_at) VALUES ('779001', 'tanks', 'lobby', ?, ?)").run(JSON.stringify({ durationS: 30 }), Date.now()).lastInsertRowid);
+  db.prepare('INSERT INTO room_players (room_id, user_id, joined_at) VALUES (?, ?, ?)').run(rid, u5, Date.now());
+  const sent: any[] = [];
+  (globalThis as any).__io = {
+    to: (room: string) => ({ emit: (ev: string, p: any) => { sent.push([ev, p, room]); } }),
+    except: () => ({ emit: (ev: string, p: any) => { sent.push([ev, p, 'phones']); } }),
+  };
+  let code = '', msg = '';
+  try { M.startMatch(rid); } catch (e: any) { code = e.code; msg = e.message; }
+  ok('один игрок без ботов — старт отклонён (нужно 2)', code === 'VALIDATION' && /минимум 2/.test(msg), msg);
+  ok('в подсказке — как исправить (добавить ботов)', /ботов/.test(msg), msg);
+  M.updateRoomSettings(rid, { durationS: 30, bots: 1 });
+  M.startMatch(rid);
+  const match = M.activeMatches.get(rid)!;
+  ok('один игрок + 1 бот: матч создан, две машины', !!match && match.state.players.length === 2 && match.state.players.filter((p: any) => p.bot).length === 1);
+  ok('приватный снимок уходит только человеку (1 адресат)', sent.filter(([ev]) => ev === 'game:private').length === 1, sent.filter(([ev]) => ev === 'game:private').length);
+  ok('вход бота «с телефона» не принимается', M.handleGameInput(rid, -100, { move: { x: 1, y: 0 } }) === false);
+  ok('в таблице матча только реальные пользователи', (db.prepare('SELECT COUNT(*) AS n FROM match_players WHERE match_id = ?').get(match.matchId) as any).n === 1);
+  // загнать бой до конца по времени (счёт не вничью — иначе внезапная смерть)
+  match.state.status = 'playing'; match.state.countdownLeft = 0;
+  match.state.players[0].score.kills = 1;
+  match.state.elapsed = match.state.settings.durationS - 0.01;
+  M.tickRealtimeMatches(); // первый тик только ставит метку времени
+  await new Promise(r => setTimeout(r, 30));
+  M.tickRealtimeMatches();
+  const fin = sent.find(([ev]) => ev === 'game:finished');
+  ok('бой с ботом завершён, итоги — только игрок', match.state.status === 'finished' && !!fin && fin[1].results.length === 1 && fin[1].results[0].userId === u5, fin && fin[1].results.map((r: any) => r.userId));
+  const row = db.prepare('SELECT stats_json FROM match_players WHERE match_id = ? AND user_id = ?').get(match.matchId, u5) as any;
+  const stats = JSON.parse(row.stats_json);
+  ok('в статистике игрока есть botKills/botDamage', typeof stats.botKills === 'number' && typeof stats.botDamage === 'number', stats);
+  const roomsAfter = M.getRoomById(rid)!;
+  ok('комната завершена', roomsAfter.status === 'finished');
+}
+
 console.log(`\nИтого: ${passed} пройдено, ${failed} провалено`);
 process.exit(failed ? 1 : 0);

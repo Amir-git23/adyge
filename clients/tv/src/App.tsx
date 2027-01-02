@@ -1321,6 +1321,7 @@ function LobbyScreen({ room, lanIps, collectiveCase, playUrl, ipIdx = 0, onChoos
           </div>
           <div style={{ display: 'flex', gap: 16, marginTop: v(16), flexWrap: 'wrap', fontSize: v(26) }}>
             <Chip label="Горцев" value={String(room.players.length)} />
+            {room.gameModuleId === 'tanks' && Number(room.settings?.bots) > 0 && <Chip label="🤖 Ботов" value={String(room.settings.bots)} />}
             <Chip label="В сети" value={String(onlineCount)} />
             <Chip label="Готовы" value={String(readyCount)} accent="#fbbf24" />
           </div>

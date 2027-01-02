@@ -6,7 +6,7 @@ import {
   ChessSettingsFields, CHESS_DEFAULTS, chessSettingsFrom, chessRoomLabel, formatTimeControl, isDuelModule, DUEL_GAME_META,
 } from '../components/ChessSettings';
 import { isAdminMockHash, MOCK_MODULES, MOCK_ROOMS } from '../chessMock';
-import { GAME_MODES, MAPS, resolveTeams, parseTeamPrefs, type GameMode } from '../../../../games/tanks/engine';
+import { GAME_MODES, MAPS, resolveTeams, parseTeamPrefs, matchParticipants, type GameMode } from '../../../../games/tanks/engine';
 
 const AUL_DEFAULTS = {
   revealSeconds: 30,
@@ -353,13 +353,15 @@ function RoomCard({ room: r, module, panel, onTogglePanel, onReload, onMakeActiv
   const status = STATUS_META[r.status] || { label: r.status, color: 'var(--text)', bg: 'var(--surface-2)' };
   const minPlayers = module?.min_players ?? 2, maxPlayers = module?.max_players ?? 8;
   const players: any[] = r.players || [];
-  const need = Math.max(0, minPlayers - players.length);
+  // боты «Танков» считаются машинами боя: с ними матч можно начать и с одним игроком
+  const bots = r.gameModuleId === 'tanks' ? Number(r.settings?.bots) || 0 : 0;
+  const need = Math.max(0, minPlayers - players.length - bots);
   const closed = r.status === 'closed';
   const match = r.match;
   const teamsMode = r.gameModuleId === 'tanks' && (r.settings?.mode === 'teams' || r.settings?.gameMode === 'squads' || r.settings?.gameMode === 'ctf');
   const balance = teamsMode ? teamBalance(r) : null;
   const canStart = r.status === 'lobby' && need === 0 && !(balance && !balance.ok);
-  const startHint = r.status !== 'lobby' ? '' : need > 0 ? `Нужно ещё ${need} ${plural(need, ['игрок', 'игрока', 'игроков'])}` : balance && !balance.ok ? 'Команды не уравновешены — расставьте стороны' : match ? '' : 'Все игроки в сборе';
+  const startHint = r.status !== 'lobby' ? '' : need > 0 ? `Нужно ещё ${need} ${plural(need, ['игрок', 'игрока', 'игроков'])}${r.gameModuleId === 'tanks' ? ' — или добавьте ботов в настройках' : ''}` : balance && !balance.ok ? 'Команды не уравновешены — расставьте стороны' : match ? '' : 'Все игроки в сборе';
   const chips = roomChips(r);
   const toggle = (kind: 'settings' | 'mods' | 'teams') => () => onTogglePanel(r.id, kind);
   const open = (kind: string) => panel && panel.id === r.id && panel.kind === kind;
@@ -496,7 +498,8 @@ function TeamsPanel({ room, balance, onTeam }: { room: any; balance: any; onTeam
       <div style={{ fontSize: 12, opacity: 0.65, marginBottom: 10, lineHeight: 1.5 }}>
         Игроки выбирают сторону сами на телефоне; без выбора они добираются поровну. Вы можете перевести любого игрока — кнопка справа от имени.
         {balance && !balance.ok && <div style={{ color: 'var(--danger)', fontWeight: 700, marginTop: 4 }}>⚠ Команды не уравновешены: красных {balance.red}, синих {balance.blue}. Бой не начнётся, пока не станет поровну.</div>}
-        {balance && balance.ok && <div style={{ color: 'var(--ok)', marginTop: 4 }}>Уравновешено: {balance.red} × {balance.blue}.</div>}
+        {balance && balance.ok && <div style={{ color: 'var(--ok)', marginTop: 4 }}>Уравновешено: {balance.red} × {balance.blue}.{balance.bots > 0 ? ` Включая 🤖 ${balance.bots} ${plural(balance.bots, ['бота', 'ботов', 'ботов'])} — они встают в меньшую команду.` : ''}</div>}
+        {balance && !balance.ok && balance.bots > 0 && <div style={{ fontSize: 12, opacity: 0.7, marginTop: 2 }}>🤖 Ботов: {balance.bots}. Измените число ботов или сторон в «Настройки», чтобы стало поровну.</div>}
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         {col('red', 'Красные', '#ef4444')}
@@ -508,13 +511,15 @@ function TeamsPanel({ room, balance, onTeam }: { room: any; balance: any; onTeam
 }
 
 /** стороны по правилам движка: выбранные — как выбрали, остальные добираются в меньшую команду */
-function teamBalance(room: any): { ok: boolean; red: number; blue: number; sides: Record<number, 'red' | 'blue'> } {
-  const players: Array<{ userId: number }> = (room.players || []).map((p: any) => ({ userId: p.userId }));
-  const sides = resolveTeams(players, 'teams', parseTeamPrefs(room.settings?.teams));
+function teamBalance(room: any): { ok: boolean; red: number; blue: number; bots: number; sides: Record<number, 'red' | 'blue'> } {
+  const humans: Array<{ userId: number; nickname: string }> = (room.players || []).map((p: any) => ({ userId: p.userId, nickname: String(p.nickname || '') }));
+  // боты добирают меньшую сторону — баланс считаем по всем машинам
+  const all = matchParticipants(humans, room.settings || {});
+  const sides = resolveTeams(all, 'teams', parseTeamPrefs(room.settings?.teams));
   const out: Record<number, 'red' | 'blue'> = {};
-  players.forEach((p, i) => { out[p.userId] = sides[i]; });
+  humans.forEach((p, i) => { out[p.userId] = sides[i]; });
   const red = sides.filter(t => t === 'red').length, blue = sides.length - red;
-  return { ok: red === blue, red, blue, sides: out };
+  return { ok: red === blue, red, blue, bots: all.length - humans.length, sides: out };
 }
 
 /** короткие плашки настроек комнаты */
@@ -531,6 +536,8 @@ function roomChips(r: any): string[] {
     if (s.weather && s.weather !== 'auto') out.push(WEATHER_SHORT[s.weather] || s.weather);
     out.push(s.upgrades === 'off' ? 'без улучшений' : s.upgrades === 'cap2' ? 'улучшения ≤ 2 ур.' : 'с улучшениями');
     out.push(s.powerups === false ? 'без бонусов' : 'с бонусами');
+    if (Number(s.bots) > 0) out.push(`🤖 ${Number(s.bots)}`);
+    if (s.artillery && s.artillery !== 'off') out.push('💣 обстрел');
     void gm;
   } else if (isDuelModule(r.gameModuleId)) {
     out.push(chessRoomLabel(s));

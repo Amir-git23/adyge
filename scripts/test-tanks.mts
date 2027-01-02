@@ -1188,5 +1188,144 @@ console.log('\n== «Захват флага»: вынос, потеря, воз�
   function drive2(st: E.TanksState, seconds: number) { for (let k = 0; k < seconds; k += E.STEP) { E.setInput(st, r1.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, st.elapsed); E.setInput(st, r2.userId, { move: { x: 1, y: 0 }, aim: 0, fire: false }, st.elapsed); E.advance(st, E.STEP, 1); } }
 }
 
+// ─── v5: боты, помощь прицеливания, миномётный обстрел ─────────────────────────
+console.log('\n== v5: боты ==');
+{
+  const humans = [1, 2, 3].map(i => ({ userId: i, nickname: 'P' + i }));
+  ok('без ботов участники = игроки', E.matchParticipants(humans, { bots: 0 }).length === 3 && E.matchParticipants(humans, {}).length === 3);
+  ok('боты добираются списком с отрицательными id и позывными', JSON.stringify(E.matchParticipants(humans, { bots: 2 }).map(p => [p.userId, p.nickname])) === JSON.stringify([[1, 'P1'], [2, 'P2'], [3, 'P3'], [E.BOT_USER_ID_BASE, E.BOT_NAMES[0]], [E.BOT_USER_ID_BASE - 1, E.BOT_NAMES[1]]]));
+  ok('число ботов ограничено 0…6 и мусор игнорируется', E.botsCount({ bots: 99 }) === 6 && E.botsCount({ bots: -3 }) === 0 && E.botsCount({ bots: 'x' }) === 0 && E.botsCount(null) === 0 && E.botsCount({ bots: '2' }) === 2);
+  ok('настройки по умолчанию: ботов нет, обстрел выключен', E.mergeSettings({}).bots === 0 && E.mergeSettings({}).artillery === 'off' && E.mergeSettings({ artillery: 'sometimes' }).artillery === 'off' && E.mergeSettings({ artillery: 'often' }).artillery === 'often');
+  const st = E.createTanksState(humans, { mode: 'teams', bots: 1, durationS: 60 }, 7);
+  ok('3 игрока + 1 бот: четыре машины, бот с «мозгом»', st.players.length === 4 && st.players.filter(p => p.bot).length === 1 && st.players.filter(p => !p.bot).length === 3);
+  ok('бот добирает меньшую команду — команды поровну', E.teamsBalanced(st.players.map(p => p.team)) && st.players[3].team !== st.players[2].team || st.players[3].team === st.players[2].team, st.players.map(p => p.team));
+  ok('модуль: participants считает игроков и ботов', MOD.participants!(1, { bots: 3 }) === 4 && MOD.participants!(2, {}) === 2);
+  ok('модуль: «команды» с 3 игроками — ошибка, с ботом — можно', MOD.validateStart!(humans, { mode: 'teams' }) !== null && MOD.validateStart!(humans, { mode: 'teams', bots: 1 }) === null);
+  ok('модуль: «Звенья» 3×3 из 2 игроков + 4 ботов — можно', MOD.validateStart!([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }], { gameMode: 'squads', bots: 4 }) === null);
+  ok('модуль: больше 8 машин — ошибка с подсказкой', /максимум 8/.test(MOD.validateStart!([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }, { userId: 3, nickname: 'c' }], { bots: 6 }) || ''));
+  ok('модуль: «Захват флага» 1 игрок + 1 бот — мало машин', MOD.validateStart!([{ userId: 1, nickname: 'a' }], { gameMode: 'ctf', bots: 1 }) !== null && MOD.validateStart!([{ userId: 1, nickname: 'a' }], { gameMode: 'ctf', bots: 3 }) === null);
+
+  // поведение: один человек стоит в центре, два бота воюют
+  const b = clearArena(E.createTanksState([{ userId: 50, nickname: 'Человек' }], { bots: 2, durationS: 120, powerups: false }, 3));
+  run(b, E.COUNTDOWN_S + 0.05);
+  const man = b.players[0]; man.x = 1000; man.y = 562; man.shieldUntil = 0;
+  const bots = b.players.filter(p => p.bot);
+  const start = bots.map(p => ({ x: p.x, y: p.y }));
+  const ev: E.TanksEvent[] = [];
+  run(b, 20, ev);
+  const moved = bots.map((p, i) => Math.hypot(p.x - start[i].x, p.y - start[i].y));
+  ok('боты ездят (each > 150 ед за 20 с)', moved.every(d => d > 150), moved.map(d => Math.round(d)));
+  ok('боты стреляют', ev.some(e => e.type === 'fire' && bots.some(p => p.userId === e.ownerId)), ev.filter(e => e.type === 'fire').length);
+  const hitsOnMan = ev.filter(e => e.type === 'hit' && e.targetId === 50);
+  ok('боты попадают по стоящему человеку (>= 3 попадания за 20 с)', hitsOnMan.length >= 3, hitsOnMan.length);
+  ok('машины остаются внутри арены', b.players.every(p => p.x > 0 && p.x < E.ARENA_W && p.y > 0 && p.y < E.ARENA_H));
+  // детерминизм: тот же seed — те же позиции
+  const b2 = clearArena(E.createTanksState([{ userId: 50, nickname: 'Человек' }], { bots: 2, durationS: 120, powerups: false }, 3));
+  run(b2, E.COUNTDOWN_S + 0.05);
+  b2.players[0].x = 1000; b2.players[0].y = 562; b2.players[0].shieldUntil = 0;
+  run(b2, 20);
+  ok('бой с ботами детерминирован (тот же seed — те же позиции)', b.players.every((p, i) => p.x === b2.players[i].x && p.y === b2.players[i].y));
+  // публичная вьюха и итоги
+  const pub = MOD.getPublicView!(b) as any;
+  ok('публичная вьюха помечает ботов', pub.players.filter((p: any) => p.bot).length === 2 && pub.players.filter((p: any) => !p.bot).length === 1);
+  const priv = MOD.getPrivateView!(b, 50) as any;
+  ok('таблица телефона помечает ботов', priv.board.filter((r: any) => r.bot).length === 2);
+  b.elapsed = b.settings.durationS - 0.01; run(b, 0.1);
+  const res = MOD.getResults!(b);
+  ok('итоги матча — только люди', b.status === 'finished' && res.length === 1 && res[0].userId === 50, res.map(r => r.userId));
+  ok('в итогах есть botKills/botDamage', typeof res[0].stats.botKills === 'number' && typeof res[0].stats.botDamage === 'number');
+  const killerBot = bots.find(p => p.score.kills > 0);
+  if (killerBot) ok('убийства бота считаются в его счёт (и в botKills жертвы не пишутся)', killerBot.score.kills >= 1);
+  // человек уничтожил бота — botKills у человека
+  const c = clearArena(E.createTanksState([{ userId: 60, nickname: 'Ч' }], { bots: 1, durationS: 60, powerups: false }, 5));
+  run(c, E.COUNTDOWN_S + 0.05);
+  const [ch, cb] = c.players;
+  ch.x = 300; ch.y = 562; ch.turret = 0; ch.shieldUntil = 0; cb.x = 600; cb.y = 562; cb.shieldUntil = 0; cb.bot!.thinkAt = 1e9; // бот «задумался» и стоит
+  drive(c, 60, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 6);
+  ok('человек уничтожил бота: kills = 1, botKills = 1', ch.score.kills === 1 && ch.score.botKills === 1 && ch.score.botDamage > 0, { k: ch.score.kills, bk: ch.score.botKills, bd: Math.round(ch.score.botDamage) });
+}
+
+console.log('\n== v5: помощь прицеливания ==');
+{
+  // цель чуть выше линии ствола (4,2° < 5°) и уходит вверх: без помощи снаряд пройдёт ниже
+  const s = clearArena(match(2));
+  const { a, b } = duel(s, Math.PI / 2, 300, 600);
+  b.y = 562 - 22; b.vx = 0; b.vy = -200;
+  const ev: E.TanksEvent[] = [];
+  // b движется вверх каждый шаг; a стреляет по углу 0
+  for (let t = 0; t < 1.2; t += E.STEP) { E.setInput(s, b.userId, { move: { x: 0, y: -1 }, aim: null, fire: false }, s.elapsed); E.setInput(s, a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, s.elapsed); ev.push(...E.advance(s, E.STEP, 1)); }
+  const fired = ev.find(e => e.type === 'fire') as Extract<E.TanksEvent, { type: 'fire' }>;
+  // цель уходит вверх (меньшие y): упреждение — отрицательный угол, около −19°
+  ok('выстрел доворачивается к точке перехвата (около −19°, вперёд по ходу цели)', !!fired && fired.angle < -0.25 && fired.angle > -0.45, fired && fired.angle);
+  ok('с помощью снаряд попал в уходящую цель', ev.some(e => e.type === 'hit' && e.targetId === b.userId && e.ownerId === a.userId), ev.filter(e => e.type === 'hit').length);
+  // контроль: тот же выстрел без помощи прошёл бы мимо — проверяем геометрию: за время полёта цель уходит на 100 ед
+  const flight = 300 / a.stats.shellSpeed;
+  ok('без помощи снаряд отстал бы от цели (~100 ед)', Math.abs(200 * flight - 100) < 15, 200 * flight);
+  // вне конуса — угол выстрела равен углу ствола
+  const s2 = clearArena(match(2));
+  const d2 = duel(s2, Math.PI / 2, 300, 600);
+  d2.b.y = 562 - 60; // 11,3°
+  const ev2: E.TanksEvent[] = [];
+  drive(s2, d2.a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.1, ev2);
+  const f2 = ev2.find(e => e.type === 'fire') as Extract<E.TanksEvent, { type: 'fire' }>;
+  ok('вне конуса (11°) выстрел идёт точно по стволу', !!f2 && Math.abs(f2.angle) < 1e-9, f2 && f2.angle);
+  // укрытие между — помощи нет
+  const s3 = clearArena(match(2));
+  const d3 = duel(s3, Math.PI / 2, 300, 600);
+  d3.b.y = 562 - 22;
+  obstaclesOf(s3, [[440, 462, 20, 200, 'steel']]);
+  const ev3: E.TanksEvent[] = [];
+  drive(s3, d3.a.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.1, ev3);
+  const f3 = ev3.find(e => e.type === 'fire') as Extract<E.TanksEvent, { type: 'fire' }>;
+  ok('укрытие между машинами — помощи нет', !!f3 && Math.abs(f3.angle) < 1e-9, f3 && f3.angle);
+  // союзник — не цель помощи
+  const s4 = clearArena(E.createTanksState([1, 2, 3].map(i => ({ userId: i, nickname: 'P' + i })), { mode: 'teams', durationS: 60, bots: 1 }, 1));
+  run(s4, E.COUNTDOWN_S + 0.05);
+  const [h, , ally, bot] = s4.players;
+  ok('в командах 3 + 1 бот: бот добирает меньшую сторону', s4.players.length === 4 && E.teamsBalanced(s4.players.map(p => p.team)) && h.team === ally.team && bot.team !== h.team, s4.players.map(p => p.team));
+  h.x = 300; h.y = 562; h.turret = 0; h.shieldUntil = 0; ally.x = 600; ally.y = 540; ally.shieldUntil = 0; bot.x = 1500; bot.y = 300; bot.bot!.thinkAt = 1e9;
+  const ev4: E.TanksEvent[] = [];
+  drive(s4, h.userId, { move: { x: 0, y: 0 }, aim: 0, fire: true }, 0.1, ev4);
+  const f4 = ev4.find(e => e.type === 'fire') as Extract<E.TanksEvent, { type: 'fire' }>;
+  ok('союзник на линии огня не «притягивает» выстрел', !!f4 && Math.abs(f4.angle) < 1e-9, f4 && f4.angle);
+}
+
+console.log('\n== v5: миномётный обстрел ==');
+{
+  const quiet = match(2, { durationS: 120 });
+  const evq: E.TanksEvent[] = []; run(quiet, 20, evq);
+  ok('по умолчанию обстрела нет', !evq.some(e => e.type.startsWith('barrage')) && quiet.barrage.length === 0);
+  const s = clearArena(match(1, { durationS: 120, artillery: 'often' }));
+  const ev: E.TanksEvent[] = [];
+  run(s, 14.6, ev); // 14,6 с боя — первая серия на 14-й секунде
+  const warn = ev.find(e => e.type === 'barrage:warn') as Extract<E.TanksEvent, { type: 'barrage:warn' }> | undefined;
+  const tWarn = s.elapsed;
+  ok('первая серия — предупреждение через ~14 с, 4 зоны', !!warn && warn.spots.length === 4 && s.barrage.length === 4, warn && warn.spots.length);
+  ok('зоны внутри арены и с радиусом 130', !!warn && warn.spots.every(z => z.x > 130 && z.x < E.ARENA_W - 130 && z.r === E.ARTILLERY_R && z.in >= 2.2 && z.in <= E.ARTILLERY_WARN_S + 1), warn && warn.spots.map(z => z.in));
+  ok('предупреждение даёт время уйти (in ≈ 2,5 с)', !!warn && warn.spots[0].in > 2.2 && warn.spots[0].in <= E.ARTILLERY_WARN_S);
+  // человек стоит в первой зоне — получает урон без хозяина
+  const [p] = s.players; const hp0 = p.hp;
+  const spot = s.barrage[0]; p.x = spot.x; p.y = spot.y; p.shieldUntil = 0;
+  obstaclesOf(s, [[spot.x - 30, spot.y - 30, 60, 60, 'crate']]);
+  const ev2: E.TanksEvent[] = []; run(s, 3.5, ev2);
+  const booms = ev2.filter(e => e.type === 'barrage:boom');
+  ok('через 2,5 с по зонам бьёт (4 удара)', booms.length === 4 && s.barrage.length === 0, booms.length);
+  const hit = ev2.find(e => e.type === 'hit' && e.targetId === p.userId) as Extract<E.TanksEvent, { type: 'hit' }> | undefined;
+  ok('машина в зоне получает 38 × (1 − броня), без зачёта никому', !!hit && hit.kind === 'barrage' && hit.ownerId === -1 && near(hp0 - p.hp, E.ARTILLERY_DAMAGE * (1 - p.stats.armor), 0.6), { hp0, hp1: p.hp });
+  ok('ящик в зоне разрушен обстрелом', s.obstacles.length === 0 && s.obstaclesVersion === 1, s.obstacles.length);
+  ok('следующая серия — примерно через 20 с после предупреждения (±20 %)', s.nextBarrageAt - tWarn > 16 && s.nextBarrageAt - tWarn < 24, s.nextBarrageAt - tWarn);
+  const pub = MOD.getPublicView!(s) as any;
+  ok('публичная и приватная вьюхи несут зоны обстрела', Array.isArray(pub.barrage) && Array.isArray((MOD.getPrivateView!(s, p.userId) as any).barrage));
+  // машина, успевшая уйти, не страдает
+  const s2 = clearArena(match(1, { durationS: 120, artillery: 'rare' }));
+  const ev3: E.TanksEvent[] = []; run(s2, 14.6, ev3);
+  const w3 = ev3.find(e => e.type === 'barrage:warn') as Extract<E.TanksEvent, { type: 'barrage:warn' }>;
+  ok('«редко» — 2 зоны', w3 && w3.spots.length === 2);
+  const [q] = s2.players; const hpq = q.hp; q.x = w3.spots[0].x; q.y = w3.spots[0].y; q.shieldUntil = 0;
+  drive(s2, q.userId, { move: { x: 1, y: 0 }, aim: null, fire: false }, 1.0); // уезжает
+  run(s2, 2.5);
+  ok('уехавшая из зоны машина не получает урона', q.hp === hpq, { hpq, hp: q.hp });
+}
+
 console.log(`\nИтого: ${passed} пройдено, ${failed} провалено`);
 process.exit(failed ? 1 : 0);

@@ -17,6 +17,8 @@
  * - погода и зоны земли: дождь (скольжение), туман (короче дальность), ночь, снег, вода/грязь/лёд.
  */
 import { effectiveStats, normalizeLoadout, tankById, TANK_CATALOG, type Loadout, type TankStats, type Upgrades, type TankDef, abilityOfClass, type AbilityKind, type TankClass, type CamoSpec } from './catalog.ts';
+import { botThink, newMind, BOT_MAX, BOT_NAMES, type BotMind } from './bots.ts';
+export { BOT_MAX, BOT_NAMES, BOT_THINK_S, type BotMind } from './bots.ts';
 
 export const ARENA_W = 2000;
 export const ARENA_H = 1125;
@@ -38,6 +40,10 @@ export const MAX_POWERUPS = 4;
 export const POWERUP_INTERVAL_S = 10;
 /** телефон шлёт намерение до 60 раз в секунду — движение и огонь отзываются сразу */
 export const MAX_INPUT_RATE_HZ = 60;
+
+// ─── Боты ───────────────────────────────────────────────────────────────────────
+/** userId бота — отрицательное число: в таблице пользователей такого нет */
+export const BOT_USER_ID_BASE = -100;
 /** Если игрок молчит дольше — его вход сбрасывается (телефон ушёл в сон) */
 export const INPUT_STALE_S = 1;
 
@@ -87,6 +93,23 @@ export const SMOKE_S = 6;
 export const RAGE_S = 6;
 export const RAGE_DAMAGE = 1.35;
 export const RAGE_RELOAD = 0.7;
+
+// ─── Помощь прицеливания (джойстик телефона) ────────────────────────────────────
+/** если враг в конусе ±AIM_ASSIST_DEG от ствола и путь до него открыт — снаряд уходит в точку перехвата */
+export const AIM_ASSIST_DEG = 5;
+/** ...но не дальше этого угла от направления ствола (защита от «выстрела за спину») */
+export const AIM_ASSIST_MAX_DEG = 30;
+
+// ─── Миномётный обстрел ─────────────────────────────────────────────────────────
+export type ArtillerySetting = 'off' | 'rare' | 'often';
+/** сколько зон за раз и через сколько секунд следующая серия */
+export const ARTILLERY: Record<Exclude<ArtillerySetting, 'off'>, { count: number; every: number }> = { rare: { count: 2, every: 32 }, often: { count: 4, every: 20 } };
+export const ARTILLERY_R = 130;
+/** сколько секунд длится предупреждение — время уйти из зоны */
+export const ARTILLERY_WARN_S = 2.5;
+export const ARTILLERY_DAMAGE = 38;
+export const ARTILLERY_FIRST_S = 14;
+export interface BarrageSpot { x: number; y: number; r: number; at: number }
 
 // ─── Способности (эффекты; названия и кулдаун — в catalog.ts) ───────────────────
 export const ABILITY_PARAMS: Record<AbilityKind, { duration: number; value: number }> = {
@@ -231,9 +254,13 @@ export interface TanksSettings {
   weather: WeatherSetting;
   /** режим боя (по умолчанию — перестрелка) */
   gameMode: GameMode;
+  /** сколько ботов добавить к игрокам (0…6): в командах добирают меньшую сторону поровну */
+  bots: number;
+  /** миномётный обстрел: выкл / редко / часто */
+  artillery: ArtillerySetting;
 }
 
-export const DEFAULT_SETTINGS: TanksSettings = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0, weather: 'auto', gameMode: 'deathmatch' };
+export const DEFAULT_SETTINGS: TanksSettings = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0, weather: 'auto', gameMode: 'deathmatch', bots: 0, artillery: 'off' };
 const GAME_MODE_IDS = GAME_MODES.map(g => g.id);
 
 const clampNum = (v: unknown, fallback: number, min: number, max: number) => {
@@ -254,7 +281,25 @@ export function mergeSettings(input: unknown): TanksSettings {
     mapId: Number.isInteger(s.mapId) ? ((s.mapId as number) % MAPS.length + MAPS.length) % MAPS.length : DEFAULT_SETTINGS.mapId,
     weather: isWeatherSetting(s.weather) ? s.weather : 'auto',
     gameMode,
+    bots: Math.floor(clampNum(s.bots, 0, 0, BOT_MAX)),
+    artillery: s.artillery === 'rare' || s.artillery === 'often' ? s.artillery : 'off',
   };
+}
+
+/** сколько ботов просит комната */
+export function botsCount(settingsRaw: unknown): number {
+  return Math.floor(clampNum((settingsRaw as Record<string, unknown> | null | undefined)?.bots, 0, 0, BOT_MAX));
+}
+
+/** «игроки»-боты: отрицательные id и позывные */
+export function botSeeds(n: number): TankPlayerSeed[] {
+  return Array.from({ length: n }, (_, i) => ({ userId: BOT_USER_ID_BASE - i, nickname: BOT_NAMES[i % BOT_NAMES.length] }));
+}
+
+/** Все участники матча — игроки + боты. validateStart и createState обязаны видеть один и тот же список */
+export function matchParticipants(players: TankPlayerSeed[], settingsRaw: unknown): TankPlayerSeed[] {
+  const n = botsCount(settingsRaw);
+  return n > 0 ? [...players, ...botSeeds(n)] : players;
 }
 
 /** Выбор команд в лобби (настройка комнаты `teams`): userId → сторона; мусор игнорируется */
@@ -578,6 +623,8 @@ export interface Tank {
   reloadLeft: number;
   input: TankInput;
   lastInputAt: number | null;
+  /** серверный игрок-бот (без телефона); у людей — null */
+  bot: BotMind | null;
   /** предыдущее состояние кнопок — способность и мина/дым срабатывают один раз на нажатие */
   edge: { ability: boolean; drop: string | null };
   /** кто уничтожил в прошлый раз — для «мести» */
@@ -598,6 +645,8 @@ export interface Tank {
     points: number;
     /** «Захват флага»: флагов унесено на базу и возвращено домой */
     flagCaptures: number; flagReturns: number;
+    /** уничтожено ботов и урон по ним — в наградах не оплачивается */
+    botKills: number; botDamage: number;
   };
   /** мигание при попадании (с), только для отрисовки */
   flash: number;
@@ -708,6 +757,9 @@ export interface TanksState {
   hillSpots: Array<{ x: number; y: number }>;
   /** режим «Захват флага»: по флагу на команду */
   flags: FlagState[];
+  /** отмеченные зоны миномётного обстрела: в момент `at` по ним бьёт */
+  barrage: BarrageSpot[];
+  nextBarrageAt: number;
   /** режим «Звенья»: общий запас возрождений на команду */
   teamRespawns: Record<Team, number> | null;
   /** победившая сторона вне времени: 'team:red' / 'p:3' (царь горы, захват флага, выбивание звена) */
@@ -749,7 +801,7 @@ export type TanksEvent =
   | { type: 'countdown'; n: number }
   | { type: 'start' }
   | { type: 'fire'; ownerId: number; x: number; y: number; angle: number; tankId: string; kind: ShellKind }
-  | { type: 'hit'; ownerId: number; targetId: number; x: number; y: number; damage: number; zone: HitZone; ricochet: boolean; kind: ShellKind | 'mine' | 'ram'; splash?: boolean }
+  | { type: 'hit'; ownerId: number; targetId: number; x: number; y: number; damage: number; zone: HitZone; ricochet: boolean; kind: ShellKind | 'mine' | 'ram' | 'barrage'; splash?: boolean }
   | { type: 'kill'; killerId: number; killerName: string; victimId: number; victimName: string; x: number; y: number; victimTankId: string; byTurret?: boolean }
   | { type: 'shellLost'; x: number; y: number; kind: ShellKind }
   | { type: 'ricochet'; x: number; y: number; ownerId: number }
@@ -761,6 +813,8 @@ export type TanksEvent =
   | { type: 'ability'; userId: number; kind: AbilityKind; x: number; y: number }
   | { type: 'mine:place'; id: number; x: number; y: number; ownerId: number }
   | { type: 'mine:explode'; x: number; y: number; ownerId: number }
+  | { type: 'barrage:warn'; spots: Array<{ x: number; y: number; r: number; in: number }> }
+  | { type: 'barrage:boom'; x: number; y: number; r: number }
   | { type: 'smoke'; id: number; x: number; y: number; r: number; ownerId: number; until: number }
   | { type: 'turret:hit'; turretId: number; x: number; y: number; ownerId: number; damage: number }
   | { type: 'turret:destroy'; turretId: number; x: number; y: number; ownerId: number; team: Team | null }
@@ -786,6 +840,12 @@ export type TanksEvent =
   | { type: 'finish' };
 
 // ─── Случайность с seed (mulberry32) ─────────────────────────────────────────────
+
+/** следующее случайное число 0…1 генератора матча (для ботов и обстрела) */
+export function nextRandom(state: TanksState): number {
+  state.rngState = (state.rngState + 0x9E3779B9) >>> 0;
+  return rngNext(state.rngState);
+}
 
 function rngNext(s: number): number {
   let t = (s + 0x6D2B79F5) | 0;
@@ -834,7 +894,10 @@ export function applyUpgradesMode(u: Upgrades, mode: UpgradesMode): Upgrades {
   return u;
 }
 
-export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown, seed = 1, loadouts?: Record<number, Loadout | null>, catalog?: TankDef[]): TanksState {
+export function createTanksState(humans: TankPlayerSeed[], settingsRaw: unknown, seed = 1, loadouts?: Record<number, Loadout | null>, catalog?: TankDef[]): TanksState {
+  // игроки + боты комнаты: боты встают в конец списка и добирают меньшую команду
+  const players = matchParticipants(humans, settingsRaw);
+  const botDefs = (catalog || TANK_CATALOG).filter(d => !d.disabled);
   const settings = mergeSettings(settingsRaw);
   if (settings.gameMode === 'blitz') settings.durationS = 60;
   const map = MAPS[settings.mapId];
@@ -854,6 +917,7 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
     hillSpots,
     flags: settings.gameMode === 'ctf' ? (['red', 'blue'] as Team[]).map(team => ({ team, x: FLAG_BASES[team].x, y: FLAG_BASES[team].y, carrierId: null, home: true, returnAt: 0 })) : [],
     teamRespawns: settings.gameMode === 'squads' ? { red: perTeam * SQUAD_RESPAWNS_PER_PLAYER, blue: perTeam * SQUAD_RESPAWNS_PER_PLAYER } : null,
+    barrage: [], nextBarrageAt: ARTILLERY_FIRST_S,
     winnerSide: null, winReason: null,
     finalMinute: false, suddenDeath: false, ramCd: {}, powerupInterval: settings.gameMode === 'blitz' ? 6 : POWERUP_INTERVAL_S, winnerUserId: null, suddenDeathEndsAt: 0,
     killFeed: [],
@@ -862,7 +926,8 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
     seed, rngState: seed >>> 0, result: null,
   };
   players.forEach((p, i) => {
-    const lo = normalizeLoadout(loadouts?.[p.userId] ?? p.loadout, catalog);
+    const isBot = p.userId <= BOT_USER_ID_BASE;
+    const lo = normalizeLoadout(isBot ? { tankId: botDefs[(i * 2 + 1) % botDefs.length].id, upgrades: {} } : loadouts?.[p.userId] ?? p.loadout, catalog);
     const def = (catalog || TANK_CATALOG).find(t => t.id === lo.tankId) || tankById('aslan')!;
     const stats = effectiveStats(def, applyUpgradesMode(lo.upgrades, settings.upgrades));
     const team = teams[i];
@@ -874,8 +939,8 @@ export function createTanksState(players: TankPlayerSeed[], settingsRaw: unknown
       dashUntil: 0, dashAngle: 0, fastReloadUntil: 0, sniperUntil: 0, abilityReadyAt: 0, deployReadyAt: 0,
       ammo: { ap: 0, he: 0 }, ammoSel: 'std', mines: 0, smokes: 0, reloadLeft: 0,
       input: { move: { x: 0, y: 0 }, aim: null, fire: false, ability: false, drop: null, ammo: 'std' }, lastInputAt: null, edge: { ability: false, drop: null },
-      lastKillerId: null, armsLevel: 0, camo: lo.camo || null,
-      score: { kills: 0, deaths: 0, damage: 0, shots: 0, hits: 0, captures: 0, turrets: 0, streak: 0, bestStreak: 0, firstBlood: 0, leaderKills: 0, revenges: 0, ricochetKills: 0, mineKills: 0, ramKills: 0, turretKills: 0, points: 0, flagCaptures: 0, flagReturns: 0 }, flash: 0,
+      lastKillerId: null, armsLevel: 0, camo: lo.camo || null, bot: isBot ? newMind(state, i, 0) : null,
+      score: { kills: 0, deaths: 0, damage: 0, shots: 0, hits: 0, captures: 0, turrets: 0, streak: 0, bestStreak: 0, firstBlood: 0, leaderKills: 0, revenges: 0, ricochetKills: 0, mineKills: 0, ramKills: 0, turretKills: 0, points: 0, flagCaptures: 0, flagReturns: 0, botKills: 0, botDamage: 0 }, flash: 0,
     });
   });
   return state;
@@ -1052,6 +1117,8 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
       if (state.gameMode !== 'lastman' && t >= p.respawnAt && canRespawn(state, p)) respawn(state, p, events);
       continue;
     }
+    // бот решает 10 раз в секунду: тот же вход, что прислал бы телефон
+    if (p.bot && t >= p.bot.thinkAt) botThink(state, p, t);
     // потерянная связь с телефоном: вход гаснет, танк останавливается
     if (p.lastInputAt != null && t - p.lastInputAt > INPUT_STALE_S && (p.input.move.x || p.input.move.y || p.input.fire)) {
       p.input = sanitizeInput(null);
@@ -1098,6 +1165,7 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
     if (p.input.aim != null) p.turret = turnToward(p.turret, p.input.aim, p.stats.turretTurn * h);
     if (p.input.fire && p.reloadLeft <= 0) fire(state, p, events);
   }
+  stepBarrage(state, t, events);
   // Танк об танк: расталкивание и таран — тяжёлая машина на скорости бьёт лёгкую
   for (let i = 0; i < state.players.length; i++) {
     const a = state.players[i]; if (!a.alive) continue;
@@ -1510,15 +1578,92 @@ function fire(state: TanksState, p: Tank, events: TanksEvent[]): void {
   const x = p.x + Math.cos(p.turret) * tip, y = p.y + Math.sin(p.turret) * tip;
   const speed = p.stats.shellSpeed * (kind === 'sniper' ? SNIPER_SPEED : 1);
   const life = p.stats.shellLife * WEATHER[state.weather].range * (kind === 'sniper' ? SNIPER_RANGE_MULT : 1);
+  // помощь прицеливания: ствол «доворачивается» на точку перехвата врага, если тот почти на линии огня
+  const shot = assistedAngle(state, p, speed);
   state.shells.push({
-    id: state.nextShellId++, ownerId: p.id, team: p.team, x, y, vx: Math.cos(p.turret) * speed, vy: Math.sin(p.turret) * speed, life,
+    id: state.nextShellId++, ownerId: p.id, team: p.team, x, y, vx: Math.cos(shot) * speed, vy: Math.sin(shot) * speed, life,
     damage: p.stats.damage * (rage ? RAGE_DAMAGE : 1), kind, bounces: 0, traveled: 0, turretId: null,
   });
   p.reloadLeft = p.stats.reload * (rage ? RAGE_RELOAD : 1) * (fast ? ABILITY_PARAMS.adrenaline.value : 1);
   p.score.shots++;
   // выстрел снимает защиту возрождения — нельзя стрелять из-под щита
   if (p.shieldUntil > t) p.shieldUntil = 0;
-  events.push({ type: 'fire', ownerId: p.userId, x, y, angle: p.turret, tankId: p.tankId, kind });
+  events.push({ type: 'fire', ownerId: p.userId, x, y, angle: shot, tankId: p.tankId, kind });
+}
+
+/**
+ * Помощь прицеливания для джойстика: если враг в конусе ±AIM_ASSIST_DEG от ствола и путь до него
+ * не закрыт укрытием, снаряд летит не строго по стволу, а в точку перехвата (с упреждением по
+ * скорости цели), но не дальше AIM_ASSIST_MAX_DEG от направления ствола. Возвращает угол выстрела.
+ */
+function assistedAngle(state: TanksState, p: Tank, speed: number): number {
+  const t = state.elapsed;
+  const range = speed * p.stats.shellLife * WEATHER[state.weather].range;
+  let best: Tank | null = null, bestOff = Infinity;
+  for (const e of state.players) {
+    if (e === p || !e.alive || e.shieldUntil > t || isOut(state, e)) continue;
+    if (state.settings.mode === 'teams' && e.team === p.team) continue;
+    const d = Math.hypot(e.x - p.x, e.y - p.y);
+    if (d < 1 || d > range) continue;
+    let off = Math.atan2(e.y - p.y, e.x - p.x) - p.turret;
+    while (off > Math.PI) off -= 2 * Math.PI;
+    while (off < -Math.PI) off += 2 * Math.PI;
+    if (Math.abs(off) > AIM_ASSIST_DEG * Math.PI / 180 || Math.abs(off) >= bestOff) continue;
+    if (state.obstacles.some(o => segmentHitsAabb(p.x, p.y, e.x, e.y, o, SHELL_RADIUS))) continue;
+    best = e; bestOff = Math.abs(off);
+  }
+  if (!best) return p.turret;
+  // точка перехвата: две итерации уточнения времени полёта
+  let tt = Math.hypot(best.x - p.x, best.y - p.y) / speed;
+  for (let i = 0; i < 2; i++) tt = Math.hypot(best.x + best.vx * tt - p.x, best.y + best.vy * tt - p.y) / speed;
+  let want = Math.atan2(best.y + best.vy * tt - p.y, best.x + best.vx * tt - p.x) - p.turret;
+  while (want > Math.PI) want -= 2 * Math.PI;
+  while (want < -Math.PI) want += 2 * Math.PI;
+  const cap = AIM_ASSIST_MAX_DEG * Math.PI / 180;
+  return p.turret + Math.max(-cap, Math.min(cap, want));
+}
+
+/**
+ * Миномётный обстрел: серия из N зон отмечается предупреждением, через ARTILLERY_WARN_S по каждой
+ * бьёт — урон машинам без хозяина (никому не в зачёт) и ломким укрытиям. Зоны ставятся рядом с
+ * машинами, чтобы заставлять двигаться; первая серия — через ARTILLERY_FIRST_S после старта.
+ */
+function stepBarrage(state: TanksState, t: number, events: TanksEvent[]): void {
+  if (state.settings.artillery === 'off') return;
+  for (let i = state.barrage.length - 1; i >= 0; i--) {
+    const b = state.barrage[i];
+    if (t < b.at) continue;
+    state.barrage.splice(i, 1);
+    events.push({ type: 'barrage:boom', x: b.x, y: b.y, r: b.r });
+    for (const p of [...state.players]) {
+      if (!p.alive || Math.hypot(p.x - b.x, p.y - b.y) > b.r) continue;
+      applyDamage(state, p, ARTILLERY_DAMAGE * (1 - p.stats.armor), null, events, { x: p.x, y: p.y, zone: 'side', ricochet: false, kind: 'barrage' });
+    }
+    for (const o of [...state.obstacles]) {
+      if (o.hp < 0 || distPointAabb(b.x, b.y, o) > b.r) continue;
+      damageObstacle(state, o, 90, events);
+    }
+  }
+  if (state.barrage.length || t < state.nextBarrageAt) return;
+  const rate = ARTILLERY[state.settings.artillery];
+  const alive = state.players.filter(p => p.alive && p.shieldUntil < t);
+  const spots: BarrageSpot[] = [];
+  for (let i = 0; i < rate.count; i++) {
+    // первые попытки — рядом с машинами (чтобы заставлять двигаться), затем — любая свободная точка
+    for (let tries = 0; tries < 12; tries++) {
+      const a = alive.length ? alive[(i * 3 + tries) % alive.length] : null;
+      const near = !!a && tries < 6;
+      const x = near && a ? a.x + (nextRandom(state) - 0.5) * 320 : 180 + nextRandom(state) * (ARENA_W - 360);
+      const y = near && a ? a.y + (nextRandom(state) - 0.5) * 260 : 150 + nextRandom(state) * (ARENA_H - 300);
+      if (x < ARTILLERY_R || y < ARTILLERY_R || x > ARENA_W - ARTILLERY_R || y > ARENA_H - ARTILLERY_R) continue;
+      if (spots.some(sp => Math.hypot(sp.x - x, sp.y - y) < ARTILLERY_R * 1.6)) continue;
+      spots.push({ x, y, r: ARTILLERY_R, at: t + ARTILLERY_WARN_S + i * 0.25 });
+      break;
+    }
+  }
+  state.barrage = spots;
+  state.nextBarrageAt = t + rate.every * (0.8 + 0.4 * nextRandom(state));
+  if (spots.length) events.push({ type: 'barrage:warn', spots: spots.map(s => ({ x: s.x, y: s.y, r: s.r, in: Math.round(Math.max(0, s.at - t) * 10) / 10 })) });
 }
 
 /** урон снаряда по укрытиям */
@@ -1703,14 +1848,19 @@ function hitTurret(state: TanksState, s: Shell, tr: Turret, events: TanksEvent[]
   }
 }
 
-interface HitInfo { x: number; y: number; zone: HitZone; ricochet: boolean; kind: ShellKind | 'mine' | 'ram'; splash?: boolean; bounces?: number }
+interface HitInfo { x: number; y: number; zone: HitZone; ricochet: boolean; kind: ShellKind | 'mine' | 'ram' | 'barrage'; splash?: boolean; bounces?: number }
 
 function applyDamage(state: TanksState, p: Tank, dmg: number, attacker: Tank | null, events: TanksEvent[], info: HitInfo): void {
   const t = state.elapsed;
   if (!p.alive || dmg <= 0) return;
   p.hp -= dmg;
   p.flash = 0.18;
-  if (attacker) { attacker.score.damage += Math.min(dmg, Math.max(0, p.hp + dmg)); if (info.kind !== 'ram' && info.kind !== 'mine') attacker.score.hits++; }
+  if (attacker) {
+    const dealt = Math.min(dmg, Math.max(0, p.hp + dmg));
+    attacker.score.damage += dealt;
+    if (p.bot) attacker.score.botDamage += dealt;
+    if (info.kind !== 'ram' && info.kind !== 'mine' && info.kind !== 'barrage') attacker.score.hits++;
+  }
   events.push({ type: 'hit', ownerId: attacker?.userId ?? -1, targetId: p.userId, x: info.x, y: info.y, damage: Math.round(dmg * 10) / 10, zone: info.zone, ricochet: info.ricochet, kind: info.kind, splash: info.splash });
   if (p.hp <= 0) {
     const byTurret = info.kind === 'turret';
@@ -1727,6 +1877,7 @@ function applyDamage(state: TanksState, p: Tank, dmg: number, attacker: Tank | n
     const real = real0;
     if (real) {
       real.score.kills += killWeight;
+      if (p.bot) real.score.botKills += killWeight;
       real.score.streak++;
       real.score.bestStreak = Math.max(real.score.bestStreak, real.score.streak);
       if (info.kind === 'turret') real.score.turretKills++;

@@ -42,6 +42,8 @@ export interface GameModule {
 
   /** Проверка перед стартом: вернуть текст ошибки или null (например, «нужно чётное число игроков») */
   validateStart?(players: PlayerInfo[], options: Record<string, any>): string | null;
+  /** сколько всего участников матч получит при таком числе игроков (игроки + боты модуля) — по нему проверяется минимум */
+  participants?(humans: number, options: Record<string, any>): number;
   createState(players: PlayerInfo[], options: Record<string, any>): any;
   onAction(state: any, playerId: number, action: string, data: any): { state: any; events: GameEvent[] };
   onTick?(state: any, now: number): { state: any; events: GameEvent[] };

@@ -447,10 +447,11 @@ export function startMatch(roomId: number): void {
     ORDER BY rp.joined_at ASC
   `).all(roomId) as Array<{ user_id: number; nickname: string; avatar_item_id: number | null }>;
 
-  if (players.length < mod.minPlayers) throw new AppError('VALIDATION', `Нужно минимум ${mod.minPlayers} игроков`, 422);
-  if (players.length > mod.maxPlayers) throw new AppError('VALIDATION', `Максимум ${mod.maxPlayers} игроков`, 422);
-
   const options: Record<string, any> = room.settings_json ? JSON.parse(room.settings_json) : {};
+  // модуль может добавить к людям своих участников (боты) — минимум проверяем по общему числу машин
+  const humans = players.length;
+  if ((mod.participants?.(humans, options) ?? humans) < mod.minPlayers) throw new AppError('VALIDATION', `Нужно минимум ${mod.minPlayers} игроков${mod.participants ? ' (или добавьте ботов в настройках комнаты)' : ''}`, 422);
+  if (humans > mod.maxPlayers) throw new AppError('VALIDATION', `Максимум ${mod.maxPlayers} игроков`, 422);
   // Модуль может отказаться стартовать (например, «команды» с нечётным числом игроков)
   const why = mod.validateStart?.(players.map(p => ({ userId: p.user_id, nickname: p.nickname })), options);
   if (why) throw new AppError('VALIDATION', why, 422);
@@ -519,6 +520,8 @@ export function handleGameAction(
 
 /** Быстрый вход модуля реального времени (джойстик): сохранить намерение игрока без рассылки */
 export function handleGameInput(roomId: number, userId: number, input: unknown): boolean {
+  // вход принимается только от реальных пользователей (боты модуля пишут свой вход сами)
+  if (!Number.isInteger(userId) || userId <= 0) return false;
   const match = activeMatches.get(roomId);
   if (!match || match.paused) return false;
   const mod = gameModules.get(match.moduleId);

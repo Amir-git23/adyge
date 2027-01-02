@@ -268,6 +268,19 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
     case 'hill:move':
       fx.rings.push({ x: ev.x, y: ev.y, r: HILL_TARGET, max: 10, life: 0.8, color: '#fde68a' });
       sfx('beep', muted); break;
+    case 'barrage:warn':
+      sfx('beep', muted); break;
+    case 'barrage:boom': {
+      // миномётный удар: столб огня, пыль по кругу, ударная волна и встряска
+      for (let i = 0; i < 46; i++) {
+        const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 260, up = 120 + Math.random() * 260;
+        fx.parts.push({ x: ev.x + Math.cos(a) * Math.random() * ev.r * 0.5, y: ev.y + Math.sin(a) * Math.random() * ev.r * 0.5, vx: Math.cos(a) * v, vy: Math.sin(a) * v - up, life: 0.6 + Math.random() * 0.6, max: 1.2, size: 5 + Math.random() * 9, color: ['#ffb347', '#ff6b35', '#ffd166', '#6b7280', '#9ca3af'][i % 5], kind: i % 3 === 0 ? 'smoke' : 'fire' });
+      }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: ev.r, life: 0.55, color: '#f87171' });
+      fx.rings.push({ x: ev.x, y: ev.y, r: 10, max: ev.r * 0.6, life: 0.4, color: '#ffd166' });
+      fx.shake = Math.min(22, fx.shake + 12);
+      sfx('mine', muted); break;
+    }
     case 'hill:capture':
       fx.rings.push({ x: ev.x, y: ev.y, r: 30, max: 150, life: 0.7, color: '#fde68a' });
       fx.texts.push({ x: ev.x, y: ev.y - 60, life: 1.4, max: 1.4, text: 'ГОРА ВЗЯТА', color: '#fde68a' });
@@ -636,6 +649,7 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
         if (ev.type === 'kill') B('💥', ev.killerName ? `${ev.killerName}  ✕  ${ev.victimName}` : `${ev.victimName} — подорван`, ev.killerName ? '#facc15' : '#94a3b8');
         else if (ev.type === 'streak') B('🔥', `${ev.nickname}: ${ev.n} подряд${ev.n >= 5 ? '!' : ''} — на кураже`, ev.n >= 5 ? '#fb923c' : '#facc15');
         else if (ev.type === 'firstBlood') B('🩸', `Первая кровь — ${ev.nickname}`, '#f87171');
+        else if (ev.type === 'barrage:warn') B('💣', 'Миномётный обстрел — уходите из красных зон', '#f87171');
         else if (ev.type === 'leaderKill') B('👑', `${ev.nickname} снял лидера · ${ev.victimName}`, '#facc15');
         else if (ev.type === 'revenge') B('⚔️', `${ev.nickname} отомстил · ${ev.victimName}`, '#c084fc');
         else if (ev.type === 'finalMinute') B('⏱', 'Финальная минута — убийства ×2', '#fb923c');
@@ -763,6 +777,20 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
         ctx.fillStyle = m.armed ? `rgba(251,113,133,${0.4 + 0.6 * blink})` : `rgba(250,204,21,${0.4 + 0.6 * blink})`;
         ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
+      // миномётный обстрел: красные зоны с отсчётом — за 2,5 с нужно успеть уйти
+      for (const b of g.barrage || []) {
+        const k = 1 - Math.min(1, Math.max(0, b.in / 2.5));
+        ctx.save();
+        ctx.globalAlpha = 0.2 + 0.22 * k + 0.08 * Math.sin(now / 90);
+        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.5; ctx.fillStyle = '#fca5a5'; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.arc(b.x, b.y, b.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * k); ctx.closePath(); ctx.fill();
+        ctx.globalAlpha = 0.95; ctx.strokeStyle = '#f87171'; ctx.lineWidth = 3 / s; ctx.setLineDash([16 / s, 10 / s]);
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = `${Math.round(Math.max(14, 26 / s))}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillText(`💣 ${b.in.toFixed(1)}`, b.x + 2 / s, b.y + 2 / s);
+        ctx.fillStyle = '#fecaca'; ctx.fillText(`💣 ${b.in.toFixed(1)}`, b.x, b.y);
+        ctx.restore();
+      }
       // дымовые завесы: несколько мягких клубов, у краёв россыпь
       for (const sm of g.smokes || []) {
         const left = sm.until - (g.elapsed || 0), age = (g.elapsed || 0) - sm.bornAt;
@@ -847,7 +875,7 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
         ctx.font = `700 ${namePx}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         // баунти: корона над единоличным лидером; серия — огонёк с числом
         const leaderId = leaderOf(players, gameMode);
-        const label = p.nickname;
+        const label = p.bot ? `🤖 ${p.nickname}` : p.nickname;
         ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(label, pp.x + 1, pp.y - ny - 1);
         ctx.fillStyle = color; ctx.fillText(label, pp.x, pp.y - ny - 2);
         if (leaderId != null && p.id === leaderId) { ctx.font = `${Math.round(namePx * 0.9)}px ${CANVAS_FONT}`; ctx.fillText('👑', pp.x + label.length * namePx * 0.3 + 10 / s, pp.y - ny - 2); }
@@ -947,7 +975,7 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
           return (
             <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0', opacity: p.alive ? 1 : 0.55 }}>
               <span style={{ width: 10, height: 10, borderRadius: 3, background: tankColor(p, mode), boxShadow: p.id === leader?.id ? '0 0 10px #facc15' : 'none' }} />
-              <span style={{ flex: 1, fontWeight: 700, fontSize: 17, whiteSpace: 'nowrap' }} title={def?.name || p.tankId}>{p.id === leader?.id ? '👑 ' : ''}{p.nickname}</span>
+              <span style={{ flex: 1, fontWeight: 700, fontSize: 17, whiteSpace: 'nowrap' }} title={def?.name || p.tankId}>{p.id === leader?.id ? '👑 ' : ''}{p.bot ? '🤖 ' : ''}{p.nickname}</span>
               <span style={{ opacity: 0.7, fontSize: 13, width: 28, textAlign: 'right' }}>{pointsMode ? `${gameMode === 'koth' ? '⛰' : '◉'}${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆${p.armsLevel || 0}` : gameMode === 'ctf' ? `⚑${p.fc || 0}` : p.captures ? `⚑${p.captures}` : ''}</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 17, width: 56, textAlign: 'right' }}>{p.kills} / {p.deaths}{p.out ? ' · ✕' : p.flag ? ' ⚑' : ''}</span>
             </div>
@@ -988,7 +1016,7 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
             {players.slice(0, 8).map((p: any) => { const d = TANK_DESIGNS[p.tankId] || TANK_DESIGNS.aslan; return (
               <div key={p.id} style={{ display: 'grid', gridTemplateColumns: '10px 1fr', gap: 6, alignItems: 'baseline' }}>
                 <span style={{ width: 10, height: 10, borderRadius: 3, background: tankColor(p, mode), display: 'inline-block' }} />
-                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}><b>{p.nickname}</b> · {tankById(p.tankId)?.name || p.tankId} <span style={{ opacity: 0.6 }}>— {d.title.toLowerCase()}</span></span>
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}><b>{p.bot ? '🤖 ' : ''}{p.nickname}</b> · {tankById(p.tankId)?.name || p.tankId} <span style={{ opacity: 0.6 }}>— {d.title.toLowerCase()}</span></span>
               </div>
             ); })}
           </div>
@@ -1028,7 +1056,7 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
               {sorted.map((p: any, i: number) => (
                 <React.Fragment key={p.id}>
                   <span style={{ fontSize: 24 }}>{['🥇', '🥈', '🥉'][i] || `${i + 1}.`}</span>
-                  <span style={{ color: tankColor(p, mode), fontWeight: 800 }}>{p.nickname} <span style={{ opacity: 0.55, fontWeight: 400, fontSize: 14 }}>{tankById(p.tankId)?.name}</span></span>
+                  <span style={{ color: tankColor(p, mode), fontWeight: 800 }}>{p.bot ? '🤖 ' : ''}{p.nickname} <span style={{ opacity: 0.55, fontWeight: 400, fontSize: 14 }}>{tankById(p.tankId)?.name}</span></span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{pointsMode ? `${gameMode === 'koth' ? '⛰' : '◉'} ${Math.floor(p.points || 0)}` : gameMode === 'armsrace' ? `⬆ ${p.armsLevel || 0}` : gameMode === 'ctf' ? `⚑ ${p.fc || 0}` : p.kills}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.deaths}</span>
                   <span style={{ fontVariantNumeric: 'tabular-nums' }}>{p.dmg ?? 0}</span>

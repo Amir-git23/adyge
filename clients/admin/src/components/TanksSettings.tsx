@@ -8,7 +8,8 @@ import { mapSummary } from '../../../../shared/src/tanks/mapPreview';
 // ─── «Танки»: настройки комнаты (создание и лобби) ───────────────────────────────
 // Те же ключи, что читает mergeSettings в games/tanks/engine.ts.
 
-export const TANKS_FORM_DEFAULTS = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0, weather: 'auto', gameMode: 'deathmatch' };
+export const TANKS_FORM_DEFAULTS = { mode: 'ffa', durationS: 180, upgrades: 'full', powerups: true, mapId: 0, weather: 'auto', gameMode: 'deathmatch', bots: 0, artillery: 'rare' };
+const ARTILLERY_NAMES: Record<string, string> = { off: 'Выкл', rare: 'Редко — 2 зоны раз в 32 с', often: 'Часто — 4 зоны раз в 20 с' };
 const MODE_NAME: Record<string, string> = Object.fromEntries(GAME_MODES.map(g => [g.id, g.name]));
 const WEATHER_NAMES: Record<string, string> = { auto: 'Как на карте', clear: 'Ясно', rain: 'Дождь (скольжение)', fog: 'Туман (дальность −18 %)', night: 'Ночь (турели видят ближе)', snow: 'Снег (ход −10 %)' };
 export const TANK_MAPS = MAPS.map(m => m.name);
@@ -58,6 +59,18 @@ export function TanksSettingsFields({ form, set }: { form: Record<string, any>; 
       <label style={{ fontSize: 13, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}>
         <input type="checkbox" checked={!!form.powerups} onChange={e => set('powerups', e.target.checked)} /> Бонусы на поле (аптечка, ускорение, мины, дым, бронебойные и фугасные снаряды, ярость)
       </label>
+      <label style={{ fontSize: 13, fontWeight: 700 }}>🤖 Боты в бою
+        <select value={String(form.bots ?? 0)} onChange={e => set('bots', +e.target.value)} style={inp}>
+          {[0, 1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n === 0 ? 'Нет — только игроки' : `${n} ${n === 1 ? 'бот' : n < 5 ? 'бота' : 'ботов'}`}</option>)}
+        </select>
+        <span style={{ fontWeight: 500, opacity: 0.65, fontSize: 12 }}>Серверные машины без телефона: заполняют арену, если игроков мало. В командах добирают меньшую сторону; считать их за противников в наградах не будем.</span>
+      </label>
+      <label style={{ fontSize: 13, fontWeight: 700 }}>💣 Миномётный обстрел
+        <select value={form.artillery || 'off'} onChange={e => set('artillery', e.target.value)} style={inp}>
+          {Object.keys(ARTILLERY_NAMES).map(a => <option key={a} value={a}>{ARTILLERY_NAMES[a]}</option>)}
+        </select>
+        <span style={{ fontWeight: 500, opacity: 0.65, fontSize: 12 }}>По арене бьёт миномёт: зоны отмечаются за 2,5 с — успейте уйти. Заставляет двигаться и разбивает ящики.</span>
+      </label>
     </div>
   );
 }
@@ -71,6 +84,8 @@ export function tanksSummary(f: Record<string, any>): string {
     TANK_MAPS[f.mapId] || TANK_MAPS[0],
     WEATHER_NAMES[f.weather || 'auto'] ? (f.weather && f.weather !== 'auto' ? WEATHER_NAMES[f.weather].replace(/ \(.*\)/, '').toLowerCase() : 'погода по карте') : 'погода по карте',
     f.powerups ? 'с бонусами' : 'без бонусов',
+    ...(Number(f.bots) > 0 ? [`🤖 ботов: ${Number(f.bots)}`] : []),
+    ...(f.artillery && f.artillery !== 'off' ? [`💣 обстрел: ${f.artillery === 'often' ? 'часто' : 'редко'}`] : []),
   ].join(' · ');
 }
 

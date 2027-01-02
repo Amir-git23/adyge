@@ -60,8 +60,9 @@ export function distributeMatchRewards(
 
       // ─── Награды «Танков»: правило × показатель боя, нулевые не начисляются ───
       const n = (key: string): number => Math.max(0, statNum(s[key]));
-      pay('tanks_kill', n('kills'));
-      pay('tanks_damage', Math.floor(n('damage') / 100));
+      // боты не оплачиваются: только живые противники
+      pay('tanks_kill', n('kills') - n('botKills'));
+      pay('tanks_damage', Math.floor((n('damage') - n('botDamage')) / 100));
       pay('tanks_capture', n('captures'));
       pay('tanks_turret_kill', n('turretKills'));
       // Призовые места — не ничья и хватает соперников

@@ -1,6 +1,29 @@
 # Task 7 — «Танки»: аркада в реальном времени (телефон — джойстик, ТВ — экран) + гараж
 
-## Status: DONE (v4.1 — мгновенное управление и лёгкий телефон; v4.0 — команды из лобби, «Звенья 2×2 / 3×3», «Царь горы», «Захват флага», реакции во всех играх)
+## Status: DONE (v5.0 — боты, помощь прицеливания, миномётный обстрел; v4.1 — мгновенное управление; v4.0 — команды из лобби, «Звенья», «Царь горы», «Захват флага», реакции)
+
+## v5.0 (что добавлено)
+- **Боты**: `settings.bots` 0…6 (`botsCount`, `botSeeds`, `matchParticipants` — общий список для `validateStart` и
+  `createState`). Модуль: `participants(humans, options)` → менеджер проверяет минимум по общему числу машин
+  (`GameModule.participants?` в shared). Бот — тот же `Tank` с `bot: BotMind` (`games/tanks/bots.ts`), `userId`
+  отрицательный (`BOT_USER_ID_BASE − i`), ник — позывной из `BOT_NAMES`; машину берёт из каталога (не отключённые),
+  без улучшений. Вход пишет `botThink()` (10 Гц, из `step()`), случайность — только `nextRandom(state)` (seed).
+  В командах боты в конце списка → `resolveTeams` отдаёт их в меньшую команду.
+- `getResults` и `getMatchContext` **исключают ботов** (места — по всем машинам); в `stats` есть `botKills`, `botDamage`
+  (`score.botKills/botDamage` пишутся в `applyDamage`); `rewards.ts` платит `kills − botKills`, `damage − botDamage`.
+  `handleGameInput` не принимает `userId ≤ 0`. Публичная вьюха: `players[].bot`, `board[].bot`, `barrage[]`.
+- **Помощь прицеливания**: `AIM_ASSIST_DEG 5`, `AIM_ASSIST_MAX_DEG 30`, `assistedAngle()` в `fire()` — снаряд летит в
+  точку перехвата врага в конусе, если путь не закрыт укрытием; союзники и машины под защитой — не цели. Событие `fire`
+  несёт угол выстрела (не угол ствола).
+- **Миномётный обстрел**: `settings.artillery: 'off' | 'rare' | 'often'` (`ARTILLERY` 2/32 с и 4/20 с, `ARTILLERY_R 130`,
+  `ARTILLERY_WARN_S 2,5`, `ARTILLERY_DAMAGE 38`, первая серия на 14-й секунде боя). `state.barrage: BarrageSpot[]`,
+  `nextBarrageAt`; зоны ставятся рядом с машинами (первые 6 попыток), затем где угодно. События `barrage:warn { spots }`,
+  `barrage:boom { x, y, r }`; урон — `applyDamage(..., kind: 'barrage')` без атакующего; ломает укрытия (90 урона).
+- Клиенты: админка — «🤖 Боты в бою» и «💣 Миномётный обстрел» (по умолчанию в форме новых комнат: 0 ботов, обстрел
+  «редко»; в движке по умолчанию обстрел выключен — тесты стабильны), «Старт» разрешён при нехватке игроков, если
+  ботов хватает; телефон — боты в ростерах (🤖), чип «💣 обстрел через N — уходите!» и подсказка; ТВ — красные круги
+  с отсчётом и сектором, баннер, взрывы, 🤖 у ботов в подписях и таблице, «🤖 Ботов: N» в лобби.
+- Тесты: `test:tanks` 414 (+40), `test:tanks-server` 73 (+9: комната одного игрока с ботом, итоги без ботов).
 
 ## v4.1 (что изменено)
 - **Тик сервера 50 Гц**: `REALTIME_TICK_MS = 20` (manager), `realtime: { tickHz: 50, inputHz: 60 }`, `MAX_INPUT_RATE_HZ = 60`.
@@ -111,7 +134,7 @@
     свои снаряды пролетают свою турель; убийство турелью — в зачёт владельцу (`kill.byTurret`).
   - **Погода и зоны**: `WEATHER` (clear/rain/fog/night/snow: скорость, инерция «grip», дальность, дым, дальность
     турелей), `ZONE_FX` (water/mud/ice), настройка комнаты `weather: 'auto' | …`.
-- `games/tanks/index.ts` — GameModule (v4.1.0): `realtime {tickHz: 50, inputHz: 60}`, `loadouts: 'tanks'`,
+- `games/tanks/index.ts` — GameModule (v5.0.0): `realtime {tickHz: 50, inputHz: 60}`, `loadouts: 'tanks'`, `participants`,
   `settingsSchema` (включая `weather`), `getPublicView` (игроки с guard/rage/dash/sniper/ammo/captures, снаряды с
   `kind`/`bounces`, `obstacles`, `obstaclesVersion`, `zones`, `weather`, `turrets`, `mines`, `smokes`),
   `getPrivateView` (`tank.ability`, `tank.ammo`, `mines`, `smokes`, `deployReadyIn`, `board[].c`), `getResults`
