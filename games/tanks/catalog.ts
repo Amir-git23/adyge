@@ -46,6 +46,8 @@ export interface TankDef {
   order: number;
   /** отключён ведущим — нельзя купить и выбрать */
   disabled?: boolean;
+  /** способность, отличная от классовой (у машин v5.1 своя) */
+  ability?: AbilityKind;
 }
 
 export type UpgradeLine = 'engine' | 'armor' | 'gun' | 'reload';
@@ -91,6 +93,27 @@ export const TANK_CATALOG: TankDef[] = [
     description: 'Осадная машина: сокрушительный урон, самые медленные снаряд и перезарядка.',
     stats: { hp: 140, speed: 105, armor: 0.25, damage: 60, reload: 2.8, shellSpeed: 440, shellLife: 1.6, turnRate: 2.8, turretTurn: 4, radius: 48 },
   },
+  {
+    // v5.1: машины с собственными способностями
+    id: 'kometa', name: 'Комета', class: 'td', order: 7, price: 1100, ability: 'missile',
+    description: 'Ракетная машина: выпускает самонаводящуюся ракету — она догоняет цель, но её можно сбить дымом или перехитрить.',
+    stats: { hp: 95, speed: 170, armor: 0.14, damage: 34, reload: 1.3, shellSpeed: 560, shellLife: 1.3, turnRate: 4, turretTurn: 6, radius: 38 },
+  },
+  {
+    id: 'vulkan', name: 'Вулкан', class: 'heavy', order: 8, price: 1500, ability: 'mortar',
+    description: 'Миномётная батарея: накрывает три точки за укрытиями — стены от залпа не спасают.',
+    stats: { hp: 140, speed: 112, armor: 0.26, damage: 43, reload: 2.1, shellSpeed: 470, shellLife: 1.55, turnRate: 3, turretTurn: 4.2, radius: 47 },
+  },
+  {
+    id: 'iskra', name: 'Искра', class: 'light', order: 9, price: 1000, ability: 'jam',
+    description: 'Разведчик-связист: импульс ЭМИ отключает орудия всех врагов рядом на две секунды.',
+    stats: { hp: 90, speed: 205, armor: 0.1, damage: 24, reload: 0.9, shellSpeed: 590, shellLife: 1.15, turnRate: 5.6, turretTurn: 7.5, radius: 37 },
+  },
+  {
+    id: 'val', name: 'Вал', class: 'heavy', order: 10, price: 1400, ability: 'fort',
+    description: 'Инженерная машина: мгновенно насыпает мешки с песком перед собой — укрытие там, где нужно.',
+    stats: { hp: 150, speed: 118, armor: 0.28, damage: 30, reload: 1.55, shellSpeed: 510, shellLife: 1.2, turnRate: 3.2, turretTurn: 4.6, radius: 47 },
+  },
 ];
 
 export const CLASS_NAMES: Record<TankClass, string> = { light: 'Лёгкий', medium: 'Средний', heavy: 'Тяжёлый', td: 'Истребитель' };
@@ -99,7 +122,7 @@ export const CLASS_NAMES: Record<TankClass, string> = { light: 'Лёгкий', m
 // У каждого класса одна активная способность (кнопка на телефоне, перезарядка — в секундах).
 // Числа эффекта — в engine.ts (ABILITY_PARAMS), здесь — название, описание и кулдаун.
 
-export type AbilityKind = 'dash' | 'adrenaline' | 'guard' | 'sniper';
+export type AbilityKind = 'dash' | 'adrenaline' | 'guard' | 'sniper' | 'missile' | 'mortar' | 'jam' | 'fort';
 
 export interface AbilityDef {
   kind: AbilityKind;
@@ -113,15 +136,31 @@ export interface AbilityDef {
   icon: string;
 }
 
+export const ABILITIES: Record<AbilityKind, AbilityDef> = {
+  dash: { kind: 'dash', name: 'Рывок', short: 'рывок', icon: '»', description: '0,4 с скорость ×3 в направлении хода: уйти из-под огня или сократить дистанцию', cooldown: 9 },
+  adrenaline: { kind: 'adrenaline', name: 'Адреналин', short: 'адреналин', icon: '⚡', description: '4 с перезарядка вдвое быстрее — выигрывает дуэль в упор', cooldown: 10 },
+  guard: { kind: 'guard', name: 'Щит', short: 'щит', icon: '🛡', description: '3 с получает только 40 % урона: дожать под огнём или дойти до укрытия', cooldown: 12 },
+  sniper: { kind: 'sniper', name: 'Снайперский выстрел', short: 'снайпер', icon: '◎', description: 'следующий выстрел быстрее, пробивает броню, урон растёт с дистанцией (×1,2 … ×2)', cooldown: 9 },
+  // v5.1 — собственные способности новых машин
+  missile: { kind: 'missile', name: 'Самонаводящаяся ракета', short: 'ракета', icon: '🚀', description: 'пускает ракету во врага по курсу ствола (в секторе 140°): она догоняет цель, теряет её в дыму и взрывается — 48 урона напрямую, половина рядом', cooldown: 9 },
+  mortar: { kind: 'mortar', name: 'Миномётный залп', short: 'залп', icon: '💣', description: 'три снаряда падают на 460 ед. впереди по курсу ствола — через укрытия; отметки видны 1,1 с, успей уйти', cooldown: 12 },
+  jam: { kind: 'jam', name: 'ЭМИ-импульс', short: 'ЭМИ', icon: '⛔', description: 'отключает орудия всех врагов в радиусе 280 ед. на 2,2 с — можно прорваться или уйти', cooldown: 11 },
+  fort: { kind: 'fort', name: 'Блиндаж', short: 'блиндаж', icon: '🧱', description: 'мгновенно насыпает стену из мешков с песком перед машиной (170 ед.) — укрытие там, где нужно; ломается огнём', cooldown: 16 },
+};
+
+/** классовые способности (у машин без своей) */
 export const CLASS_ABILITY: Record<TankClass, AbilityDef> = {
-  light: { kind: 'dash', name: 'Рывок', short: 'рывок', icon: '»', description: '0,4 с скорость ×3 в направлении хода: уйти из-под огня или сократить дистанцию', cooldown: 8 },
-  medium: { kind: 'adrenaline', name: 'Адреналин', short: 'адреналин', icon: '⚡', description: '4 с перезарядка вдвое быстрее — выигрывает дуэль в упор', cooldown: 10 },
-  heavy: { kind: 'guard', name: 'Щит', short: 'щит', icon: '🛡', description: '3 с получает только 40 % урона: дожать под огнём или дойти до укрытия', cooldown: 12 },
-  td: { kind: 'sniper', name: 'Снайперский выстрел', short: 'снайпер', icon: '◎', description: 'следующий выстрел быстрее, пробивает броню, урон растёт с дистанцией (×1,2 … ×2)', cooldown: 9 },
+  light: ABILITIES.dash, medium: ABILITIES.adrenaline, heavy: ABILITIES.guard, td: ABILITIES.sniper,
 };
 
 export function abilityOfClass(cls: TankClass | string | undefined): AbilityDef {
   return CLASS_ABILITY[(cls as TankClass)] || CLASS_ABILITY.medium;
+}
+
+/** способность конкретной машины: своя, если объявлена, иначе классовая */
+export function abilityOfTank(def: { class: TankClass; ability?: AbilityKind } | string | undefined): AbilityDef {
+  if (!def || typeof def === 'string') return abilityOfClass(def as string | undefined);
+  return (def.ability && ABILITIES[def.ability]) || abilityOfClass(def.class);
 }
 
 export type Upgrades = Record<UpgradeLine, number>;

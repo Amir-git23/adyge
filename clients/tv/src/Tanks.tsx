@@ -7,7 +7,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { tanksFeed, RENDER_DELAY_MS, type Snap } from './tanksFeed';
 import { ARENA_W, ARENA_H, POWERUP_INFO, TURRET_RADIUS, TURRET_HP, WEATHER, ZONE_FX, GAME_MODES, isPointsMode, FLAG_BASES, HILL_TARGET, CTF_TARGET, type TanksEvent } from '../../../games/tanks/engine';
-import { tankById, CLASS_NAMES, CLASS_ABILITY } from '../../../games/tanks/catalog';
+import { tankById, CLASS_NAMES, ABILITIES } from '../../../games/tanks/catalog';
 import { mapSummary } from '../../../shared/src/tanks/mapPreview';
 import { paintArena, drawTurretPad, mapTheme, mapLights, withAlpha, SCENE, MARGIN_X, MARGIN_Y, type MapLight } from '../../../shared/src/tanks/mapArt';
 import { drawTankModel, drawTankShadow, TANK_DESIGNS } from '../../../shared/src/tanks/models';
@@ -136,6 +136,9 @@ interface Ambient { x: number; y: number; vx: number; vy: number; s: number; a: 
 interface TrackMark { x: number; y: number; a: number; life: number }
 interface Fx { parts: P[]; rings: Ring[]; shake: number; flashes: Map<number, number>; texts: DmgText[]; lastSmoke: Map<number, number>; ambient: Ambient[]; ambientKind: string; tracks: TrackMark[]; lastTrack: Map<number, { x: number; y: number }> }
 
+/** радиусы эффектов из движка (совпадают с MISSILE_SPLASH_R / MORTAR_R) */
+const E_MISSILE_SPLASH = 90, E_MORTAR_R = 80;
+
 function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
   switch (ev.type) {
     case 'fire': {
@@ -169,8 +172,8 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
       sfx('break', muted); break;
     }
     case 'ability': {
-      const ab = Object.values(CLASS_ABILITY).find(a => a.kind === ev.kind);
-      const col = ev.kind === 'dash' ? '#a5f3fc' : ev.kind === 'guard' ? '#f59e0b' : ev.kind === 'sniper' ? '#fde68a' : '#c084fc';
+      const ab = ABILITIES[(ev as any).kind as keyof typeof ABILITIES];
+      const col = ev.kind === 'dash' ? '#a5f3fc' : ev.kind === 'guard' ? '#f59e0b' : ev.kind === 'sniper' ? '#fde68a' : (ev as any).kind === 'missile' ? '#f87171' : (ev as any).kind === 'mortar' ? '#fb923c' : (ev as any).kind === 'jam' ? '#38bdf8' : (ev as any).kind === 'fort' ? '#d6b36a' : '#c084fc';
       fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: 90, life: 0.5, color: col });
       fx.texts.push({ x: ev.x, y: ev.y - 60, life: 1.1, max: 1.1, text: (ab?.name || '').toUpperCase(), color: col });
       sfx('ability', muted); break;
@@ -270,6 +273,31 @@ function onEvent(fx: Fx, ev: TanksEvent, mode: string, muted: boolean): void {
       sfx('beep', muted); break;
     case 'barrage:warn':
       sfx('beep', muted); break;
+    case 'missile:launch':
+      // пуск: облако дыма позади машины
+      for (let i = 0; i < 16; i++) { const a = (ev as any).angle + Math.PI + (Math.random() - 0.5) * 0.9, v = 60 + Math.random() * 120; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.4, max: 0.9, size: 6 + Math.random() * 6, color: '#cbd5e1', kind: 'smoke' }); }
+      sfx('fire', muted); break;
+    case 'missile:hit':
+      for (let i = 0; i < 40; i++) { const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 300; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.6, max: 1.1, size: 5 + Math.random() * 8, color: ['#f87171', '#fb923c', '#ffd166', '#94a3b8'][i % 4], kind: i % 3 === 0 ? 'smoke' : 'fire' }); }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 10, max: E_MISSILE_SPLASH, life: 0.5, color: '#f87171' });
+      fx.shake = Math.min(20, fx.shake + 11);
+      sfx('mine', muted); break;
+    case 'mortar:fire':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 30, max: 70, life: 0.4, color: '#fb923c' });
+      fx.shake = Math.min(14, fx.shake + 5);
+      sfx('fire', muted); break;
+    case 'mortar:boom':
+      for (let i = 0; i < 26; i++) { const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 220; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + Math.random() * 0.5, max: 1, size: 5 + Math.random() * 7, color: ['#fb923c', '#ffd166', '#a8a29e', '#78716c'][i % 4], kind: i % 3 === 0 ? 'smoke' : 'fire' }); }
+      fx.rings.push({ x: ev.x, y: ev.y, r: 10, max: E_MORTAR_R, life: 0.45, color: '#fb923c' });
+      fx.shake = Math.min(16, fx.shake + 7);
+      sfx('mine', muted); break;
+    case 'jam':
+      fx.rings.push({ x: ev.x, y: ev.y, r: 20, max: (ev as any).r, life: 0.6, color: '#38bdf8' });
+      for (let i = 0; i < 24; i++) { const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 200; fx.parts.push({ x: ev.x, y: ev.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.4 + Math.random() * 0.3, max: 0.7, size: 3 + Math.random() * 3, color: i % 2 ? '#38bdf8' : '#e0f2fe', kind: 'spark' }); }
+      sfx('ability', muted); break;
+    case 'fort':
+      for (let i = 0; i < 20; i++) { fx.parts.push({ x: (ev as any).x + Math.random() * (ev as any).w, y: (ev as any).y + Math.random() * (ev as any).h, vx: (Math.random() - 0.5) * 60, vy: -20 - Math.random() * 40, life: 0.6, max: 0.6, size: 6 + Math.random() * 5, color: '#d6b36a', kind: 'smoke' }); }
+      sfx('break', muted); break;
     case 'barrage:boom': {
       // миномётный удар: столб огня, пыль по кругу, ударная волна и встряска
       for (let i = 0; i < 46; i++) {
@@ -777,6 +805,33 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
         ctx.fillStyle = m.armed ? `rgba(251,113,133,${0.4 + 0.6 * blink})` : `rgba(250,204,21,${0.4 + 0.6 * blink})`;
         ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
+      // залп «Вулкана»: жёлтые отметки падения с отсчётом
+      for (const m of g.mortars || []) {
+        ctx.save();
+        ctx.globalAlpha = 0.22 + 0.1 * Math.sin(now / 80);
+        ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.arc(m.x, m.y, 80, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 0.95; ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 2.5 / s; ctx.setLineDash([10 / s, 8 / s]);
+        ctx.beginPath(); ctx.arc(m.x, m.y, 80, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = `${Math.round(Math.max(12, 22 / s))}px ${CANVAS_FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(`💥 ${m.in.toFixed(1)}`, m.x + 2 / s, m.y + 2 / s);
+        ctx.fillStyle = '#fef3c7'; ctx.fillText(`💥 ${m.in.toFixed(1)}`, m.x, m.y);
+        ctx.restore();
+      }
+      // самонаводящиеся ракеты: корпус, пламя и дымный след; пунктир — захваченная цель
+      for (const ms of g.missiles || []) {
+        const tx = ms.x - Math.cos(ms.angle) * 14, ty = ms.y - Math.sin(ms.angle) * 14;
+        if (Math.random() < 0.6) fx.parts.push({ x: tx, y: ty, vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.5) * 30, life: 0.5, max: 0.5, size: 5 + Math.random() * 4, color: '#cbd5e1', kind: 'smoke' });
+        const tgt = (g.players || []).find((q: any) => q.id === ms.targetId);
+        if (tgt) { ctx.save(); ctx.globalAlpha = 0.5; ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2 / s; ctx.setLineDash([6 / s, 8 / s]); ctx.beginPath(); ctx.moveTo(ms.x, ms.y); ctx.lineTo(tgt.x, tgt.y); ctx.stroke(); ctx.setLineDash([]); ctx.restore(); }
+        // ракета крупнее снаряда: её видно издалека — за ней следит весь зал
+        const k = Math.max(1.5, 1 / s * 0.9);
+        ctx.save(); ctx.translate(ms.x, ms.y); ctx.rotate(ms.angle); ctx.scale(k, k);
+        ctx.fillStyle = 'rgba(248,113,113,0.35)'; ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fecaca'; ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-6, -7); ctx.lineTo(-10, 0); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#b91c1c'; ctx.fillRect(-6, -3.5, 12, 7);
+        ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(-26 - Math.random() * 10, 0); ctx.lineTo(-12, -5); ctx.lineTo(-9, 0); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
       // миномётный обстрел: красные зоны с отсчётом — за 2,5 с нужно успеть уйти
       for (const b of g.barrage || []) {
         const k = 1 - Math.min(1, Math.max(0, b.in / 2.5));
@@ -876,6 +931,7 @@ export function TanksTvScreen({ room, sfxMuted, emotes }: { room: any; sfxMuted:
         // баунти: корона над единоличным лидером; серия — огонёк с числом
         const leaderId = leaderOf(players, gameMode);
         const label = p.bot ? `🤖 ${p.nickname}` : p.nickname;
+        if (p.jam > 0) { ctx.font = `${Math.round(namePx * 0.9)}px ${CANVAS_FONT}`; ctx.fillStyle = '#38bdf8'; ctx.fillText('⛔ ЭМИ', pp.x, pp.y - ny - 2 - namePx * 1.1); }
         ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(label, pp.x + 1, pp.y - ny - 1);
         ctx.fillStyle = color; ctx.fillText(label, pp.x, pp.y - ny - 2);
         if (leaderId != null && p.id === leaderId) { ctx.font = `${Math.round(namePx * 0.9)}px ${CANVAS_FONT}`; ctx.fillText('👑', pp.x + label.length * namePx * 0.3 + 10 / s, pp.y - ny - 2); }

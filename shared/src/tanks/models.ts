@@ -31,6 +31,11 @@ export const TANK_DESIGNS: Record<string, TankDesign> = {
   shtorm: { id: 'shtorm', title: 'Гроза флангов', feature: 'Молния на бортах, рваные экраны и топливные баки', accent: '#c084fc', house: '#4b589b' },
   sokol: { id: 'sokol', title: 'Бьёт без промаха', feature: 'Длинная снайперская пушка и соколиный клюв', accent: '#fde68a', house: '#676c76' },
   nart: { id: 'nart', title: 'Герой эпоса', feature: 'Круглый щит на башне и зелёное знамя', accent: '#f59e0b', house: '#7c5330' },
+  // v5.1
+  kometa: { id: 'kometa', title: 'Ракета на ходу', feature: 'Пусковая труба вместо пушки и красные полосы', accent: '#f87171', house: '#5b4a5a' },
+  vulkan: { id: 'vulkan', title: 'Залп из-за холма', feature: 'Миномётная плита на корме и пороховые бочки', accent: '#fb923c', house: '#6b4a2e' },
+  iskra: { id: 'iskra', title: 'Слепит и глушит', feature: 'Антенны ЭМИ и молнии на бортах', accent: '#38bdf8', house: '#2f5d7c' },
+  val: { id: 'val', title: 'Стена в поле', feature: 'Мешки с песком на бортах и отвал', accent: '#d6b36a', house: '#6e6a4a' },
   grom: { id: 'grom', title: 'Удар с небес', feature: 'Громовые кольца и осадная гаубица', accent: '#fb7185', house: '#5e3d48' },
 };
 
@@ -435,7 +440,7 @@ const grom: Hull = (ctx, r, c, d, o, rot) => {
   };
 };
 
-const MODELS: Record<string, Hull> = { aslan, veter, shtorm, sokol, nart, grom };
+const MODELS: Record<string, Hull> = { aslan, veter, shtorm, sokol, nart, grom, kometa: shtorm, vulkan: grom, iskra: veter, val: nart };
 
 /**
  * Рисует машину с центром в (0, 0) текущей системы координат. `r` — радиус машины

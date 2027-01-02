@@ -45,7 +45,7 @@ const fakeCanvas = (w = 640, h = 360) => ({ width: w, height: h, getContext: () 
 
 console.log('== Карты: сцена целиком ==');
 {
-  ok('в каталоге восемь карт с разными именами', E.MAPS.length === 8 && new Set(E.MAPS.map(m => m.name)).size === 8, E.MAPS.map(m => m.name));
+  ok('в каталоге одиннадцать карт с разными именами', E.MAPS.length === 11 && new Set(E.MAPS.map(m => m.name)).size === 11, E.MAPS.map(m => m.name));
   ok('у каждой карты есть тема и строка-настроение', E.MAPS.every(m => !!A.MAP_PALETTES[m.theme] && m.tagline.length > 10));
   const kinds = new Set(['wall', 'rock', 'building', 'stall', 'house', 'tower', 'fence', 'hay', 'ice', 'boulder', 'crate', 'sandbag', 'steel']);
   ok('у каждого препятствия указан допустимый вид', E.MAPS.every(m => m.obstacles.every(o => kinds.has(o.kind || 'wall'))));

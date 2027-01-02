@@ -2,6 +2,30 @@
 
 ## Status: DONE (v5.0 — боты, помощь прицеливания, миномётный обстрел; v4.1 — мгновенное управление; v4.0 — команды из лобби, «Звенья», «Царь горы», «Захват флага», реакции)
 
+## v5.1 (что добавлено)
+- **Способность на машину**: `TankDef.ability?: AbilityKind`, `ABILITIES: Record<AbilityKind, AbilityDef>` (все 8),
+  `abilityOfTank(def)` (своя, иначе `CLASS_ABILITY[def.class]`). У танка `abilityKind` (из каталога при создании),
+  `useAbility` читает `ABILITIES[p.abilityKind]`. Клиенты показывают `abilityOfTank`, не `CLASS_ABILITY`.
+- Новые машины (цены/статы в каталоге, индекс силы 55…56): `kometa` (missile), `vulkan` (mortar), `iskra` (jam),
+  `val` (fort). Корпуса для новых id берут существующие модели (`MODELS`: kometa→shtorm, vulkan→grom, iskra→veter,
+  val→nart) со своими цветами в `TANK_DESIGNS`.
+- **Ракета**: `state.missiles: Missile[]` (`MISSILE_SPEED 400`, `MISSILE_TURN 3.2`, life 3,2 с из `ABILITY_PARAMS.missile.duration`,
+  урон 48 напрямую / 50 % в радиусе 90). Цель при пуске — враг в секторе ±70° от ствола (`MISSILE_LOCK_CONE`) не дальше 800
+  с прямой дорогой и **не в дыму**; в полёте теряет цель в дыму/при гибели и перезахватывает ближайшего врага в 320 ед.
+  (тоже не в дыму). Взрыв от машины, препятствия, края или по истечении жизни; ломает укрытия (60). События
+  `missile:launch { ownerId, x, y, angle, targetId }`, `missile:hit`. Вьюхи: `missiles[]`, приватная `incoming` (за мной летит).
+- **Залп**: `state.mortars: MortarShell[]` — 3 точки на `MORTAR_DISTANCE 460` по курсу, боковые ±`MORTAR_SPREAD 150`,
+  падение через 1,1 с (боковые +0,15 с): урон 36 × (1 − броня) в радиусе 80, укрытиям 70. События `mortar:fire`, `mortar:boom`.
+  Вьюха: `mortars[] { x, y, in }`.
+- **ЭМИ**: враги в радиусе 280 получают `jamUntil = t + 2,2`; `fire()` молчит, пока `jamUntil > t`. Событие `jam { userId, x, y, r }`.
+  Вьюха: `players[].jam`, приватная `tank.ability.jam`.
+- **Блиндаж**: `fortPlacement()` — стена `sandbag` 170 × 36 перед машиной по ближайшей из четырёх сторон; если место
+  занято (укрытие, другая машина, край арены) — способность не тратится. `obstaclesVersion++`, событие `fort { x, y, w, h }`.
+- Боты пользуются новыми способностями по обстановке (`p.abilityKind`). Помощь прицеливания на ракеты не действует.
+- **Карты** 8 «Порт» (steel, дождь, вода/грязь), 9 «Ледник» (snow, лёд), 10 «Аэродром» (plaza, ночь, вышка в центре).
+  `pickHills` теперь собирает симметричные группы целиком (раньше набор мог остаться наполовину зеркальным).
+- Тесты: `test:tanks` 465 (+24), карты — 11 в обоих наборах.
+
 ## v5.0 (что добавлено)
 - **Боты**: `settings.bots` 0…6 (`botsCount`, `botSeeds`, `matchParticipants` — общий список для `validateStart` и
   `createState`). Модуль: `participants(humans, options)` → менеджер проверяет минимум по общему числу машин

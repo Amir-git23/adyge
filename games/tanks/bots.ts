@@ -9,7 +9,6 @@
  * ставит мины и дым. «Застряв» (меньше 12 ед за 0,8 с), разворачивается в случайную сторону.
  */
 import { ARENA_W, ARENA_H, WEATHER, FLAG_BASES, segmentHitsAabb, isOut, nextRandom, type TanksState, type Tank } from './engine.ts';
-import { abilityOfClass } from './catalog.ts';
 
 export const BOT_MAX = 6;
 /** позывные ботов — по порядку добавления */
@@ -186,12 +185,17 @@ export function botThink(state: TanksState, p: Tank, t: number): void {
   // ── способность по обстановке (одно нажатие — сбросится на следующем решении)
   const use = p.abilityReadyAt <= t;
   const close = !!target && td < 420;
-  const kind = abilityOfClass(p.cls).kind;
+  const kind = p.abilityKind;
   p.input.ability = !!(use && (
     (kind === 'guard' && hpFrac < 0.6 && close) ||
     (kind === 'adrenaline' && hpFrac < 0.55 && close) ||
     (kind === 'sniper' && close && td > 320 && pathClear(state, p.x, p.y, target!.x, target!.y, 12)) ||
-    (kind === 'dash' && ((hpFrac < 0.4 && close && td < 300) || (!target && gd > 600 && nextRandom(state) < 0.2)))
+    (kind === 'dash' && ((hpFrac < 0.4 && close && td < 300) || (!target && gd > 600 && nextRandom(state) < 0.2))) ||
+    // ракета — в видимого врага не дальше 650; залп — по цели на средней дистанции; ЭМИ — в упор; блиндаж — под огнём на открытом месте
+    (kind === 'missile' && close && td < 650 && pathClear(state, p.x, p.y, target!.x, target!.y, 12)) ||
+    (kind === 'mortar' && close && td > 260 && td < 560) ||
+    (kind === 'jam' && close && td < 240) ||
+    (kind === 'fort' && close && hpFrac < 0.7 && td > 300)
   ));
   // отступая — мина; сильно битый — дымовая завеса
   const dropReady = p.deployReadyAt <= t;

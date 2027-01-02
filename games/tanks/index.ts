@@ -11,7 +11,7 @@ import {
   parseTeamPrefs, resolveTeams, teamsBalanced, isOut, HILL_CAPTURE_S, HILL_TARGET, CTF_TARGET,
   type TanksState, type TanksEvent, type Tank, type Mode, type UpgradesMode, type GameMode,
 } from './engine.ts';
-import { normalizeLoadout, abilityOfClass, type TankDef, type Loadout } from './catalog.ts';
+import { normalizeLoadout, abilityOfTank, ABILITIES, type TankDef, type Loadout } from './catalog.ts';
 
 export type { TanksState, TanksEvent } from './engine.ts';
 
@@ -23,7 +23,7 @@ const WEATHER_OPTIONS = [
 const MOD: GameModule = {
   id: 'tanks',
   name: 'Танки',
-  version: '5.0.0',
+  version: '5.1.0',
   minPlayers: 2,
   maxPlayers: 8,
 
@@ -137,8 +137,11 @@ const MOD: GameModule = {
       flagTarget: state.gameMode === 'ctf' ? CTF_TARGET : null,
       // миномётный обстрел: отмеченные зоны и сколько секунд до удара
       barrage: state.barrage.map(b => ({ x: r1(b.x), y: r1(b.y), r: b.r, in: r1(Math.max(0, b.at - t)) })),
+      // самонаводящиеся ракеты и точки падения залпа «Вулкана»
+      missiles: state.missiles.map(m => ({ id: m.id, ownerId: m.ownerId, x: r1(m.x), y: r1(m.y), angle: r1(m.angle), targetId: m.targetId })),
+      mortars: state.mortars.map(m => ({ id: m.id, x: r1(m.x), y: r1(m.y), in: r1(Math.max(0, m.at - t)) })),
       winReason: state.winReason,
-      players: state.players.map(p => ({ ...publicTank(p, t), bot: !!p.bot, flag: state.flags.find(f => f.carrierId === p.id)?.team ?? null, out: isOut(state, p), fc: p.score.flagCaptures, fr: p.score.flagReturns })),
+      players: state.players.map(p => ({ ...publicTank(p, t), bot: !!p.bot, flag: state.flags.find(f => f.carrierId === p.id)?.team ?? null, out: isOut(state, p), fc: p.score.flagCaptures, fr: p.score.flagReturns, jam: r1(Math.max(0, p.jamUntil - t)) })),
       shells: state.shells.map(s => ({ id: s.id, ownerId: s.ownerId, x: r1(s.x), y: r1(s.y), vx: s.vx, vy: s.vy, life: s.life, kind: s.kind, bounces: s.bounces })),
       powerups: state.powerups.map(p => ({ id: p.id, kind: p.kind, x: r1(p.x), y: r1(p.y) })),
       mines: state.mines.map(m => ({ id: m.id, ownerId: m.ownerId, x: r1(m.x), y: r1(m.y), armed: t - m.placedAt >= 1 })),
@@ -158,7 +161,7 @@ const MOD: GameModule = {
   getPrivateView(state: TanksState, playerId: number) {
     const me = state.players.find(p => p.userId === playerId);
     const t = state.elapsed;
-    const ab = me ? abilityOfClass(me.cls) : null;
+    const ab = me ? ABILITIES[me.abilityKind] : null;
     return {
       game: 'tanks',
       you: me ? me.id : null,
@@ -181,12 +184,15 @@ const MOD: GameModule = {
       flagTarget: state.gameMode === 'ctf' ? CTF_TARGET : null,
       teamRespawns: state.teamRespawns ? { ...state.teamRespawns } : null,
       barrage: state.barrage.map(b => ({ x: r1(b.x), y: r1(b.y), r: b.r, in: r1(Math.max(0, b.at - t)) })),
+      mortars: state.mortars.map(m => ({ id: m.id, x: r1(m.x), y: r1(m.y), in: r1(Math.max(0, m.at - t)) })),
+      // за моей машиной летит ракета — на телефоне предупреждение
+      incoming: state.missiles.some(m => m.targetId === me?.id && m.ownerId !== me?.id) ? 1 : 0,
       // свой танк — целиком (для полоски HP, перезарядки, отсчёта возрождения)
       tank: me ? {
         ...publicTank(me, t), respawnIn: me.alive || isOut(state, me) ? 0 : Math.max(0, me.respawnAt - t), out: isOut(state, me), carrying: state.flags.find(f => f.carrierId === me.id)?.team ?? null, fc: me.score.flagCaptures, reload: me.reloadLeft, reloadTotal: me.stats.reload,
         ammo: { sel: me.ammoSel, ap: me.ammo.ap, he: me.ammo.he }, mines: me.mines, smokes: me.smokes,
         deployReadyIn: Math.max(0, me.deployReadyAt - t),
-        ability: ab ? { kind: ab.kind, name: ab.name, short: ab.short, icon: ab.icon, cooldown: ab.cooldown, readyIn: Math.max(0, me.abilityReadyAt - t), activeUntil: abilityActiveUntil(me) } : null,
+        ability: ab ? { kind: ab.kind, name: ab.name, short: ab.short, icon: ab.icon, cooldown: ab.cooldown, readyIn: Math.max(0, me.abilityReadyAt - t), activeUntil: abilityActiveUntil(me), jam: r1(Math.max(0, me.jamUntil - t)) } : null,
       } : null,
       // таблица — компактно
       board: state.players.map(p => ({ id: p.id, n: p.nickname, bot: !!p.bot, team: p.team, k: p.score.kills, d: p.score.deaths, hp: Math.max(0, Math.round(p.hp)), c: p.score.captures, pts: Math.floor(p.score.points), lvl: p.armsLevel, fc: p.score.flagCaptures })),
@@ -236,7 +242,7 @@ function abilityActiveUntil(p: Tank): number {
 /** Показатели игрока для итогов: экономика, награды и достижения читают именно эти поля */
 function resultStats(state: TanksState, p: Tank, row: ReturnType<typeof standings>[number]) {
   return {
-    kills: row.kills, deaths: row.deaths, damage: row.damage, accuracy: Math.round(row.accuracy * 100), botKills: p.score.botKills, botDamage: Math.round(p.score.botDamage),
+    kills: row.kills, deaths: row.deaths, damage: row.damage, accuracy: Math.round(row.accuracy * 100), botKills: p.score.botKills, botDamage: Math.round(p.score.botDamage), tankAbility: p.abilityKind,
     shots: p.score.shots, hits: p.score.hits,
     tank: p.tankId, mode: state.settings.mode, gameMode: state.gameMode, team: state.settings.mode === 'teams' ? p.team : null,
     captures: row.captures, turrets: row.turrets,

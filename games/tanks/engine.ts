@@ -16,7 +16,7 @@
  * - турели: нейтральные пушки захватываются «постойте рядом 2,5 с» и стреляют по врагам;
  * - погода и зоны земли: дождь (скольжение), туман (короче дальность), ночь, снег, вода/грязь/лёд.
  */
-import { effectiveStats, normalizeLoadout, tankById, TANK_CATALOG, type Loadout, type TankStats, type Upgrades, type TankDef, abilityOfClass, type AbilityKind, type TankClass, type CamoSpec } from './catalog.ts';
+import { effectiveStats, normalizeLoadout, tankById, TANK_CATALOG, abilityOfTank, ABILITIES, type Loadout, type TankStats, type Upgrades, type TankDef, abilityOfClass, type AbilityKind, type AbilityDef, type TankClass, type CamoSpec } from './catalog.ts';
 import { botThink, newMind, BOT_MAX, BOT_NAMES, type BotMind } from './bots.ts';
 export { BOT_MAX, BOT_NAMES, BOT_THINK_S, type BotMind } from './bots.ts';
 
@@ -117,7 +117,29 @@ export const ABILITY_PARAMS: Record<AbilityKind, { duration: number; value: numb
   adrenaline: { duration: 4, value: 0.5 },
   guard: { duration: 3, value: 0.4 },
   sniper: { duration: 6, value: 1 },
+  // v5.1: ракета живёт duration с и поворачивает на value рад/с; залп — value снарядов через duration с;
+  // ЭМИ — duration с действия на радиусе value; блиндаж — стена длиной value
+  missile: { duration: 3.2, value: 3.2 },
+  mortar: { duration: 1.1, value: 3 },
+  jam: { duration: 2.2, value: 280 },
+  fort: { duration: 0, value: 170 },
 };
+
+// ─── Самонаводящаяся ракета / миномётный залп / ЭМИ / блиндаж ──────────────────
+export const MISSILE_SPEED = 400;
+export const MISSILE_DAMAGE = 48;
+export const MISSILE_SPLASH_R = 90;
+/** сектор захвата цели при пуске (полуугол), рад */
+export const MISSILE_LOCK_CONE = (70 * Math.PI) / 180;
+export const MISSILE_LOCK_RANGE = 800;
+/** цель в дыму теряется; если ракета ближе — может перезахватить ближайшего врага */
+export const MISSILE_RETARGET_R = 320;
+export const MISSILE_TURN = 3.2;
+export const MORTAR_DISTANCE = 460;
+export const MORTAR_SPREAD = 150;
+export const MORTAR_DAMAGE = 36;
+export const MORTAR_R = 80;
+export const FORT_THICK = 36;
 
 // ─── Турели ─────────────────────────────────────────────────────────────────────
 export const TURRET_HP = 220;
@@ -357,14 +379,22 @@ export function pickHills(map: TankMap, seed = 1): Array<{ x: number; y: number 
   for (const c of HILL_CANDIDATES) if (share(c) >= HILL_MIN_FREE) eligible.set(`${c.x},${c.y}`, c);
   const chosen: Array<{ x: number; y: number }> = [];
   const taken = new Set<string>();
-  for (const c of HILL_CANDIDATES) {
+  // сначала полные группы по четыре, затем пары с осевой линии — так набор всегда симметричен
+  // относительно центра и в сумме даёт HILLS_PER_MATCH позиций
+  // зеркала, совпадающие с точкой с точностью до единицы (ось арены — 562,5), считаются той же позицией
+  const groupOf = (c: { x: number; y: number }) => [c, ...mirrors(c)].filter((m, i, arr) => arr.findIndex(q => Math.abs(q.x - m.x) <= 1 && Math.abs(q.y - m.y) <= 1) === i);
+  const ordered = HILL_CANDIDATES.map((c, i) => ({ c, i, size: groupOf(c).length })).sort((a, b) => b.size - a.size || a.i - b.i).map(g => g.c);
+  for (const c of ordered) {
     const key = `${c.x},${c.y}`;
     if (taken.has(key) || !eligible.has(key) || chosen.length >= HILLS_PER_MATCH) continue;
-    for (const m of [c, ...mirrors(c)]) {
-      const mk = `${m.x},${m.y}`;
-      if (taken.has(mk) || !eligible.has(mk) || chosen.length >= HILLS_PER_MATCH) continue;
-      taken.add(mk); chosen.push(eligible.get(mk)!);
-    }
+    // группа «кандидат + его зеркала» добавляется целиком и только если для неё есть место —
+    // иначе набор остался бы несимметричным (половина группы)
+    const group = groupOf(c);
+    // член группы ищется в eligible по координатам с той же терпимостью к единице
+    const find = (m: { x: number; y: number }) => HILL_CANDIDATES.find(q => Math.abs(q.x - m.x) <= 1 && Math.abs(q.y - m.y) <= 1);
+    const members = group.map(find);
+    if (members.some((m, i) => !m || taken.has(`${m!.x},${m!.y}`) || !eligible.has(`${m!.x},${m!.y}`)) || chosen.length + members.length > HILLS_PER_MATCH) continue;
+    for (const m of members) { taken.add(`${m!.x},${m!.y}`); chosen.push(eligible.get(`${m!.x},${m!.y}`)!); }
   }
   // карта плотнее, чем рассчитывали: берём любых пригодных кандидатов, в крайнем случае — центр
   for (const c of HILL_CANDIDATES) if (chosen.length < Math.min(4, HILLS_PER_MATCH) && eligible.has(`${c.x},${c.y}`) && !taken.has(`${c.x},${c.y}`)) { taken.add(`${c.x},${c.y}`); chosen.push(c); }
@@ -544,6 +574,50 @@ export const MAPS: TankMap[] = [
     ],
     turrets: [{ x: 600, y: 300 }, { x: 1400, y: 300 }, { x: 600, y: 825 }, { x: 1400, y: 825 }],
   },
+  {
+    // порт: контейнерная площадка под дождём, вода у причалов и грязь на подходах
+    id: 8, name: 'Порт', theme: 'steel', weather: 'rain', tagline: 'Дождь, контейнеры и скользкие пирсы — держись укрытий',
+    obstacles: [
+      ...S({ x: 560, y: 300, w: 130, h: 56, kind: 'crate' }),
+      ...S({ x: 840, y: 250, w: 120, h: 50, kind: 'steel' }),
+      ...S({ x: 700, y: 520, w: 90, h: 90, kind: 'crate' }),
+      ...S({ x: 420, y: 760, w: 140, h: 54, kind: 'crate' }),
+      ...S({ x: 980, y: 700, w: 110, h: 50, kind: 'steel' }),
+    ],
+    zones: [
+      { x: 0, y: 0, w: ARENA_W, h: 70, kind: 'water' },
+      { x: 0, y: ARENA_H - 70, w: ARENA_W, h: 70, kind: 'water' },
+      ...S({ x: 250, y: 540, w: 160, h: 110, kind: 'mud' }),
+    ],
+    turrets: [{ x: 1000, y: 465 }, { x: 1000, y: 660 }, { x: 640, y: 562 }, { x: 1360, y: 562 }],
+  },
+  {
+    // ледник: замёрзшее озеро в центре — машину несёт; глыбы и ящики на берегах
+    id: 9, name: 'Ледник', theme: 'snow', weather: 'snow', tagline: 'Лёд под гусеницами: машину несёт, снаряд летит прямо',
+    obstacles: [
+      ...S({ x: 920, y: 532.5, w: 160, h: 60, kind: 'boulder' }),
+      ...S({ x: 560, y: 150, w: 80, h: 80, kind: 'boulder' }),
+      ...S({ x: 440, y: 600, w: 120, h: 50, kind: 'crate' }),
+      ...S({ x: 760, y: 900, w: 100, h: 46, kind: 'sandbag' }),
+    ],
+    zones: [
+      { x: 700, y: 362, w: 600, h: 401, kind: 'ice' },
+      ...S({ x: 300, y: 200, w: 220, h: 150, kind: 'ice' }),
+    ],
+    turrets: [{ x: 1000, y: 330 }, { x: 1000, y: 795 }, { x: 400, y: 562 }, { x: 1600, y: 562 }],
+  },
+  {
+    // аэродром: ночная полоса — ангары, вышка в центре, далеко видно и негде спрятаться
+    id: 10, name: 'Аэродром', theme: 'plaza', weather: 'night', tagline: 'Ночная полоса: далеко видно, негде спрятаться',
+    obstacles: [
+      ...S({ x: 640, y: 300, w: 200, h: 90, kind: 'building' }),
+      ...S({ x: 1000 - 45, y: 562 - 45, w: 90, h: 90, kind: 'tower' }),
+      ...S({ x: 440, y: 520, w: 60, h: 150, kind: 'fence' }),
+      ...S({ x: 820, y: 820, w: 90, h: 50, kind: 'hay' }),
+    ],
+    zones: [],
+    turrets: [{ x: 760, y: 562 }, { x: 1240, y: 562 }, { x: 1000, y: 230 }, { x: 1000, y: 895 }],
+  },
 ];
 
 export const MAP_COUNT = MAPS.length;
@@ -579,8 +653,12 @@ export interface Tank {
   nickname: string;
   team: Team;
   tankId: string;
-  /** класс машины — от него зависит активная способность */
+  /** класс машины — от него зависит активная способность, если у машины нет своей */
   cls: TankClass;
+  /** способность этой машины */
+  abilityKind: AbilityKind;
+  /** до этого времени орудие отключено ЭМИ-импульсом врага */
+  jamUntil: number;
   stats: TankStats;
   x: number;
   y: number;
@@ -674,6 +752,22 @@ export interface Shell {
 
 export interface PowerUp { id: number; kind: PowerUpKind; x: number; y: number; bornAt: number }
 
+export interface Missile {
+  id: number;
+  /** id танка-владельца */
+  ownerId: number;
+  userId: number;
+  team: Team;
+  x: number;
+  y: number;
+  angle: number;
+  /** id танка-цели или null — летит прямо */
+  targetId: number | null;
+  life: number;
+}
+
+export interface MortarShell { id: number; ownerId: number; userId: number; team: Team; x: number; y: number; at: number }
+
 export interface Mine { id: number; ownerId: number; team: Team; x: number; y: number; placedAt: number }
 
 export interface Smoke { id: number; ownerId: number; x: number; y: number; r: number; bornAt: number; until: number }
@@ -760,6 +854,12 @@ export interface TanksState {
   /** отмеченные зоны миномётного обстрела: в момент `at` по ним бьёт */
   barrage: BarrageSpot[];
   nextBarrageAt: number;
+  /** летящие самонаводящиеся ракеты */
+  missiles: Missile[];
+  nextMissileId: number;
+  nextMortarId: number;
+  /** снаряды миномётного залпа «Вулкана»: падают в момент at */
+  mortars: MortarShell[];
   /** режим «Звенья»: общий запас возрождений на команду */
   teamRespawns: Record<Team, number> | null;
   /** победившая сторона вне времени: 'team:red' / 'p:3' (царь горы, захват флага, выбивание звена) */
@@ -815,6 +915,12 @@ export type TanksEvent =
   | { type: 'mine:explode'; x: number; y: number; ownerId: number }
   | { type: 'barrage:warn'; spots: Array<{ x: number; y: number; r: number; in: number }> }
   | { type: 'barrage:boom'; x: number; y: number; r: number }
+  | { type: 'missile:launch'; ownerId: number; x: number; y: number; angle: number; targetId: number | null }
+  | { type: 'missile:hit'; ownerId: number; x: number; y: number }
+  | { type: 'mortar:fire'; ownerId: number; x: number; y: number; angle: number }
+  | { type: 'mortar:boom'; ownerId: number; x: number; y: number }
+  | { type: 'jam'; userId: number; x: number; y: number; r: number }
+  | { type: 'fort'; userId: number; x: number; y: number; w: number; h: number }
   | { type: 'smoke'; id: number; x: number; y: number; r: number; ownerId: number; until: number }
   | { type: 'turret:hit'; turretId: number; x: number; y: number; ownerId: number; damage: number }
   | { type: 'turret:destroy'; turretId: number; x: number; y: number; ownerId: number; team: Team | null }
@@ -917,7 +1023,7 @@ export function createTanksState(humans: TankPlayerSeed[], settingsRaw: unknown,
     hillSpots,
     flags: settings.gameMode === 'ctf' ? (['red', 'blue'] as Team[]).map(team => ({ team, x: FLAG_BASES[team].x, y: FLAG_BASES[team].y, carrierId: null, home: true, returnAt: 0 })) : [],
     teamRespawns: settings.gameMode === 'squads' ? { red: perTeam * SQUAD_RESPAWNS_PER_PLAYER, blue: perTeam * SQUAD_RESPAWNS_PER_PLAYER } : null,
-    barrage: [], nextBarrageAt: ARTILLERY_FIRST_S,
+    barrage: [], nextBarrageAt: ARTILLERY_FIRST_S, missiles: [], mortars: [], nextMissileId: 1, nextMortarId: 1,
     winnerSide: null, winReason: null,
     finalMinute: false, suddenDeath: false, ramCd: {}, powerupInterval: settings.gameMode === 'blitz' ? 6 : POWERUP_INTERVAL_S, winnerUserId: null, suddenDeathEndsAt: 0,
     killFeed: [],
@@ -933,7 +1039,7 @@ export function createTanksState(humans: TankPlayerSeed[], settingsRaw: unknown,
     const team = teams[i];
     const pt = pickSpawn(state, team, i);
     state.players.push({
-      id: i, userId: p.userId, nickname: p.nickname, team, tankId: def.id, cls: def.class, stats,
+      id: i, userId: p.userId, nickname: p.nickname, team, tankId: def.id, cls: def.class, abilityKind: abilityOfTank(def).kind, jamUntil: 0, stats,
       x: pt.x, y: pt.y, angle: team === 'blue' ? Math.PI : 0, turret: team === 'blue' ? Math.PI : 0, vx: 0, vy: 0,
       hp: stats.hp, alive: true, respawnAt: 0, shieldUntil: SPAWN_PROTECT_S, boostUntil: 0, guardUntil: 0, rageUntil: 0,
       dashUntil: 0, dashAngle: 0, fastReloadUntil: 0, sniperUntil: 0, abilityReadyAt: 0, deployReadyAt: 0,
@@ -1166,6 +1272,8 @@ function step(state: TanksState, h: number, events: TanksEvent[]): void {
     if (p.input.fire && p.reloadLeft <= 0) fire(state, p, events);
   }
   stepBarrage(state, t, events);
+  stepMissiles(state, h, t, events);
+  stepMortars(state, t, events);
   // Танк об танк: расталкивание и таран — тяжёлая машина на скорости бьёт лёгкую
   for (let i = 0; i < state.players.length; i++) {
     const a = state.players[i]; if (!a.alive) continue;
@@ -1504,10 +1612,58 @@ function useAbility(state: TanksState, p: Tank, t: number, events: TanksEvent[])
   const edge = pressed && !p.edge.ability;
   p.edge.ability = pressed;
   if (!edge || t < p.abilityReadyAt) return;
-  const ab = abilityOfClass(p.cls);
+  const ab = ABILITIES[p.abilityKind];
   const prm = ABILITY_PARAMS[ab.kind];
-  p.abilityReadyAt = t + ab.cooldown;
+  const aim = p.input.aim ?? p.turret;
   switch (ab.kind) {
+    case 'fort': {
+      // стена перед машиной; если места нет — способность не тратится
+      const wall = fortPlacement(state, p);
+      if (!wall) return;
+      state.obstacles.push({ ...wall, kind: 'sandbag', hp: OBSTACLE_MATERIAL.sandbag.hp, maxHp: OBSTACLE_MATERIAL.sandbag.hp });
+      state.obstaclesVersion++;
+      events.push({ type: 'fort', userId: p.userId, x: wall.x, y: wall.y, w: wall.w, h: wall.h });
+      break;
+    }
+    case 'missile': {
+      // цель — враг в секторе ствола с прямой дорогой; нет — ракета летит прямо
+      let target: Tank | null = null, bestOff = MISSILE_LOCK_CONE;
+      for (const e of state.players) {
+        if (e === p || !e.alive || e.shieldUntil > t || isOut(state, e) || (state.settings.mode === 'teams' && e.team === p.team)) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d > MISSILE_LOCK_RANGE || inSmoke(state, e.x, e.y)) continue;
+        let off = Math.atan2(e.y - p.y, e.x - p.x) - aim;
+        while (off > Math.PI) off -= 2 * Math.PI;
+        while (off < -Math.PI) off += 2 * Math.PI;
+        if (Math.abs(off) >= bestOff) continue;
+        if (state.obstacles.some(o => segmentHitsAabb(p.x, p.y, e.x, e.y, o, SHELL_RADIUS))) continue;
+        bestOff = Math.abs(off); target = e;
+      }
+      state.missiles.push({ id: state.nextMissileId++, ownerId: p.id, userId: p.userId, team: p.team, x: p.x + Math.cos(aim) * (p.stats.radius + 16), y: p.y + Math.sin(aim) * (p.stats.radius + 16), angle: aim, targetId: target ? target.id : null, life: prm.duration });
+      events.push({ type: 'missile:launch', ownerId: p.userId, x: p.x, y: p.y, angle: aim, targetId: target ? target.id : null });
+      break;
+    }
+    case 'mortar': {
+      // три точки на дистанции MORTAR_DISTANCE: по курсу и по бокам от неё
+      const fx = Math.cos(aim), fy = Math.sin(aim);
+      for (let i = 0; i < prm.value; i++) {
+        const side = i - (prm.value - 1) / 2;
+        const cx = clamp(p.x + fx * MORTAR_DISTANCE - fy * side * MORTAR_SPREAD, 40, ARENA_W - 40);
+        const cy = clamp(p.y + fy * MORTAR_DISTANCE + fx * side * MORTAR_SPREAD, 40, ARENA_H - 40);
+        state.mortars.push({ id: state.nextMortarId++, ownerId: p.id, userId: p.userId, team: p.team, x: cx, y: cy, at: t + prm.duration + Math.abs(side) * 0.15 });
+      }
+      events.push({ type: 'mortar:fire', ownerId: p.userId, x: p.x, y: p.y, angle: aim });
+      break;
+    }
+    case 'jam': {
+      for (const e of state.players) {
+        if (e === p || !e.alive || (state.settings.mode === 'teams' && e.team === p.team)) continue;
+        if (Math.hypot(e.x - p.x, e.y - p.y) > prm.value + e.stats.radius) continue;
+        e.jamUntil = Math.max(e.jamUntil, t + prm.duration);
+      }
+      events.push({ type: 'jam', userId: p.userId, x: p.x, y: p.y, r: prm.value });
+      break;
+    }
     case 'dash':
       p.dashUntil = t + prm.duration;
       p.dashAngle = Math.hypot(p.input.move.x, p.input.move.y) > 0.1 ? Math.atan2(p.input.move.y, p.input.move.x) : p.angle;
@@ -1520,7 +1676,88 @@ function useAbility(state: TanksState, p: Tank, t: number, events: TanksEvent[])
     case 'guard': p.guardUntil = t + prm.duration; break;
     case 'sniper': p.sniperUntil = t + prm.duration; break;
   }
+  p.abilityReadyAt = t + ab.cooldown;
   events.push({ type: 'ability', userId: p.userId, kind: ab.kind, x: p.x, y: p.y });
+}
+
+/** число в отрезке [lo, hi] */
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** куда встанет блиндаж: перед машиной по ближайшей из четырёх сторон; null — место занято */
+function fortPlacement(state: TanksState, p: Tank): { x: number; y: number; w: number; h: number } | null {
+  const len = ABILITY_PARAMS.fort.value;
+  const dir = Math.round(p.angle / (Math.PI / 2)) * (Math.PI / 2);
+  const fx = Math.round(Math.cos(dir)), fy = Math.round(Math.sin(dir));
+  const cx = p.x + fx * (p.stats.radius + 30), cy = p.y + fy * (p.stats.radius + 30);
+  const w = fx ? FORT_THICK : len, h = fx ? len : FORT_THICK;
+  const wall = { x: cx - w / 2, y: cy - h / 2, w, h };
+  if (wall.x < 8 || wall.y < 8 || wall.x + wall.w > ARENA_W - 8 || wall.y + wall.h > ARENA_H - 8) return null;
+  const hits = (o: { x: number; y: number; w: number; h: number }, pad: number) => wall.x < o.x + o.w + pad && wall.x + wall.w + pad > o.x && wall.y < o.y + o.h + pad && wall.y + wall.h + pad > o.y;
+  if (state.obstacles.some(o => hits(o, 4))) return null;
+  // под стеной не должен оказаться никто, кроме строителя
+  if (state.players.some(q => q.alive && q !== p && hits({ x: q.x - q.stats.radius, y: q.y - q.stats.radius, w: q.stats.radius * 2, h: q.stats.radius * 2 }, 0))) return null;
+  return wall;
+}
+
+/** Самонаводящиеся ракеты: ведут цель, теряют её в дыму, взрываются от препятствия, машины или края арены */
+function stepMissiles(state: TanksState, h: number, t: number, events: TanksEvent[]): void {
+  for (let i = state.missiles.length - 1; i >= 0; i--) {
+    const m = state.missiles[i];
+    const owner = state.players.find(q => q.id === m.ownerId) || null;
+    let target = m.targetId != null ? state.players.find(q => q.id === m.targetId) || null : null;
+    if (target && (!target.alive || isOut(state, target) || inSmoke(state, target.x, target.y))) target = null;
+    if (!target) {
+      // перезахват: ближайший враг рядом с курсом
+      let best = MISSILE_RETARGET_R;
+      for (const q of state.players) {
+        if (!q.alive || q.id === m.ownerId || isOut(state, q) || (state.settings.mode === 'teams' && q.team === m.team) || inSmoke(state, q.x, q.y)) continue;
+        const d = Math.hypot(q.x - m.x, q.y - m.y);
+        if (d < best) { best = d; target = q; }
+      }
+      m.targetId = target ? target.id : null;
+    }
+    if (target) m.angle = turnToward(m.angle, Math.atan2(target.y - m.y, target.x - m.x), MISSILE_TURN * h);
+    const px = m.x, py = m.y;
+    m.x += Math.cos(m.angle) * MISSILE_SPEED * h; m.y += Math.sin(m.angle) * MISSILE_SPEED * h;
+    m.life -= h;
+    let boom: Tank | null | 'wall' = null;
+    if (target && Math.hypot(target.x - m.x, target.y - m.y) <= target.stats.radius + 10) boom = target;
+    if (!boom) for (const q of state.players) { if (q.alive && q.id !== m.ownerId && !(state.settings.mode === 'teams' && q.team === m.team) && Math.hypot(q.x - m.x, q.y - m.y) <= q.stats.radius + 10) { boom = q; break; } }
+    if (!boom && (m.x < 0 || m.y < 0 || m.x > ARENA_W || m.y > ARENA_H)) boom = 'wall';
+    if (!boom && state.obstacles.some(o => segmentHitsAabb(px, py, m.x, m.y, o, SHELL_RADIUS))) boom = 'wall';
+    if (boom || m.life <= 0) {
+      state.missiles.splice(i, 1);
+      if (boom) {
+        events.push({ type: 'missile:hit', ownerId: m.userId, x: m.x, y: m.y });
+        for (const q of state.players) {
+          if (!q.alive || (state.settings.mode === 'teams' && q.team === m.team) || q.id === m.ownerId) continue;
+          const d = Math.hypot(q.x - m.x, q.y - m.y);
+          const direct = q === boom;
+          if (!direct && d > q.stats.radius + MISSILE_SPLASH_R) continue;
+          const dmg = MISSILE_DAMAGE * (direct ? 1 : 0.5) * (1 - q.stats.armor);
+          applyDamage(state, q, dmg, owner, events, { x: m.x, y: m.y, zone: 'side', ricochet: false, kind: 'std', splash: !direct });
+        }
+        for (const o of [...state.obstacles]) if (o.hp >= 0 && distPointAabb(m.x, m.y, o) < MISSILE_SPLASH_R) damageObstacle(state, o, 60, events);
+      }
+    }
+  }
+}
+
+/** Снаряды залпа «Вулкана»: падают в назначенное время, бьют по площади и ломают укрытия */
+function stepMortars(state: TanksState, t: number, events: TanksEvent[]): void {
+  for (let i = state.mortars.length - 1; i >= 0; i--) {
+    const m = state.mortars[i];
+    if (t < m.at) continue;
+    state.mortars.splice(i, 1);
+    const owner = state.players.find(q => q.id === m.ownerId) || null;
+    events.push({ type: 'mortar:boom', ownerId: m.userId, x: m.x, y: m.y });
+    for (const q of [...state.players]) {
+      if (!q.alive || (state.settings.mode === 'teams' && q.team === m.team) || q.id === m.ownerId) continue;
+      if (Math.hypot(q.x - m.x, q.y - m.y) > q.stats.radius + MORTAR_R) continue;
+      applyDamage(state, q, MORTAR_DAMAGE * (1 - q.stats.armor), owner, events, { x: m.x, y: m.y, zone: 'side', ricochet: false, kind: 'he', splash: true });
+    }
+    for (const o of [...state.obstacles]) if (o.hp >= 0 && distPointAabb(m.x, m.y, o) < MORTAR_R) damageObstacle(state, o, 70, events);
+  }
 }
 
 function deploy(state: TanksState, p: Tank, t: number, events: TanksEvent[]): void {
@@ -1568,6 +1805,8 @@ export function applyPowerup(state: TanksState, p: Tank, kind: PowerUpKind): voi
 
 function fire(state: TanksState, p: Tank, events: TanksEvent[]): void {
   const t = state.elapsed;
+  // ЭМИ врага: орудие молчит, перезарядка идёт
+  if (p.jamUntil > t) return;
   let kind: ShellKind = 'std';
   if (p.ammoSel === 'ap' && p.ammo.ap > 0) { kind = 'ap'; p.ammo.ap--; }
   else if (p.ammoSel === 'he' && p.ammo.he > 0) { kind = 'he'; p.ammo.he--; }

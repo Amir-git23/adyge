@@ -29,7 +29,7 @@ const u1 = uid('tank_1'), u2 = uid('tank_2');
 console.log('== Гараж: стартер ==');
 const g0 = G.getGarage(u1);
 ok('всем выдан «Аслан» и он выбран', g0.tanks.find(t => t.id === 'aslan')?.owned && g0.selected === 'aslan');
-ok('остальные не куплены', g0.tanks.filter(t => !t.owned).length === 5);
+ok('остальные не куплены', g0.tanks.filter(t => !t.owned).length === 9);
 ok('баланс 0', g0.balance === 0);
 ok('загрузка по умолчанию — «Аслан» без улучшений', JSON.stringify(G.loadoutsFor([u1])[u1]) === JSON.stringify({ tankId: 'aslan', upgrades: { engine: 0, armor: 0, gun: 0, reload: 0 } }));
 
@@ -58,8 +58,8 @@ ok('детали гаража: цена следующего уровня', G.ga
 console.log('== Каталог: правки ведущего ==')
 {
   const cfg0 = G.getTanksConfig();
-  ok('6 машин, индекс силы и линии', cfg0.catalog.length === 6 && cfg0.catalog.every(t => typeof t.power === 'object') && cfg0.lines.length === 4 && cfg0.maxLevel === 5);
-  ok('стартер бесплатный, 5 платных', cfg0.catalog.filter(t => t.price === 0).length === 1 && cfg0.catalog.filter(t => t.price > 0).length === 5);
+  ok('10 машин, индекс силы и линии', cfg0.catalog.length === 10 && cfg0.catalog.every(t => typeof t.power === 'object') && cfg0.lines.length === 4 && cfg0.maxLevel === 5);
+  ok('стартер бесплатный, 9 платных', cfg0.catalog.filter(t => t.price === 0).length === 1 && cfg0.catalog.filter(t => t.price > 0).length === 9);
   G.saveTanksConfig({ tanks: { grom: { price: 999, disabled: true, stats: { damage: 66 } }, nope: { price: 1 }, nart: { name: 'Нарт-X' } } }, adminId);
   const cfg = G.getTanksConfig();
   ok('цена и отключение применены', cfg.catalog.find(t => t.id === 'grom')?.price === 999 && cfg.catalog.find(t => t.id === 'grom')?.disabled === true);

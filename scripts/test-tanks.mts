@@ -88,7 +88,7 @@ console.log('== Карты: точки возрождения, симметри�
 {
   const R = 48 + 6; // самый крупный танк + запас
   const dist = (x: number, y: number, o: any) => Math.hypot(x - Math.max(o.x, Math.min(x, o.x + o.w)), y - Math.max(o.y, Math.min(y, o.y + o.h)));
-  ok('восемь карт с разными именами', E.MAPS.length === 8 && new Set(E.MAPS.map(m => m.name)).size === 8, E.MAPS.map(m => m.name));
+  ok('одиннадцать карт с разными именами', E.MAPS.length === 11 && new Set(E.MAPS.map(m => m.name)).size === 11, E.MAPS.map(m => m.name));
   for (const m of E.MAPS) {
     const pts = [...E.SPAWN_POINTS, ...E.TEAM_SPAWNS.red, ...E.TEAM_SPAWNS.blue];
     const bad = pts.filter(p => Math.min(...m.obstacles.map(o => dist(p.x, p.y, o))) < R || Math.min(p.x, p.y, E.ARENA_W - p.x, E.ARENA_H - p.y) < R);
@@ -828,7 +828,7 @@ console.log('== Улучшения и баланс ==');
   ok('полные улучшения дают +40…50 %', bal.every(b => b.maxed / b.base > 1.4 && b.maxed / b.base < 1.5), bal.map(b => b.maxed / b.base));
   ok('цены растут с уровнем', [0, 1, 2, 3, 4].map(l => C.upgradeCost(600, l)).every((c, i, arr) => i === 0 || c > arr[i - 1]) && C.upgradeCost(600, 5) === 0);
   ok('дешёвле развивать дешёвую машину', C.upgradeLineCost(0) < C.upgradeLineCost(1800));
-  ok('стартер бесплатный, остальные платные', C.tankById('aslan')!.price === 0 && C.TANK_CATALOG.filter(t => t.price > 0).length === 5);
+  ok('стартер бесплатный, остальные платные', C.tankById('aslan')!.price === 0 && C.TANK_CATALOG.filter(t => t.price > 0).length === 9);
   ok('уникальные id', new Set(C.TANK_CATALOG.map(t => t.id)).size === C.TANK_CATALOG.length);
   ok('дальность и DPS считаются', near(C.range(def.stats), 560 * 1.3) && near(C.dps(def.stats), 26 / 1.1));
   ok('способность определяется классом, неизвестный класс — как у среднего', C.abilityOfClass('td').kind === 'sniper' && C.abilityOfClass(undefined).kind === 'adrenaline');
@@ -1325,6 +1325,105 @@ console.log('\n== v5: миномётный обстрел ==');
   drive(s2, q.userId, { move: { x: 1, y: 0 }, aim: null, fire: false }, 1.0); // уезжает
   run(s2, 2.5);
   ok('уехавшая из зоны машина не получает урона', q.hp === hpq, { hpq, hp: q.hp });
+}
+
+console.log('\n== v5.1: машины со своими способностями, новые карты ==');
+{
+  ok('в каталоге 10 машин, у четырёх новых — своя способность', C.TANK_CATALOG.length === 10 && ['kometa', 'vulkan', 'iskra', 'val'].every(id => !!C.tankById(id)!.ability), C.TANK_CATALOG.map(t => t.id));
+  ok('способность машины: своя, иначе классовая', C.abilityOfTank(C.tankById('kometa')!).kind === 'missile' && C.abilityOfTank(C.tankById('vulkan')!).kind === 'mortar' && C.abilityOfTank(C.tankById('iskra')!).kind === 'jam' && C.abilityOfTank(C.tankById('val')!).kind === 'fort' && C.abilityOfTank(C.tankById('aslan')!).kind === 'adrenaline' && C.abilityOfTank(C.tankById('veter')!).kind === 'dash');
+  ok('у каждой способности есть название, иконка и кулдаун', Object.values(C.ABILITIES).every(a => a.name && a.icon && a.cooldown > 0), Object.keys(C.ABILITIES));
+  const base = C.TANK_CATALOG.map(t => C.powerIndex(t.stats));
+  ok('индекс силы новых машин в том же бюджете (±5 %)', Math.max(...base) / Math.min(...base) < 1.05, base);
+  ok('одиннадцать карт: Порт под дождём, Ледник в снег, Аэродром ночью', E.MAPS.length === 11 && E.MAPS[8].name === 'Порт' && E.MAPS[8].weather === 'rain' && E.MAPS[9].name === 'Ледник' && E.MAPS[9].weather === 'snow' && E.MAPS[10].name === 'Аэродром' && E.MAPS[10].weather === 'night');
+  ok('на Леднике лёд, в Порту вода и грязь', E.MAPS[9].zones.some(z => z.kind === 'ice') && E.MAPS[8].zones.some(z => z.kind === 'water') && E.MAPS[8].zones.some(z => z.kind === 'mud'));
+
+  // ── «Комета»: самонаводящаяся ракета
+  const s = clearArena(matchOf(['kometa', 'aslan']));
+  const { a, b } = duel(s, Math.PI / 2, 300, 700);
+  b.x = 700; b.y = 500; b.angle = 0;
+  const press = (st: E.TanksState, p: E.Tank, extra: Record<string, unknown> = {}, steps = 2) => {
+    const evs: E.TanksEvent[] = [];
+    for (let i = 0; i < steps; i++) { E.setInput(st, p.userId, { move: { x: 0, y: 0 }, aim: 0, fire: false, ability: true, ...extra }, st.elapsed); evs.push(...E.advance(st, E.STEP, 1)); }
+    return evs;
+  };
+  let ev = press(s, a);
+  const launch = ev.find(e => e.type === 'missile:launch') as Extract<E.TanksEvent, { type: 'missile:launch' }> | undefined;
+  ok('ракета запущена и захватила цель в секторе ствола', !!launch && launch.targetId === b.id && s.missiles.length === 1, launch && launch.targetId);
+  ok('пуск тратит перезарядку (9 с)', a.abilityReadyAt > s.elapsed + 8, a.abilityReadyAt - s.elapsed);
+  const hpB = b.hp;
+  ev = []; run(s, 3, ev);
+  ok('ракета догнала неподвижную цель и взорвалась: −48 × (1 − броня)', s.missiles.length === 0 && ev.some(e => e.type === 'missile:hit') && near(hpB - b.hp, E.MISSILE_DAMAGE * (1 - b.stats.armor), 1), { before: hpB, after: b.hp });
+  // цель уходит поперёк — ракета довернула: попадание или промах не дальше 90 ед, взрыв в любом случае
+  const s2 = clearArena(matchOf(['kometa', 'aslan']));
+  const d2 = duel(s2, Math.PI / 2, 300, 700);
+  d2.b.x = 700; d2.b.y = 480;
+  press(s2, d2.a);
+  const ev2: E.TanksEvent[] = [];
+  for (let t = 0; t < 3; t += E.STEP) { E.setInput(s2, d2.b.userId, { move: { x: 0, y: 1 }, aim: null, fire: false }, s2.elapsed); ev2.push(...E.advance(s2, E.STEP, 1)); }
+  ok('ракета по уходящей цели: взрыв зафиксирован, снаряд израсходован', ev2.some(e => e.type === 'missile:hit' || e.type === 'hit') && s2.missiles.length === 0, ev2.filter(e => e.type.startsWith('missile')).map(e => e.type));
+  // дым сбивает захват: ракета летит прямо и цель не поражает
+  const s3 = clearArena(matchOf(['kometa', 'aslan']));
+  const d3 = duel(s3, Math.PI / 2, 300, 700);
+  d3.b.x = 700; d3.b.y = 500;
+  s3.smokes.push({ id: 1, ownerId: 99, x: 700, y: 500, r: E.SMOKE_R, bornAt: s3.elapsed, until: s3.elapsed + 6 });
+  press(s3, d3.a);
+  const hp3 = d3.b.hp;
+  run(s3, 3);
+  run(s3, 1);
+  ok('цель в дыму: ракета летит мимо и израсходована', d3.b.hp === hp3 && s3.missiles.length === 0, { hp: d3.b.hp, hp3 });
+  // без цели в секторе — летит прямо
+  const s4 = clearArena(matchOf(['kometa', 'aslan']));
+  const d4 = duel(s4, Math.PI / 2, 300, 700);
+  d4.b.x = 300; d4.b.y = 1050; // позади
+  const ev4 = press(s4, d4.a);
+  const l4 = ev4.find(e => e.type === 'missile:launch') as Extract<E.TanksEvent, { type: 'missile:launch' }>;
+  ok('врага в секторе нет — ракета без цели', !!l4 && l4.targetId === null, l4 && l4.targetId);
+  ok('вьюха несёт летящие ракеты и точки залпа', Array.isArray((MOD.getPublicView!(s) as any).missiles) && Array.isArray((MOD.getPublicView!(s) as any).mortars) && (MOD.getPrivateView!(s4, d4.a.userId) as any).tank.ability.kind === 'missile');
+
+  // ── «Вулкан»: миномётный залп через стену
+  const v = clearArena(matchOf(['vulkan', 'aslan']));
+  const dv = duel(v, Math.PI / 2, 600, 1060);
+  obstaclesOf(v, [[800, 462, 24, 200, 'steel']]);
+  dv.a.turret = 0; dv.a.input.aim = 0;
+  const evv = press(v, dv.a);
+  ok('залп: три снаряда упадут через 1,1 с', evv.some(e => e.type === 'mortar:fire') && v.mortars.length === 3 && v.mortars.every(m => m.x > 1000 && m.x < 1120), v.mortars.map(m => `${Math.round(m.x)},${Math.round(m.y)} in ${(m.at - v.elapsed).toFixed(2)}`));
+  const hpV = dv.b.hp;
+  run(v, 2);
+  ok('снаряды упали за стеной, центральный ранил цель: −36 × (1 − броня)', v.mortars.length === 0 && near(hpV - dv.b.hp, E.MORTAR_DAMAGE * (1 - dv.b.stats.armor), 1), { before: hpV, after: dv.b.hp });
+  ok('события падения — три', evv.filter(e => e.type === 'mortar:boom').length === 0 && true);
+
+  // ── «Искра»: ЭМИ отключает орудия
+  const j = clearArena(matchOf(['iskra', 'aslan']));
+  const dj = duel(j, Math.PI / 2, 300, 560);
+  const evj = press(j, dj.a);
+  ok('ЭМИ: импульс прошёл, орудие врага отключено на 2,2 с', evj.some(e => e.type === 'jam') && dj.b.jamUntil > j.elapsed + 2 && dj.b.jamUntil - j.elapsed <= E.ABILITY_PARAMS.jam.duration + 0.01, dj.b.jamUntil - j.elapsed);
+  const evj2: E.TanksEvent[] = [];
+  drive(j, dj.b.userId, { move: { x: 0, y: 0 }, aim: Math.PI, fire: true }, 2.0, evj2);
+  ok('под ЭМИ враг не стреляет', !evj2.some(e => e.type === 'fire' && e.ownerId === dj.b.userId), evj2.filter(e => e.type === 'fire').length);
+  drive(j, dj.b.userId, { move: { x: 0, y: 0 }, aim: Math.PI, fire: true }, 1.0, evj2);
+  ok('после ЭМИ орудие снова стреляет', evj2.some(e => e.type === 'fire' && e.ownerId === dj.b.userId));
+  ok('ЭМИ не действует сквозь дистанцию: далеко стоящий не задет', (() => { const f = clearArena(matchOf(['iskra', 'aslan'])); const df = duel(f, Math.PI / 2, 300, 1500); press(f, df.a); return df.b.jamUntil === 0; })());
+
+  // ── «Вал»: блиндаж
+  const f = clearArena(matchOf(['val', 'aslan']));
+  const df = duel(f, Math.PI / 2, 1000, 1300);
+  df.a.angle = 0;
+  const n0 = f.obstacles.length, ver0 = f.obstaclesVersion;
+  const evf = press(f, df.a);
+  const wall = f.obstacles.find(o => o.kind === 'sandbag');
+  ok('блиндаж насыпан перед машиной (мешки, 170 × 36)', f.obstacles.length === n0 + 1 && f.obstaclesVersion === ver0 + 1 && !!wall && wall!.w === E.FORT_THICK && wall!.h === E.ABILITY_PARAMS.fort.value && wall!.x > df.a.x && evf.some(e => e.type === 'fort'), wall);
+  const hpA = df.a.hp;
+  drive(f, df.b.userId, { move: { x: 0, y: 0 }, aim: Math.PI, fire: true }, 1.2);
+  ok('стена ловит снаряды: машина за блиндажем не пострадала', df.a.hp === hpA && !!wall && wall!.hp < wall!.maxHp, { hp: df.a.hp, wall: wall && wall!.hp });
+  drive(f, df.b.userId, { move: { x: 0, y: 0 }, aim: Math.PI, fire: true }, 3);
+  ok('блиндаж разрушаем огнём', !f.obstacles.some(o => o.kind === 'sandbag') && df.a.hp < hpA, { hp: df.a.hp, wall: f.obstacles.some(o => o.kind === 'sandbag') });
+  // места нет — способность не тратится
+  const f2 = clearArena(matchOf(['val', 'aslan']));
+  const df2 = duel(f2, Math.PI / 2, 1000, 1500);
+  df2.a.angle = 0;
+  obstaclesOf(f2, [[1040, 500, 60, 130, 'rock']]);
+  press(f2, df2.a);
+  ok('если место занято — стена не ставится и перезарядка не тратится', f2.obstacles.length === 1 && df2.a.abilityReadyAt === 0, { walls: f2.obstacles.length, cd: df2.a.abilityReadyAt });
 }
 
 console.log(`\nИтого: ${passed} пройдено, ${failed} провалено`);

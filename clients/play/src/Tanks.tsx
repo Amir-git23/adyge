@@ -9,7 +9,7 @@ import { toast } from './components/Toast';
 import { tanksFeed } from './tanksFeed';
 import { cardCss } from './screens/ui';
 import {
-  TANK_CATALOG, CLASS_NAMES, CLASS_ABILITY, abilityOfClass, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine, type CamoSpec, type CamoPattern,
+  TANK_CATALOG, CLASS_NAMES, ABILITIES, abilityOfTank, abilityOfClass, UPGRADE_LINES, UPGRADE_MAX_LEVEL, tankPower, effectiveStats, type TankStats, type Upgrades, type UpgradeLine, type CamoSpec, type CamoPattern,
 } from '../../../games/tanks/catalog';
 import { POWERUP_INFO, WEATHER, MAPS, GAME_MODES, resolveTeams, parseTeamPrefs, matchParticipants, BOT_MAX, type TanksEvent } from '../../../games/tanks/engine';
 import { ReactionButton } from './components/Emotes';
@@ -157,7 +157,7 @@ export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: numb
           else if (ev.zone === 'rear') setLog(l => [...l.slice(-2), { id: Date.now() + Math.random(), text: 'Попадание в корму — берегите тыл!', color: '#fb7185' }]);
         }
         else if (ev.type === 'hit' && ev.ownerId === myUserId) VIBRATE(10);
-        else if (ev.type === 'ability' && ev.userId === myUserId) { VIBRATE(35); const ab = Object.values(CLASS_ABILITY).find(a => a.kind === ev.kind); setLog(l => [...l.slice(-2), { id: Date.now() + Math.random(), text: `${ab?.icon || ''} ${ab?.name || 'Способность'}`, color: '#fbbf24' }]); }
+        else if (ev.type === 'ability' && ev.userId === myUserId) { VIBRATE(35); const ab = ABILITIES[ev.kind as keyof typeof ABILITIES]; setLog(l => [...l.slice(-2), { id: Date.now() + Math.random(), text: `${ab?.icon || ''} ${ab?.name || 'Способность'}`, color: '#fbbf24' }]); }
         else if (ev.type === 'turret:capture' && ev.ownerId === myUserId) { VIBRATE([30, 40, 60]); setLog(l => [...l.slice(-2), { id: Date.now() + Math.random(), text: '◉ Турель ваша', color: '#34d399' }]); }
         else if (ev.type === 'powerup:pick' && ev.userId === myUserId) setLog(l => [...l.slice(-2), { id: Date.now() + Math.random(), text: POWERUP_INFO[ev.kind]?.label || ev.kind, color: POWERUP_INFO[ev.kind]?.color }]);
         else if (ev.type === 'kill') {
@@ -193,6 +193,10 @@ export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: numb
   // драма матча: серия, финальная минута ×2, внезапная смерть, владение точкой
   const streak = tank?.streak ?? 0;
   if (streak >= 3) chips.push({ color: streak >= 5 ? '#fb923c' : '#facc15', text: `🔥 ${streak} подряд` });
+  // ЭМИ врага, залп «Вулкана» под гусеницами и ракета на хвосте
+  if ((tank?.ability?.jam ?? 0) > 0) chips.push({ color: '#38bdf8', text: `⛔ ЭМИ: орудие отключено ${(tank!.ability!.jam as number).toFixed(1)}` });
+  if (priv?.incoming) chips.push({ color: '#f87171', text: '🚀 за вами ракета — дым!' });
+  if (priv?.mortars?.length && tank && priv.mortars.some((m: any) => Math.hypot(m.x - tank.x, m.y - tank.y) <= 90)) chips.push({ color: '#fb923c', text: '💥 залп — уходите из круга!' });
   // миномётный обстрел: если моя машина в отмеченной зоне — срочно уходить
   if (priv?.barrage?.length && tank) {
     const inSpot = priv.barrage.find((b: any) => Math.hypot(b.x - tank.x, b.y - tank.y) <= b.r + 10);
@@ -630,7 +634,7 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
               opacity: t.owned ? 1 : 0.85, fontFamily: 'inherit',
             }}>
               <TankPortrait tankId={t.id} size={96} />
-              <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{CLASS_NAMES[d.class]} · {CLASS_ABILITY[d.class].icon} {CLASS_ABILITY[d.class].short}</div>
+              <div style={{ fontSize: 12, opacity: 0.65, marginTop: 2 }}>{CLASS_NAMES[d.class]} · {abilityOfTank(d).icon} {abilityOfTank(d).short}</div>
               <div style={{ fontWeight: 800, fontSize: 16, lineHeight: 1.15 }}>{d.name}</div>
               <div style={{ fontSize: 12, marginTop: 4, opacity: t.owned ? 0.9 : 0.75, color: t.owned ? (t.selected ? '#4ade80' : undefined) : '#fbbf24' }}>
                 {t.owned ? (t.selected ? '✓ Выбрана' : 'В гараже') : `${d.price} жьгъе`}
@@ -649,7 +653,7 @@ export function TanksGarageScreen({ onBack, onBalance, onToast }: { onBack: () =
                 <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, lineHeight: 1.1 }}>{def.name}</div>
                 <div style={{ fontSize: 13, fontWeight: 700, marginTop: 3, color: tankDesign(def.id).accent }}>{tankDesign(def.id).title}</div>
                 <div style={{ fontSize: 12, opacity: 0.65, marginTop: 4 }}>{CLASS_NAMES[def.class]} · {def.description}</div>
-                <div style={{ fontSize: 12, opacity: 0.85, marginTop: 4, color: '#fbbf24' }}>{CLASS_ABILITY[def.class].icon} <b>{CLASS_ABILITY[def.class].name}</b> — {CLASS_ABILITY[def.class].description} <span style={{ opacity: 0.7 }}>· перезарядка {CLASS_ABILITY[def.class].cooldown} с</span></div>
+                <div style={{ fontSize: 12, opacity: 0.85, marginTop: 4, color: '#fbbf24' }}>{abilityOfTank(def).icon} <b>{abilityOfTank(def).name}</b> — {abilityOfTank(def).description} <span style={{ opacity: 0.7 }}>· перезарядка {abilityOfTank(def).cooldown} с</span></div>
                 <div style={{ fontSize: 12, opacity: 0.75, marginTop: 4, fontStyle: 'italic' }}>{tankDesign(def.id).feature}</div>
               </div>
               <div style={{ textAlign: 'right', fontSize: 12, opacity: 0.8 }}>
