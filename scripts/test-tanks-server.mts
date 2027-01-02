@@ -80,7 +80,7 @@ console.log('== Реальное время: вход и тик ==')
 {
   M.registerLoadoutProvider('tanks', G.tanksLoadoutProvider);
   const tanks = M.gameModules.get('tanks');
-  ok('модуль «tanks» загружен с realtime и loadouts', !!tanks && tanks.realtime?.tickHz === 20 && tanks.loadouts === 'tanks');
+  ok('модуль «tanks» загружен с realtime и loadouts', !!tanks && tanks.realtime?.tickHz === 50 && tanks.realtime?.inputHz === 60 && tanks.loadouts === 'tanks', tanks?.realtime);
   if (tanks) {
     ok('validateStart: команды с нечётным числом — ошибка', tanks.validateStart!([{ userId: 1, nickname: 'a' }], { mode: 'teams' }) !== null && tanks.validateStart!([{ userId: 1, nickname: 'a' }, { userId: 2, nickname: 'b' }], { mode: 'teams' }) === null && tanks.validateStart!([{ userId: 1, nickname: 'a' }], { mode: 'ffa' }) === null);
     // матч через менеджер: комната двух игроков
@@ -104,15 +104,21 @@ console.log('== Реальное время: вход и тик ==')
     ok('вход не вызывает рассылку', sent.length === 0);
     let accepted = 0;
     for (let i = 0; i < 100; i++) if (M.handleGameInput(rid, u1, { move: { x: 1, y: 0 } })) accepted++;
-    ok('лимит 30 входов/с на игрока', accepted === 29, accepted);
+    ok('лимит 60 входов/с на игрока', accepted === 59, accepted);
     ok('чужой комнате — false', M.handleGameInput(rid + 1000, u1, {}) === false);
     match.rate!.clear();
     const t0 = match.state.lastTickAt ?? Date.now();
     M.tickRealtimeMatches();
     ok('тик продвигает время и шлёт состояние', (match.state.lastTickAt ?? 0) >= t0 && sent.some(([ev]) => ev === 'game:public'));
     const full = sent.find(([ev, , room]) => ev === 'game:public' && String(room).startsWith('tv:'));
-    const slim = sent.find(([ev, , room]) => ev === 'game:public' && String(room).endsWith('|phones'));
-    ok('ТВ получает полный снимок арены (препятствия, турели), телефоны — лёгкую выжимку', !!full && Array.isArray(full[1].obstacles) && !!slim && slim[1].obstacles === undefined && typeof slim[1].elapsed === 'number', { full: !!full, slimKeys: slim ? Object.keys(slim[1]) : null });
+    const slimOf = (list: typeof sent) => list.find(([ev, , room]) => ev === 'game:public' && String(room).endsWith('|phones'));
+    ok('ТВ получает полный снимок арены (препятствия, турели) каждый тик; телефонам — не каждый', !!full && Array.isArray(full[1].obstacles) && !slimOf(sent), { full: !!full, slim: !!slimOf(sent) });
+    // ещё 24 тика (итог — 25-й): приватный снимок телефонам каждый третий тик, лёгкая выжимка — на 25-м (раз в 500 мс)
+    const privTicks: number[] = [];
+    for (let i = 0; i < 24; i++) { sent = []; M.tickRealtimeMatches(); if (sent.some(([ev]) => ev === 'game:private')) privTicks.push(i + 2); }
+    const slim = slimOf(sent);
+    ok('приватный снимок телефонам — каждый третий тик (≈17 Гц)', privTicks.length === 8 && privTicks[0] === 3 && privTicks[1] === 6, privTicks);
+    ok('лёгкая выжимка телефонам — раз в 500 мс, без препятствий', !!slim && slim[1].obstacles === undefined && typeof slim[1].elapsed === 'number', slim ? Object.keys(slim[1]) : null);
     const spawns = await import('../games/tanks/engine.ts');
     ok('вход не меняет позицию мгновенно — только тик (танк на точке возрождения)', spawns.SPAWN_POINTS.some(pt => pt.x === match.state.players[0].x && pt.y === match.state.players[0].y), match.state.players[0].x);
     // прогнать 4 секунды по 50 мс: отсчёт 3 с, затем движение

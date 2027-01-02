@@ -36,7 +36,8 @@ export const BOOST_FACTOR = 1.45;
 export const REPAIR_FRACTION = 0.35;
 export const MAX_POWERUPS = 4;
 export const POWERUP_INTERVAL_S = 10;
-export const MAX_INPUT_RATE_HZ = 30;
+/** телефон шлёт намерение до 60 раз в секунду — движение и огонь отзываются сразу */
+export const MAX_INPUT_RATE_HZ = 60;
 /** Если игрок молчит дольше — его вход сбрасывается (телефон ушёл в сон) */
 export const INPUT_STALE_S = 1;
 
@@ -1013,7 +1014,7 @@ export function inSmoke(state: TanksState, x: number, y: number): boolean {
 
 /**
  * Продвинуть матч на dt секунд. Внутри — фиксированные шаги по STEP (детерминизм):
- * при 20 Гц от сервера это ровно один шаг; после задержки — до MAX_DT.
+ * при 50 Гц от сервера — подшаг 20 мс на тик (управление применяется в ближайшем тике); после задержки — до MAX_DT.
  */
 export function advance(state: TanksState, dt: number, now: number): TanksEvent[] {
   const events: TanksEvent[] = [];

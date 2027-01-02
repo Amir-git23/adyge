@@ -1,7 +1,7 @@
 /**
  * «Танки» на телефоне: экран управления (два джойстика: ход и прицел с огнём), карточка в лобби
  * и гараж (машины, улучшения, выбор). Поле боя — на ТВ; здесь только своё состояние
- * (HP, перезарядка, возрождение) и таблица. Вход шлётся в сокет 20 раз в секунду.
+ * (HP, перезарядка, возрождение) и таблица. Изменения входа уходят в сокет сразу (до 60 раз в секунду).
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { api } from './api';
@@ -27,32 +27,36 @@ const WEATHER_LABEL = (w: string) => (WEATHER as any)[w]?.label || '';
 
 const Stick = memo(function Stick({ label, color, onChange, size = 120, ring, threshold, onRing }: { label: string; color: string; onChange: (x: number, y: number, active: boolean) => void; size?: number; ring?: number; threshold?: number; onRing?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [knob, setKnob] = useState<{ x: number; y: number } | null>(null);
+  const knobRef = useRef<HTMLDivElement | null>(null);
+  // геометрия джойстика кэшируется на время касания: getBoundingClientRect на каждом движении пальца не нужен
+  const rectRef = useRef<{ cx: number; cy: number; max: number } | null>(null);
   const active = useRef<number | null>(null);
   const cb = useRef(onChange); cb.current = onChange;
-  const update = (ev: React.PointerEvent) => {
-    const el = ref.current; if (!el) return;
+  const measure = () => {
+    const el = ref.current; if (!el) return null;
     const r = el.getBoundingClientRect();
-    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    let dx = ev.clientX - cx, dy = ev.clientY - cy;
-    const max = r.width / 2 - 26;
-    const len = Math.hypot(dx, dy);
+    return (rectRef.current = { cx: r.left + r.width / 2, cy: r.top + r.height / 2, max: r.width / 2 - 26 });
+  };
+  const update = (ev: React.PointerEvent) => {
+    const g = rectRef.current || measure(); if (!g) return;
+    let dx = ev.clientX - g.cx, dy = ev.clientY - g.cy;
+    const max = g.max, len = Math.hypot(dx, dy);
     if (len > max) { dx = dx / len * max; dy = dy / len * max; }
     // ручка двигается через стиль напрямую — без setState на каждом пикселе движения
-    const k = el.querySelector<HTMLElement>('[data-knob]');
+    const k = knobRef.current;
     if (k) k.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     cb.current(dx / max, dy / max, true);
   };
   const release = (id: number) => {
     if (active.current !== id) return;
     active.current = null;
-    const k = ref.current?.querySelector<HTMLElement>('[data-knob]');
+    const k = knobRef.current;
     if (k) k.style.transform = 'translate(-50%, -50%)';
     cb.current(0, 0, false);
   };
   return (
     <div ref={ref} role="application" aria-label={label}
-      onPointerDown={e => { active.current = e.pointerId; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); update(e); }}
+      onPointerDown={e => { active.current = e.pointerId; rectRef.current = null; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); update(e); }}
       onPointerMove={e => { if (active.current === e.pointerId) update(e); }}
       onPointerUp={e => release(e.pointerId)}
       onPointerCancel={() => release(active.current ?? -1)}
@@ -71,7 +75,7 @@ const Stick = memo(function Stick({ label, color, onChange, size = 120, ring, th
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: `${color}66`, fontWeight: 800, fontSize: 10, letterSpacing: 1, pointerEvents: 'none' }}>
         {onRing || label.toUpperCase()}
       </div>
-      <div data-knob style={{
+      <div ref={knobRef} data-knob style={{
         position: 'absolute', left: '50%', top: '50%', width: 52, height: 52, borderRadius: '50%', pointerEvents: 'none', willChange: 'transform',
         transform: 'translate(-50%, -50%)',
         background: `radial-gradient(circle at 35% 35%, ${color}, ${color}aa 60%, #0b1220)`, border: '2px solid rgba(255,255,255,0.5)',
@@ -95,16 +99,19 @@ export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: numb
   const input = useRef<Input>({ move: { x: 0, y: 0 }, aim: null, fire: false, ability: false, drop: null, ammo: 'std' });
   const sendRef = useRef(send); sendRef.current = send;
   const lastSend = useRef(0);
-  // отправить сразу, но не чаще 30 раз в секунду (лимит сервера)
-  const flush = () => { const n = performance.now(); if (n - lastSend.current >= 32) { lastSend.current = n; sendRef.current(EMPTY_INPUT(input.current)); } };
+  // изменение управления уходит сразу, но не чаще 60 раз в секунду (лимит сервера) — джойстик и огонь без задержки;
+  // отпускание и нажатия кнопок — всегда без троттлинга: остановка машины и способность не должны ждать следующего слота
+  const sendNow = () => { lastSend.current = performance.now(); sendRef.current(EMPTY_INPUT(input.current)); };
+  const flush = () => { if (performance.now() - lastSend.current >= 16) sendNow(); };
   const [lastKill, setLastKill] = useState<{ text: string; at: number } | null>(null);
   const [hits, setHits] = useState<Array<{ id: number; angle: number; at: number }>>([]);
   const [log, setLog] = useState<Array<{ id: number; text: string; color?: string }>>([]);
   const [portrait, setPortrait] = useState(false);
 
-  // ориентация: в портрете — просьба повернуть; при первом касании пробуем закрепить альбомный режим
+  // ориентация: в портрете — просьба повернуть; при первом касании пробуем закрепить альбомный режим.
+  // Состояние меняется только при смене ориентации — повороты экрана не перерисовывают интерфейс лишний раз
   useEffect(() => {
-    const check = () => setPortrait(window.innerHeight > window.innerWidth * 1.02);
+    const check = () => { const p = window.innerHeight > window.innerWidth * 1.02; setPortrait(prev => (prev === p ? prev : p)); };
     check();
     window.addEventListener('resize', check); window.addEventListener('orientationchange', check);
     return () => { window.removeEventListener('resize', check); window.removeEventListener('orientationchange', check); };
@@ -119,9 +126,11 @@ export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: numb
     })();
   };
 
-  // вход в сокет — 25 раз в секунду для удерживаемых команд (джойстик, огонь); изменения уходят сразу
+  // удерживаемые команды (джойстик, огонь) сервер помнит сам — достаточно напоминать о них, пока палец замер
+  // (не чаще 20 раз в секунду и только если ничего не отправлялось последние 50 мс): так телефон не упирается
+  // в лимит 60 сообщений/с, и ни одно нажатие не теряется. Без напоминания сервер гасит вход через секунду
   useEffect(() => {
-    const id = setInterval(() => sendRef.current(EMPTY_INPUT(input.current)), 40);
+    const id = setInterval(() => { if (performance.now() - lastSend.current >= 50) sendNow(); }, 50);
     return () => { clearInterval(id); sendRef.current(EMPTY_INPUT({ move: { x: 0, y: 0 }, aim: null, fire: false, ability: false, drop: null, ammo: input.current.ammo })); };
   }, []);
 
@@ -204,7 +213,14 @@ export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: numb
   }
   if (priv?.teamRespawns && tank) chips.push({ color: priv.teamRespawns[tank.team] <= 2 ? '#f87171' : '#7dd3fc', text: `⟳ запас команды: ${priv.teamRespawns[tank.team]}` });
 
-  const pulse = (set: (v: Input) => void, clear: (v: Input) => void) => { set(input.current); flush(); setTimeout(() => { clear(input.current); flush(); }, 120); };
+  // карточки HUD мемоизированы: массив чипсов и строки счёта меняются, только когда изменился их текст
+  const chipsKey = chips.map(c => c.text).join('|');
+  const stableChips = useMemo(() => chips, [chipsKey]);
+  const teamsHud = mode === 'teams' && ['koth', 'ctf', 'squads', 'control', 'deathmatch'].includes(priv?.gameMode || '');
+  const teamRed = teamsHud ? teamScore(priv, 'red') : '';
+  const teamBlue = teamsHud ? teamScore(priv, 'blue') : '';
+
+  const pulse = (set: (v: Input) => void, clear: (v: Input) => void) => { set(input.current); sendNow(); setTimeout(() => { clear(input.current); sendNow(); }, 120); };
   const pressAbility = useCallback(() => pulse(v => { v.ability = true; }, v => { v.ability = false; }), []);
   const pressMine = useCallback(() => pulse(v => { v.drop = 'mine'; }, v => { v.drop = null; }), []);
   const pressSmoke = useCallback(() => pulse(v => { v.drop = 'smoke'; }, v => { v.drop = null; }), []);
@@ -214,55 +230,31 @@ export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: numb
     const order: Array<'std' | 'ap' | 'he'> = ['std', ...(ap > 0 ? ['ap' as const] : []), ...(he > 0 ? ['he' as const] : [])];
     const i = order.indexOf(input.current.ammo);
     input.current.ammo = order[(i + 1) % order.length];
-    flush();
+    sendNow();
   };
-  const onMove = useCallback((x: number, y: number, a: boolean) => { input.current.move = a ? { x, y } : { x: 0, y: 0 }; flush(); }, []);
+  const onMove = useCallback((x: number, y: number, a: boolean) => { input.current.move = a ? { x, y } : { x: 0, y: 0 }; if (a) flush(); else sendNow(); }, []);
   const onAim = useCallback((x: number, y: number, a: boolean) => {
     const len = Math.hypot(x, y);
     input.current.aim = a && len > 0.12 ? Math.atan2(y, x) : null;
     input.current.fire = a && len > 0.3;
-    flush();
+    if (a) flush(); else sendNow();
   }, []);
 
   return (
     <div onPointerDown={lockLandscape} style={{ position: 'fixed', inset: 0, color: 'var(--text)', fontFamily: 'var(--font-body)', overflow: 'hidden', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', background: 'radial-gradient(ellipse at center, #121a2b 0%, #070a12 75%)' }}>
-      {/* верх слева: машина, HP, эффекты */}
-      <div style={{ ...HUD, position: 'absolute', left: 10, top: 8, padding: '8px 12px', borderRadius: 14, minWidth: 200, maxWidth: '40vw' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
-          <span style={{ fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{tank?.nickname || 'Танк'}</span>
-          <span style={{ fontSize: 11, opacity: 0.65, whiteSpace: 'nowrap' }}>{def ? `${def.name} · ${CLASS_NAMES[def.class]}` : ''}{mode === 'teams' ? ' · команды' : ''}</span>
-        </div>
-        <div style={{ height: 12, borderRadius: 6, background: 'rgba(0,0,0,0.45)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)', position: 'relative', marginTop: 4 }}>
-          <div style={{ height: '100%', width: `${Math.max(0, hp / maxHp * 100)}%`, background: hp / maxHp > 0.5 ? 'linear-gradient(90deg,#22c55e,#4ade80)' : hp / maxHp > 0.25 ? 'linear-gradient(90deg,#d97706,#fbbf24)' : 'linear-gradient(90deg,#dc2626,#f87171)', transition: 'width 100ms' }} />
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800, textShadow: '0 1px 2px rgba(0,0,0,0.8)', fontVariantNumeric: 'tabular-nums' }}>{Math.ceil(hp)} / {maxHp}</div>
-        </div>
-        <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap', minHeight: 16 }}>
-          {chips.slice(0, 4).map(c => <Chip key={c.text} color={c.color}>{c.text}</Chip>)}
-          {reloadFrac < 1 && <span style={{ fontSize: 11, opacity: 0.75, fontVariantNumeric: 'tabular-nums', alignSelf: 'center' }}>перезарядка {(tank?.reload ?? 0).toFixed(1)} с</span>}
-        </div>
-      </div>
+      {/* верх слева: машина, HP, эффекты — перерисовывается только когда эти значения изменились */}
+      <TopLeftCard nickname={tank?.nickname || 'Танк'} tankName={def ? `${def.name} · ${CLASS_NAMES[def.class]}` : ''} teams={mode === 'teams'}
+        hp={Math.ceil(hp)} hpFrac={Math.max(0, hp / maxHp)} maxHp={maxHp} chips={stableChips} reloadText={reloadFrac < 1 ? `перезарядка ${(tank?.reload ?? 0).toFixed(1)} с` : ''} />
       {/* верх по центру: таймер и рядом кнопка реакции */}
-      <div style={{ ...HUD, position: 'absolute', left: '50%', top: 8, transform: 'translateX(-50%)', padding: '4px 16px', borderRadius: 999, fontSize: 22, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: (priv?.timeLeft ?? 99) <= 10 && status === 'playing' ? '#f87171' : '#fff' }}>
-        {fmtTime(priv?.timeLeft ?? 0)}
-      </div>
+      <TimerPill seconds={priv?.timeLeft ?? 0} low={(priv?.timeLeft ?? 99) <= 10 && status === 'playing'} />
       {onEmote && status === 'playing' && (
         <div style={{ position: 'absolute', left: '50%', top: 9, transform: 'translateX(calc(-50% + 62px))', zIndex: 70 }}>
           <ReactionButton onEmote={onEmote} emojis={emojis} />
         </div>
       )}
       {/* верх справа: счёт и погода */}
-      <div style={{ ...HUD, position: 'absolute', right: 10, top: 8, padding: '8px 12px', borderRadius: 14, textAlign: 'right', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
-        <div style={{ fontWeight: 800, fontSize: 14 }}>Уничтожено <b>{tank?.kills ?? 0}</b> · Смертей <b>{tank?.deaths ?? 0}</b>{tank?.captures ? ` · ⚑ ${tank.captures}` : ''}</div>
-        {mode === 'teams' && (priv?.gameMode === 'koth' || priv?.gameMode === 'ctf' || priv?.gameMode === 'squads' || priv?.gameMode === 'control' || priv?.gameMode === 'deathmatch') && (
-          <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
-            <span style={{ color: '#f87171' }}>🔴 {teamScore(priv, 'red')}</span>
-            <span style={{ opacity: 0.5 }}> : </span>
-            <span style={{ color: '#60a5fa' }}>{teamScore(priv, 'blue')} 🔵</span>
-            {priv?.flagTarget ? ` / ${priv.flagTarget}` : ''}
-          </div>
-        )}
-        <div style={{ opacity: 0.6, fontSize: 11, whiteSpace: 'nowrap' }}>{priv?.map?.name || ''}{priv?.weather && priv.weather !== 'clear' ? ` · ${WEATHER_LABEL(priv.weather)}` : ''}</div>
-      </div>
+      <ScoreCard kills={tank?.kills ?? 0} deaths={tank?.deaths ?? 0} captures={tank?.captures ?? 0} red={teamRed} blue={teamBlue} flagTarget={priv?.flagTarget ?? 0}
+        mapLine={`${priv?.map?.name || ''}${priv?.weather && priv.weather !== 'clear' ? ` · ${WEATHER_LABEL(priv.weather)}` : ''}`} />
       {/* откуда прилетело: стрелки вокруг центра */}
       <div style={{ position: 'absolute', left: '50%', top: '50%', width: 0, height: 0, pointerEvents: 'none' }}>
         {hits.filter(h => Date.now() - h.at < 900).map(h => (
@@ -333,6 +325,55 @@ export function TanksPhone({ myUserId, send, onEmote, emojis }: { myUserId: numb
 function Chip({ color, children }: { color: string; children: ReactNode }) {
   return <span style={{ fontSize: 11, color, fontWeight: 700, padding: '1px 7px', borderRadius: 999, background: `${color}1f`, border: `1px solid ${color}55`, whiteSpace: 'nowrap' }}>{children}</span>;
 }
+
+/* Карточки HUD мемоизированы: экран подписан на ленту ~10 раз в секунду, но перерисовывается
+   только та карточка, у которой изменились примитивные props (HP, таймер, счёт). */
+const TopLeftCard = memo(function TopLeftCard({ nickname, tankName, teams, hp, hpFrac, maxHp, chips, reloadText }: {
+  nickname: string; tankName: string; teams: boolean; hp: number; hpFrac: number; maxHp: number; chips: Array<{ color: string; text: string }>; reloadText: string;
+}) {
+  return (
+    <div style={{ ...HUD, position: 'absolute', left: 10, top: 8, padding: '8px 12px', borderRadius: 14, minWidth: 200, maxWidth: '40vw' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10 }}>
+        <span style={{ fontWeight: 800, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{nickname}</span>
+        <span style={{ fontSize: 11, opacity: 0.65, whiteSpace: 'nowrap' }}>{tankName}{teams ? ' · команды' : ''}</span>
+      </div>
+      <div style={{ height: 12, borderRadius: 6, background: 'rgba(0,0,0,0.45)', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.12)', position: 'relative', marginTop: 4 }}>
+        <div style={{ height: '100%', width: `${hpFrac * 100}%`, background: hpFrac > 0.5 ? 'linear-gradient(90deg,#22c55e,#4ade80)' : hpFrac > 0.25 ? 'linear-gradient(90deg,#d97706,#fbbf24)' : 'linear-gradient(90deg,#dc2626,#f87171)', transition: 'width 100ms' }} />
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800, textShadow: '0 1px 2px rgba(0,0,0,0.8)', fontVariantNumeric: 'tabular-nums' }}>{hp} / {maxHp}</div>
+      </div>
+      <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap', minHeight: 16 }}>
+        {chips.slice(0, 4).map(c => <Chip key={c.text} color={c.color}>{c.text}</Chip>)}
+        {reloadText && <span style={{ fontSize: 11, opacity: 0.75, fontVariantNumeric: 'tabular-nums', alignSelf: 'center' }}>{reloadText}</span>}
+      </div>
+    </div>
+  );
+});
+
+const TimerPill = memo(function TimerPill({ seconds, low }: { seconds: number; low: boolean }) {
+  const text = fmtTime(seconds);
+  return (
+    <div style={{ ...HUD, position: 'absolute', left: '50%', top: 8, transform: 'translateX(-50%)', padding: '4px 16px', borderRadius: 999, fontSize: 22, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: low ? '#f87171' : '#fff' }}>
+      {text}
+    </div>
+  );
+});
+
+const ScoreCard = memo(function ScoreCard({ kills, deaths, captures, red, blue, flagTarget, mapLine }: { kills: number; deaths: number; captures: number; red: string; blue: string; flagTarget: number; mapLine: string }) {
+  return (
+    <div style={{ ...HUD, position: 'absolute', right: 10, top: 8, padding: '8px 12px', borderRadius: 14, textAlign: 'right', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+      <div style={{ fontWeight: 800, fontSize: 14 }}>Уничтожено <b>{kills}</b> · Смертей <b>{deaths}</b>{captures ? ` · ⚑ ${captures}` : ''}</div>
+      {red && (
+        <div style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
+          <span style={{ color: '#f87171' }}>🔴 {red}</span>
+          <span style={{ opacity: 0.5 }}> : </span>
+          <span style={{ color: '#60a5fa' }}>{blue} 🔵</span>
+          {flagTarget ? ` / ${flagTarget}` : ''}
+        </div>
+      )}
+      <div style={{ opacity: 0.6, fontSize: 11, whiteSpace: 'nowrap' }}>{mapLine}</div>
+    </div>
+  );
+});
 
 /** Круглая кнопка действия: кольцо перезарядки, счётчик зарядов, подпись */
 function ActionButton({ icon, label, color, ready, cooldown, readyIn, activeUntil, now, onTap, count }: { icon: string; label: string; color: string; ready: boolean; cooldown: number; readyIn: number; activeUntil: number; now: number; onTap: () => void; count?: number }) {

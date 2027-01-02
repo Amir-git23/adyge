@@ -90,10 +90,39 @@ export const activeMatches = new Map<number, {
   moduleId: string; state: any; matchId: number; paused?: boolean;
   /** лимит частоты входов для модулей реального времени: userId → окно */
   rate?: Map<number, { start: number; n: number }>;
+  /** счётчик тактов реального времени: телефоны получают свой снимок не чаще ~17 раз в секунду */
+  tickNo?: number;
 }>();
 
-/** Такт для модулей реального времени (realtime.tickHz = 20) */
-export const REALTIME_TICK_MS = 50;
+/** Такт для модулей реального времени (realtime.tickHz = 50): шаг симуляции ≤ 20 мс */
+export const REALTIME_TICK_MS = 20;
+/** каждые столько тактов телефоны получают свой снимок (50 Гц / 3 ≈ 17 Гц — интерфейсу больше не нужно) */
+const PHONE_EVERY_TICKS = 3;
+/** лёгкая публичная выжимка для телефонов — не чаще раза в 500 мс (в бою телефон читает только game:private) */
+const PHONE_SLIM_EVERY_TICKS = 25;
+
+/** Кэш на секунду: состав комнаты и «дождь» косметики — не читать базу 50 раз в секунду на каждый матч */
+const roomAuxCache = new Map<number, { at: number; players: Array<{ user_id: number }>; rain: Record<number, any> }>();
+function roomPlayersCached(roomId: number): Array<{ user_id: number }> {
+  const t = now();
+  let c = roomAuxCache.get(roomId);
+  if (!c || t - c.at > 1000) {
+    const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(roomId) as Array<{ user_id: number }>;
+    c = { at: t, players, rain: null as any };
+    roomAuxCache.set(roomId, c);
+  }
+  return c.players;
+}
+function roomRainCached(roomId: number): Record<number, any> {
+  const t = now();
+  let c = roomAuxCache.get(roomId);
+  if (!c || t - c.at > 1000 || !c.rain) {
+    const rain = equippedRainMap(roomId);
+    c = { at: t, players: c?.players || roomPlayersCached(roomId), rain };
+    roomAuxCache.set(roomId, c);
+  }
+  return c.rain;
+}
 
 /** Провайдеры гаражей: модуль с полем loadouts получает в createState __loadouts и __catalog */
 export const loadoutProviders = new Map<string, { loadouts(userIds: number[]): Record<number, unknown>; catalog?(): unknown }>();
@@ -358,11 +387,12 @@ export function updateRoomSettings(roomId: number, settings: Record<string, any>
  * Выбор команды в лобби (командные игры — «Танки»): settings.teams — userId → 'red' | 'blue'.
  * Игрок выбирает себе; чужую команду меняет только модератор комнаты. Записи выбывших игроков убираются.
  */
-export function setRoomTeam(roomId: number, actorUserId: number, targetUserId: number, team: 'red' | 'blue' | null): RoomPublicState {
+export function setRoomTeam(roomId: number, actorUserId: number, targetUserId: number, team: 'red' | 'blue' | null, opts: { admin?: boolean } = {}): RoomPublicState {
   const room = getRoomById(roomId);
   if (!room) throw new AppError('ROOM_NOT_FOUND', 'Комната не найдена', 404);
   if (room.status !== 'lobby') throw new AppError('ROOM_STATUS_INVALID', 'Команды можно выбирать только в лобби', 409);
-  if (targetUserId !== actorUserId && !getModerator(roomId, actorUserId)) {
+  // админ-панель расставляет любых игроков (ведущий платформы)
+  if (targetUserId !== actorUserId && !opts.admin && !getModerator(roomId, actorUserId)) {
     throw new AppError('FORBIDDEN', 'Только модератор комнаты меняет команду другим игрокам', 403);
   }
   const present = new Set((db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(roomId) as Array<{ user_id: number }>).map(r => r.user_id));
@@ -721,10 +751,9 @@ export function broadcastGameState(roomId: number, io: any): void {
   const mod = gameModules.get(match.moduleId);
   if (!mod) return;
   const pv = mod.getPublicView(match.state);
-  pv.rain = equippedRainMap(roomId);
-  emitRealtimeAware(roomId, mod, pv, io);
-  const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL').all(roomId) as { user_id: number }[];
-  for (const p of players) {
+  pv.rain = roomRainCached(roomId);
+  emitRealtimeAware(roomId, mod, pv, io, match.tickNo || 0);
+  for (const p of roomPlayersCached(roomId)) {
     io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(match.state, p.user_id));
   }
 }
@@ -734,9 +763,11 @@ export function broadcastGameState(roomId: number, io: any): void {
  * Для модулей в реальном времени телефоны получают лёгкую выжимку: телефон в бою рисует лишь своё
  * состояние из game:private, а парсить десятки килобайт JSON двадцать раз в секунду ему ни к чему.
  */
-function emitRealtimeAware(roomId: number, mod: GameModule, pv: any, io: any): void {
+function emitRealtimeAware(roomId: number, mod: GameModule, pv: any, io: any, tickNo = 0): void {
   if (!mod.realtime) { io.to(`room:${roomId}`).emit('game:public', pv); return; }
   io.to(`tv:${roomId}`).emit('game:public', pv);
+  // телефонам в бою нужен только game:private; лёгкую выжимку шлём изредка (статус, настройки, карта)
+  if (tickNo % PHONE_SLIM_EVERY_TICKS !== 0) return;
   const slim: Record<string, unknown> = {};
   for (const k of ['game', 'status', 'elapsed', 'timeLeft', 'countdownLeft', 'map', 'weather', 'settings', 'rain']) if (pv[k] !== undefined) slim[k] = pv[k];
   const phones = io.to(`room:${roomId}`);
@@ -753,6 +784,8 @@ export function broadcastMatchUpdate(
   ended?: MatchEndInfo,
   /** Кто совершил действие — ему уходят события `error` (остальным — только публичные события) */
   actorUserId?: number,
+  /** телефоны получают свой снимок: в реальном времени — не каждый такт, а каждые PHONE_EVERY_TICKS */
+  opts: { phones?: boolean } = {},
 ): void {
   const io = (globalThis as any).__io;
   if (!io) return;
@@ -761,7 +794,7 @@ export function broadcastMatchUpdate(
 
   const pv = mod.getPublicView(state);
   // «Дождь» игроков (эмоции/аватарка/титул из магазина) — для речей и голосования на ТВ
-  pv.rain = equippedRainMap(roomId);
+  pv.rain = roomRainCached(roomId);
   // Обогащаем публичные события «дождём» игрока: speech_start/vote_cast —
   // дневные, публичные события, имена там уже открыты.
   const rain = pv.rain;
@@ -770,12 +803,13 @@ export function broadcastMatchUpdate(
       ev.data.rain = rain[ev.data.userId] || null;
     }
   }
-  emitRealtimeAware(roomId, mod, pv, io);
+  const tickNo = activeMatches.get(roomId)?.tickNo || 0;
+  emitRealtimeAware(roomId, mod, pv, io, tickNo);
 
-  const players = db.prepare('SELECT user_id FROM room_players WHERE room_id = ? AND left_at IS NULL')
-    .all(roomId) as { user_id: number }[];
-  for (const p of players) {
-    io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(state, p.user_id));
+  if (opts.phones !== false) {
+    for (const p of roomPlayersCached(roomId)) {
+      io.to(`user:${p.user_id}`).emit('game:private', mod.getPrivateView(state, p.user_id));
+    }
   }
 
   // ТВ-обзор турнира: комната — стол текущего тура → обновить сводку досок для всех ТВ этого турнира
@@ -909,11 +943,13 @@ export function tickRealtimeMatches(): void {
     try {
       const res = mod.onTick(match.state, now());
       match.state = res.state;
+      match.tickNo = (match.tickNo || 0) + 1;
       if (mod.isFinished(res.state)) {
         const ended = finishMatch(roomId, mod, match);
         broadcastMatchUpdate(roomId, match.moduleId, res.state, res.events || [], ended);
       } else {
-        broadcastMatchUpdate(roomId, match.moduleId, res.state, res.events || []);
+        // симуляция и снимок для ТВ — каждый такт (50 Гц); телефонам хватает ~17 снимков в секунду
+        broadcastMatchUpdate(roomId, match.moduleId, res.state, res.events || [], undefined, undefined, { phones: match.tickNo % PHONE_EVERY_TICKS === 0 });
       }
     } catch (e) {
       console.error('[tick-rt]', e);

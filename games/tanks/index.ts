@@ -1,7 +1,7 @@
 /**
  * Модуль игры «Танки» для платформы «Адыгэ»: телефон — джойстик, ТВ — экран.
  * Симуляция — в engine.ts, каталог машин и улучшений — в catalog.ts. Здесь: действия
- * игроков (вход с джойстика), тик 20 Гц, публичная вьюха для ТВ, приватная для телефона,
+ * игроков (вход с джойстика), тик 50 Гц, публичная вьюха для ТВ, приватная для телефона,
  * итоги по местам. Контракт — agent-ctx/7-tanks-contract.md.
  */
 import crypto from 'node:crypto';
@@ -23,12 +23,13 @@ const WEATHER_OPTIONS = [
 const MOD: GameModule = {
   id: 'tanks',
   name: 'Танки',
-  version: '4.0.0',
+  version: '4.1.0',
   minPlayers: 2,
   maxPlayers: 8,
 
-  /** Реальное время: сервер считает матч 20 раз в секунду, телефоны шлют вход до 30 раз в секунду */
-  realtime: { tickHz: 20, inputHz: MAX_INPUT_RATE_HZ },
+  /** Реальное время: сервер считает матч 50 раз в секунду (шаг ≤ 20 мс — управление мгновенное),
+   *  телефоны шлют вход до 60 раз в секунду */
+  realtime: { tickHz: 50, inputHz: MAX_INPUT_RATE_HZ },
   /** гараж игроков (выбранная машина и улучшения) — от серверного модуля tanks */
   loadouts: 'tanks',
 
@@ -155,7 +156,9 @@ const MOD: GameModule = {
       status: state.status,
       timeLeft: state.timeLeft,
       countdownLeft: state.countdownLeft,
-      // телефону хватает приватного снимка: время матча, погода и карта — тоже здесь
+      // телефону хватает приватного снимка: время матча, погода и карта — тоже здесь;
+      // serverNow — момент создания снимка ( QA «мгновенности управления» и синхронизация часов)
+      serverNow: Date.now(),
       elapsed: t,
       weather: state.weather,
       map: { id: state.map.id, name: state.map.name },

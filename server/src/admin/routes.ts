@@ -11,8 +11,9 @@ import {
 import { requireAdmin } from '../auth/middleware.ts';
 import {
   listRooms, createRoom, closeRoom, setActiveRoom, getRoomPublicState,
-  startMatch, restartRoom, updateRoomSettings,
+  startMatch, restartRoom, updateRoomSettings, activeMatches, emitToRoom, setRoomTeam,
 } from '../rooms/manager.ts';
+import { setMatchPaused } from '../rooms/moderation.ts';
 import { getBalance, credit, debit } from '../economy/wallet.ts';
 import { AppError } from '../utils/errors.ts';
 import { roomModeratorsRouter } from './room-moderators.ts';
@@ -307,7 +308,44 @@ adminRouter.post('/users/:id/case-limits', requireAdmin, (req, res, next) => {
 
 adminRouter.get('/rooms', requireAdmin, (_req, res) => {
   const rooms = listRooms();
-  res.json({ rooms: rooms.map((r: any) => getRoomPublicState(r.id)).filter(Boolean) });
+  res.json({
+    rooms: rooms.map((r: any) => {
+      const st = getRoomPublicState(r.id);
+      if (!st) return null;
+      // ход боя для карточки комнаты: время, отсчёт, пауза и режим (только лёгкие поля)
+      const m = activeMatches.get(r.id);
+      if (m?.state && typeof m.state.timeLeft === 'number') {
+        (st as any).match = {
+          timeLeft: Math.round(m.state.timeLeft), countdownLeft: Math.round(m.state.countdownLeft || 0), elapsed: Math.round(m.state.elapsed || 0),
+          paused: !!m.paused, gameMode: m.state.gameMode ?? null, status: m.state.status ?? 'playing',
+        };
+      }
+      return st;
+    }).filter(Boolean),
+  });
+});
+
+/** Пауза/продолжение боя из панели ведущего */
+adminRouter.post('/rooms/:id/pause', requireAdmin, (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const paused = req.body?.paused !== false;
+    if (!activeMatches.has(id)) throw new AppError('ROOM_STATUS_INVALID', 'Матч не активен', 409);
+    setMatchPaused(id, paused);
+    emitToRoom(id, 'game:event', { type: paused ? 'paused' : 'resumed', data: { by: 'Ведущий' } });
+    res.json({ ok: true, paused });
+  } catch (e) { next(e); }
+});
+
+/** Расстановка игроков по командам из панели ведущего (лобби командных игр) */
+adminRouter.patch('/rooms/:id/teams', requireAdmin, (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const body = z.object({ userId: z.number().int(), team: z.enum(['red', 'blue']).nullable() }).parse(req.body);
+    const state = setRoomTeam(id, req.adminUser!.userId, body.userId, body.team, { admin: true });
+    emitToRoom(id, 'room:state', state);
+    res.json({ ok: true, room: state });
+  } catch (e) { next(e); }
 });
 
 adminRouter.post('/rooms', requireAdmin, (req, res, next) => {

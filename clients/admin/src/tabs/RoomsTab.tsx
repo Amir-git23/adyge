@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { api } from '../api';
 import { TanksSettingsFields, TANKS_FORM_DEFAULTS, tanksSummary, TanksRoomSettings } from '../components/TanksSettings';
 import { toast } from '../components/Toast';
@@ -6,6 +6,7 @@ import {
   ChessSettingsFields, CHESS_DEFAULTS, chessSettingsFrom, chessRoomLabel, formatTimeControl, isDuelModule, DUEL_GAME_META,
 } from '../components/ChessSettings';
 import { isAdminMockHash, MOCK_MODULES, MOCK_ROOMS } from '../chessMock';
+import { GAME_MODES, MAPS, resolveTeams, parseTeamPrefs, type GameMode } from '../../../../games/tanks/engine';
 
 const AUL_DEFAULTS = {
   revealSeconds: 30,
@@ -69,20 +70,46 @@ const AUL_PRESETS: Array<{ id: string; name: string; desc: string; settings: any
   },
 ];
 
+/** иконка и короткое описание игры для плиток выбора */
+const GAME_META: Record<string, { icon: string; hint: string }> = {
+  mountain_aul: { icon: '🏔', hint: 'Роли на телефонах, обсуждение и голосование на общем экране' },
+  chess: { icon: '♞', hint: 'Партия с часами: доска на телефоне и на ТВ' },
+  checkers: { icon: '◉', hint: 'Русские шашки: доска на телефоне и на ТВ' },
+  tanks: { icon: '🪖', hint: 'Аркада в реальном времени: телефон — джойстик, ТВ — поле боя' },
+};
+const STATUS_META: Record<string, { label: string; color: string; bg: string }> = {
+  lobby: { label: 'Лобби · ждём игроков', color: '#b45309', bg: 'rgba(251,191,36,0.18)' },
+  playing: { label: 'Идёт партия', color: '#047857', bg: 'rgba(74,222,128,0.18)' },
+  finished: { label: 'Завершена', color: '#475569', bg: 'rgba(148,163,184,0.2)' },
+  closed: { label: 'Закрыта', color: '#64748b', bg: 'rgba(100,116,139,0.14)' },
+};
+const POLL_MS = 2000;
+
 export function RoomsTab() {
   const [rooms, setRooms] = useState<any[]>([]);
   const [modules, setModules] = useState<any[]>([]);
   const [selModule, setSelModule] = useState('');
-  const [modRoomId, setModRoomId] = useState<number | null>(null);
-  const [settingsRoomId, setSettingsRoomId] = useState<number | null>(null);
+  const [panel, setPanel] = useState<{ id: number; kind: 'settings' | 'mods' | 'teams' } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; text: string; confirmLabel: string; danger?: boolean; run: () => Promise<void> } | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [aulPreset, setAulPreset] = useState('standard');
   // Настройки шахмат для создаваемой комнаты (ключи — как в контракте §1)
   const [chessForm, setChessForm] = useState<any>(() => ({ ...CHESS_DEFAULTS }));
   const [tanksForm, setTanksForm] = useState<any>(() => ({ ...TANKS_FORM_DEFAULTS }));
+  const mock = isAdminMockHash();
+  const mod = (id: string) => modules.find(m => m.id === id);
   const isTanks = selModule === 'tanks';
   const isDuel = isDuelModule(selModule);
   const duelMeta = isDuel ? DUEL_GAME_META[selModule as 'chess' | 'checkers'] : null;
-  const mock = isAdminMockHash();
 
+  async function loadRooms() {
+    if (mock) { setRooms(MOCK_ROOMS); return; }
+    const r = await api('/api/admin/rooms');
+    const list = r.rooms.filter(Boolean);
+    // опрос каждые 2 с: если ничего не изменилось — состояние не трогаем, чтобы не мигать формами
+    setRooms(prev => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
+  }
   async function loadAll() {
     if (mock) {
       // мок без сервера (#rooms-mock): комната шахмат в лобби + комната «аула»
@@ -97,6 +124,11 @@ export function RoomsTab() {
     if (m.modules.length && !selModule) setSelModule(m.modules[0].id);
   }
   useEffect(() => { loadAll(); }, []);
+  useEffect(() => {
+    if (mock) return;
+    const id = setInterval(() => { loadRooms().catch(() => {}); }, POLL_MS);
+    return () => clearInterval(id);
+  }, [mock]);
 
   function selectModule(id: string) {
     setSelModule(id);
@@ -105,174 +137,430 @@ export function RoomsTab() {
 
   async function createRoom() {
     if (!selModule) return;
+    setCreating(true);
     try {
-      if (mock) { toast(`Комната «${modules.find(m => m.id === selModule)?.name || selModule}» создана (мок, без сервера)`, 'info'); return; }
-      await api('/api/admin/rooms', {
-        method: 'POST',
-        body: JSON.stringify({ gameModuleId: selModule, settings: isDuel ? { ...chessForm } : isTanks ? { ...tanksForm } : {} }),
-      });
-      await loadAll();
+      if (mock) { toast(`Комната «${mod(selModule)?.name || selModule}» создана (мок, без сервера)`, 'info'); return; }
+      const preset = AUL_PRESETS.find(p => p.id === aulPreset);
+      const settings = isDuel ? { ...chessForm } : isTanks ? { ...tanksForm } : selModule === 'mountain_aul' ? { ...(preset?.settings || {}) } : {};
+      const r = await api('/api/admin/rooms', { method: 'POST', body: JSON.stringify({ gameModuleId: selModule, settings }) });
+      await loadRooms();
+      const code = r?.room?.joinCode;
+      toast(code ? `Комната «${mod(selModule)?.name || selModule}» создана — код ${code}. Поделитесь кодом или выведите комнату на ТВ` : 'Комната создана');
+      // новую комнату сразу показываем на ТВ — игрокам проще подключиться по QR-коду
+      if (code && r?.room?.id) {
+        try { await api(`/api/admin/rooms/${r.room.id}/active`, { method: 'POST' }); await loadRooms(); } catch { /* не критично */ }
+      }
     } catch (e: any) { toast(e.message, 'error'); }
+    finally { setCreating(false); }
   }
-  async function makeActive(id: number) {
-    await api(`/api/admin/rooms/${id}/active`, { method: 'POST' });
-    loadAll();
+  async function run(label: string, fn: () => Promise<void>) {
+    try { await fn(); toast(label); await loadRooms(); } catch (e: any) { toast(e.message, 'error'); }
   }
-  async function startMatch(id: number) {
-    try {
-      await api(`/api/admin/rooms/${id}/start`, { method: 'POST' });
-      loadAll();
-    } catch (e: any) { toast(e.message, 'error'); }
-  }
-  async function closeRoom(id: number) {
-    if (!confirm('Закрыть комнату?')) return;
-    await api(`/api/admin/rooms/${id}/close`, { method: 'POST' });
-    loadAll();
-  }
-  async function restartRoom(id: number) {
-    if (!confirm('Начать новый раунд в этой комнате? Игроки останутся, игра начнётся заново из лобби.')) return;
-    try {
-      await api(`/api/admin/rooms/${id}/restart`, { method: 'POST' });
-      await loadAll();
-    } catch (e: any) { toast(e.message, 'error'); }
-  }
+  const makeActive = (id: number) => run('Комната выведена на ТВ', () => api(`/api/admin/rooms/${id}/active`, { method: 'POST' }));
+  const startMatch = (id: number) => run('Матч запущен', () => api(`/api/admin/rooms/${id}/start`, { method: 'POST' }));
+  const closeRoom = (r: any) => setConfirm({
+    title: `Закрыть комнату ${r.joinCode}?`, text: 'Игроки окажутся вне комнаты, текущий бой прервётся. Код перестанет работать.', confirmLabel: 'Закрыть комнату', danger: true,
+    run: async () => { await api(`/api/admin/rooms/${r.id}/close`, { method: 'POST' }); },
+  });
+  const restartRoom = (r: any) => setConfirm({
+    title: 'Вернуть комнату в лобби?', text: 'Игроки останутся на местах, партия начнётся заново. Турнирный стол перезапустить нельзя — следующую партию запускает менеджер турнира.', confirmLabel: 'Вернуть в лобби',
+    run: async () => { await api(`/api/admin/rooms/${r.id}/restart`, { method: 'POST' }); },
+  });
+  const setPaused = (r: any, paused: boolean) => run(paused ? 'Матч на паузе' : 'Матч продолжен', () => api(`/api/admin/rooms/${r.id}/pause`, { method: 'POST', body: JSON.stringify({ paused }) }));
+  const setTeam = (roomId: number, userId: number, team: 'red' | 'blue' | null) =>
+    api(`/api/admin/rooms/${roomId}/teams`, { method: 'PATCH', body: JSON.stringify({ userId, team }) }).then(loadRooms).catch((e: any) => toast(e.message, 'error'));
+  const togglePanel = (id: number, kind: 'settings' | 'mods' | 'teams') => setPanel(p => (p && p.id === id && p.kind === kind ? null : { id, kind }));
+  const copyCode = async (code: string) => {
+    try { await navigator.clipboard?.writeText(String(code)); toast(`Код ${code} скопирован`); } catch { toast(`Код комнаты: ${code}`, 'info'); }
+  };
+
+  // сортировка: комната на ТВ → лобби → в бою → завершённые; закрытые — в архив
+  const rank: Record<string, number> = { lobby: 0, playing: 0, finished: 2, closed: 3 };
+  const sorted = useMemo(() => [...rooms].sort((a, b) => (Number(!!b.isActive) - Number(!!a.isActive)) || (rank[a.status] ?? 1) - (rank[b.status] ?? 1) || (a.status === 'lobby' ? 0 : 0) || a.id - b.id), [rooms]);
+  const live = sorted.filter(r => r.status !== 'closed');
+  const archive = sorted.filter(r => r.status === 'closed');
+  const activeRoom = live.find(r => r.isActive);
+
+  const createCard = (
+    <CreateRoomCard
+      modules={modules} selModule={selModule} onSelect={selectModule} onCreate={createRoom} creating={creating}
+      isTanks={isTanks} isDuel={isDuel} duelMeta={duelMeta} chessForm={chessForm} setChessForm={setChessForm}
+      tanksForm={tanksForm} setTanksForm={setTanksForm} aulPreset={aulPreset} setAulPreset={setAulPreset} activeRoom={activeRoom}
+    />
+  );
 
   return (
-    <div>
-      <h1 style={{ fontSize: 26, marginBottom: 16 }}>Комнаты и игры</h1>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 20, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ opacity: 0.7 }}>Игра:</span>
-        <select value={selModule} onChange={e => selectModule(e.target.value)}
-          style={{ padding: 10, background: 'var(--bg-deep)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8 }}>
-          {modules.map(m => <option key={m.id} value={m.id}>{m.name} (v{m.version}, {m.min_players}-{m.max_players})</option>)}
-        </select>
-        <button onClick={createRoom} disabled={!selModule} style={btn}>Создать комнату</button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18, paddingBottom: 40 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
+        <div>
+          <h1 style={{ fontSize: 26, marginBottom: 6 }}>Комнаты и игры</h1>
+          <div style={{ fontSize: 13, opacity: 0.7, maxWidth: 720, lineHeight: 1.5 }}>
+            Создайте комнату и выведите её на ТВ — игроки подключаются по коду или QR-коду. Когда все соберутся, запустите матч.
+            {!mock && <span style={{ marginLeft: 8, opacity: 0.7 }}>· список обновляется автоматически</span>}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <StatChip label="Лобби" value={String(live.filter(r => r.status === 'lobby').length)} />
+          <StatChip label="В бою" value={String(live.filter(r => r.status === 'playing').length)} />
+          <StatChip label="На ТВ" value={activeRoom ? `код ${activeRoom.joinCode}` : '—'} accent />
+        </div>
       </div>
 
-      {/* Шахматы и шашки: настройки задаются сразу при создании — контроль, цвет, тай-брейк */}
+      {/* Пока нет ни одной открытой комнаты — сначала создание; когда комнаты есть — ведущему важнее
+          видеть их (кто собрался, идёт ли бой), поэтому список стоит выше, а «Новая комната» ниже */}
+      {live.length === 0 && createCard}
+
+      <div>
+        <div style={sectionTitleStyle}>Комнаты {live.length > 0 && <span style={{ opacity: 0.5, fontWeight: 500 }}>· {live.length}</span>}</div>
+        {live.length === 0 && (
+          <div style={{ ...cardStyle, padding: 28, textAlign: 'center', opacity: 0.75 }}>
+            <div style={{ fontSize: 34, marginBottom: 8 }}>🎲</div>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>Комнат пока нет</div>
+            <div style={{ fontSize: 13 }}>Выберите игру и нажмите «Создать комнату» — код для подключения появится здесь.</div>
+          </div>
+        )}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {live.map(r => (
+            <RoomCard
+              key={r.id} room={r} module={mod(r.gameModuleId)} panel={panel} onTogglePanel={togglePanel} onReload={loadRooms}
+              onMakeActive={() => makeActive(r.id)} onStart={() => startMatch(r.id)} onClose={() => closeRoom(r)} onRestart={() => restartRoom(r)}
+              onPaused={(p) => setPaused(r, p)} onTeam={(userId, team) => setTeam(r.id, userId, team)} onCopy={() => copyCode(r.joinCode)}
+            />
+          ))}
+        </div>
+        {archive.length > 0 && (
+          <div style={{ marginTop: 14 }}>
+            <button onClick={() => setShowArchive(v => !v)} style={{ ...linkBtn, fontSize: 13 }}>
+              {showArchive ? '▾' : '▸'} Закрытые комнаты ({archive.length})
+            </button>
+            {showArchive && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 10, opacity: 0.7 }}>
+                {archive.map(r => <RoomCard key={r.id} room={r} module={mod(r.gameModuleId)} panel={null} onTogglePanel={() => {}} onReload={loadRooms}
+                  onMakeActive={() => {}} onStart={() => {}} onClose={() => {}} onRestart={() => {}} onPaused={() => {}} onTeam={() => {}} onCopy={() => copyCode(r.joinCode)} />)}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {live.length > 0 && createCard}
+
+      {confirm && (
+        <ConfirmDialog title={confirm.title} text={confirm.text} confirmLabel={confirm.confirmLabel} danger={confirm.danger}
+          onCancel={() => setConfirm(null)}
+          onConfirm={async () => { const c = confirm; setConfirm(null); await run('Готово', c.run); }} />
+      )}
+    </div>
+  );
+}
+
+function StatChip({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, padding: '6px 12px', borderRadius: 999, border: `1px solid ${accent ? 'color-mix(in srgb, var(--accent) 45%, transparent)' : 'var(--border)'}`, background: accent ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'var(--surface)', fontVariantNumeric: 'tabular-nums' }}>
+      <span style={{ fontSize: 11, opacity: 0.65 }}>{label}</span>
+      <span style={{ fontSize: 14, fontWeight: 800, color: accent ? 'var(--accent-ink)' : 'var(--text)' }}>{value}</span>
+    </div>
+  );
+}
+
+/** Создание комнаты: выбор игры плитками → настройки → кнопка */
+function CreateRoomCard({ modules, selModule, onSelect, onCreate, creating, isTanks, isDuel, duelMeta, chessForm, setChessForm, tanksForm, setTanksForm, aulPreset, setAulPreset, activeRoom }: any) {
+  const steps = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, opacity: 0.6, letterSpacing: 1 }}>
+      <span>1 ИГРА</span><span>→</span><span>2 НАСТРОЙКИ</span><span>→</span><span>3 СОЗДАТЬ</span>
+    </div>
+  );
+  return (
+    <div style={{ ...cardStyle, borderColor: 'color-mix(in srgb, var(--accent) 35%, transparent)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+        <div style={{ fontSize: 15, fontWeight: 700 }}>Новая комната</div>
+        {steps}
+      </div>
+      {modules.length === 0 && <div style={{ fontSize: 13, opacity: 0.6 }}>Загрузка игр…</div>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, marginBottom: 14 }}>
+        {modules.filter(m => m.id !== '_template').map(m => {
+          const meta = GAME_META[m.id] || { icon: '🎮', hint: '' };
+          const on = m.id === selModule;
+          return (
+            <button key={m.id} onClick={() => onSelect(m.id)} aria-pressed={on}
+              style={{ textAlign: 'left', padding: 12, borderRadius: 14, cursor: 'pointer', border: on ? '2px solid var(--accent)' : '1px solid var(--border)', background: on ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'var(--surface-2)', color: 'var(--text)', transition: 'border-color 120ms, background 120ms', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+              <span style={{ fontSize: 26, lineHeight: 1 }}>{meta.icon}</span>
+              <span style={{ minWidth: 0, flex: 1 }}>
+                <span style={{ display: 'block', fontWeight: 800, fontSize: 14 }}>{m.name}</span>
+                <span style={{ display: 'block', fontSize: 11, opacity: 0.6, marginTop: 2, lineHeight: 1.35 }}>{meta.hint}</span>
+                <span style={{ display: 'inline-block', marginTop: 6, fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 999, background: on ? 'var(--accent)' : 'var(--surface-2)', color: on ? 'var(--on-accent)' : 'var(--text)', opacity: on ? 1 : 0.75 }}>
+                  {m.min_players === m.max_players ? `${m.min_players} игрока` : `${m.min_players}–${m.max_players} игроков`}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {isTanks && (
-        <div style={{ ...cardStyle, marginBottom: 20, borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
-          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>🪖 Танки — настройки новой комнаты</div>
-          <TanksSettingsFields form={tanksForm} set={(k, val) => setTanksForm((f: any) => ({ ...f, [k]: val }))} />
-          <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, fontSize: 12, opacity: 0.85, marginTop: 10 }}>
-            Итог: <b>{tanksSummary(tanksForm)}</b>. Все настройки можно изменить в лобби комнаты (кнопка «⚙ Настройки»).
+        <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-deep)', border: '1px solid var(--border-soft)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, opacity: 0.8 }}>Настройки боя</div>
+          <TanksSettingsFields form={tanksForm} set={(k: string, val: any) => setTanksForm((f: any) => ({ ...f, [k]: val }))} />
+          <div style={{ padding: '8px 10px', background: 'var(--surface-2)', borderRadius: 8, fontSize: 12, opacity: 0.85, marginTop: 10 }}>
+            Итог: <b>{tanksSummary(tanksForm)}</b>. Всё это можно изменить позже в настройках комнаты.
           </div>
         </div>
       )}
-
       {isDuel && duelMeta && (
-        <div style={{ ...cardStyle, marginBottom: 20, borderColor: 'color-mix(in srgb, var(--accent) 40%, transparent)' }}>
-          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>{duelMeta.icon} {duelMeta.name} — настройки новой комнаты</div>
-          <ChessSettingsFields form={chessForm} set={(k, val) => setChessForm((f: any) => ({ ...f, [k]: val }))} game={selModule as 'chess' | 'checkers'} />
-          <div style={{ padding: 10, background: 'var(--bg-deep)', borderRadius: 8, fontSize: 12, opacity: 0.85 }}>
+        <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-deep)', border: '1px solid var(--border-soft)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, opacity: 0.8 }}>{duelMeta.icon} Настройки партии</div>
+          <ChessSettingsFields form={chessForm} set={(k: string, val: any) => setChessForm((f: any) => ({ ...f, [k]: val }))} game={selModule as 'chess' | 'checkers'} />
+          <div style={{ padding: '8px 10px', background: 'var(--surface-2)', borderRadius: 8, fontSize: 12, opacity: 0.85, marginTop: 10 }}>
             Итог: <b>{formatTimeControl(chessForm.baseMinutes, chessForm.incrementSeconds)}</b>
             {' · '}{duelMeta.variantLabel(chessForm)}
             {' · '}{chessForm.tiebreak ? `Армагеддон ${chessForm.armageddon.whiteMinutes}+0 / ${chessForm.armageddon.blackMinutes}+0` : 'без тай-брейка'}
-            {' · '}цвет белых: {chessForm.whiteUserId === null ? 'случайно' : `игрок #${chessForm.whiteUserId}`}
-            . Все настройки можно изменить в лобби комнаты (кнопка «⚙ Настройки»).
+            . Цвет белых определится случайно; при желании зададите его в настройках комнаты.
           </div>
         </div>
       )}
-
-      <div style={cardStyle}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={theadRow}>
-              <th style={th}>ID</th><th style={th}>Код</th><th style={th}>Игра</th><th style={th}>Статус</th><th style={th}>Игроков</th><th style={th}>Активна</th><th style={th}>Действия</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rooms.map(r => (
-              <FragmentRow
-                key={r.id}
-                room={r}
-                onMakeActive={() => makeActive(r.id)}
-                onStart={() => startMatch(r.id)}
-                onClose={() => closeRoom(r.id)}
-                onRestart={() => restartRoom(r.id)}
-                onModerators={() => setModRoomId(modRoomId === r.id ? null : r.id)}
-                onSettings={() => setSettingsRoomId(settingsRoomId === r.id ? null : r.id)}
-                expandedMods={modRoomId === r.id}
-                expandedSettings={settingsRoomId === r.id}
-                onReload={loadAll}
-              />
+      {selModule === 'mountain_aul' && (
+        <div style={{ padding: 12, borderRadius: 12, background: 'var(--bg-deep)', border: '1px solid var(--border-soft)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, opacity: 0.8 }}>Темп игры</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {AUL_PRESETS.map(p => (
+              <button key={p.id} onClick={() => setAulPreset(p.id)} aria-pressed={aulPreset === p.id} title={p.desc}
+                style={{ ...smallBtn, background: aulPreset === p.id ? 'var(--accent)' : 'var(--surface-2)', color: aulPreset === p.id ? 'var(--on-accent)' : 'var(--text)', border: '1px solid var(--border)', fontWeight: 700 }}>
+                {p.name}
+              </button>
             ))}
-          </tbody>
-        </table>
+          </div>
+          <div style={{ fontSize: 12, opacity: 0.6, marginTop: 8 }}>{AUL_PRESETS.find(p => p.id === aulPreset)?.desc}. Роли, таймеры и голосование можно настроить в комнате после создания.</div>
+        </div>
+      )}
+      {selModule && !isTanks && !isDuel && selModule !== 'mountain_aul' && (
+        <div style={{ fontSize: 13, opacity: 0.65, padding: 10, background: 'var(--bg-deep)', borderRadius: 12 }}>У этой игры нет отдельных настроек — комната создаётся с правилами по умолчанию.</div>
+      )}
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 14, flexWrap: 'wrap' }}>
+        <button onClick={onCreate} disabled={!selModule || creating} style={{ ...btn, fontSize: 15, padding: '12px 22px', opacity: !selModule || creating ? 0.6 : 1 }}>
+          {creating ? 'Создание…' : '+ Создать комнату'}
+        </button>
+        <span style={{ fontSize: 12, opacity: 0.65 }}>
+          {activeRoom ? <>Сейчас на ТВ — комната {activeRoom.joinCode} ({activeRoom.gameName}). Новая комната займёт её место.</> : 'Новая комната сразу появится на общем экране с QR-кодом для подключения.'}
+        </span>
       </div>
     </div>
   );
 }
 
-function FragmentRow({
-  room: r, onMakeActive, onStart, onClose, onRestart, onModerators, onSettings,
-  expandedMods, expandedSettings, onReload,
-}: any) {
+/** Карточка комнаты: статус, код, настройки, игроки и действия по состоянию */
+function RoomCard({ room: r, module, panel, onTogglePanel, onReload, onMakeActive, onStart, onClose, onRestart, onPaused, onTeam, onCopy }: any) {
+  const status = STATUS_META[r.status] || { label: r.status, color: 'var(--text)', bg: 'var(--surface-2)' };
+  const minPlayers = module?.min_players ?? 2, maxPlayers = module?.max_players ?? 8;
+  const players: any[] = r.players || [];
+  const need = Math.max(0, minPlayers - players.length);
+  const closed = r.status === 'closed';
+  const match = r.match;
+  const teamsMode = r.gameModuleId === 'tanks' && (r.settings?.mode === 'teams' || r.settings?.gameMode === 'squads' || r.settings?.gameMode === 'ctf');
+  const balance = teamsMode ? teamBalance(r) : null;
+  const canStart = r.status === 'lobby' && need === 0 && !(balance && !balance.ok);
+  const startHint = r.status !== 'lobby' ? '' : need > 0 ? `Нужно ещё ${need} ${plural(need, ['игрок', 'игрока', 'игроков'])}` : balance && !balance.ok ? 'Команды не уравновешены — расставьте стороны' : match ? '' : 'Все игроки в сборе';
+  const chips = roomChips(r);
+  const toggle = (kind: 'settings' | 'mods' | 'teams') => () => onTogglePanel(r.id, kind);
+  const open = (kind: string) => panel && panel.id === r.id && panel.kind === kind;
+
   return (
-    <>
-      <tr style={tbodyRow}>
-        <td style={td}>{r.id}</td>
-        <td style={{ ...td, fontFamily: 'monospace', letterSpacing: 2 }}>{r.joinCode}</td>
-        <td style={td}>
-          {r.gameName}
-          {/* шахматы/шашки: контроль и вариант рядом с названием игры */}
-          {isDuelModule(r.gameModuleId) && (
-            <div style={{ marginTop: 3 }}>
-              <span style={{
-                display: 'inline-block', padding: '1px 8px', fontSize: 11, fontWeight: 700, borderRadius: 6,
-                background: 'color-mix(in srgb, var(--accent) 12%, transparent)', color: 'var(--accent-ink)',
-                border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)', fontVariantNumeric: 'tabular-nums',
-              }}>{chessRoomLabel(r.settings)}</span>
-            </div>
-          )}
-        </td>
-        <td style={td}>{r.status}</td>
-        <td style={td}>{r.players.length}</td>
-        <td style={td}>{r.isActive ? '✅' : ''}</td>
-        <td style={td}>
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-            {!r.isActive && r.status !== 'closed' && (
-              <button onClick={onMakeActive} style={smallBtn}>На ТВ</button>
-            )}
-            {r.status === 'lobby' && (
-              <>
-                <button onClick={onStart} style={{ ...smallBtn, background: 'var(--ok)' }}>Старт</button>
-                <button onClick={onSettings} style={{ ...smallBtn, background: 'var(--violet)', color: 'var(--on-accent)' }}>
-                  ⚙ Настройки
-                </button>
-              </>
-            )}
-            {r.status !== 'closed' && (
-              <>
-                <button onClick={onModerators} style={{ ...smallBtn, background: '#7c3aed', color: '#fff' }}>
-                  Модераторы
-                </button>
-                <button onClick={onClose} style={{ ...smallBtn, background: 'var(--danger)' }}>Закрыть</button>
-              </>
-            )}
-            {r.status === 'finished' && (
-              <button onClick={onRestart} style={{ ...smallBtn, background: 'var(--ok)' }}>
-                🔄 Рестарт в лобби
-              </button>
-            )}
+    <div style={{ ...cardStyle, padding: 16, opacity: closed ? 0.6 : 1, borderColor: r.isActive && !closed ? 'color-mix(in srgb, var(--ok) 55%, transparent)' : 'var(--border-soft)', boxShadow: r.isActive && !closed ? '0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent)' : undefined }}>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 34, lineHeight: 1, marginTop: 2 }}>{(GAME_META[r.gameModuleId] || { icon: '🎮' }).icon}</div>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 17, fontWeight: 800 }}>{r.gameName}</span>
+            <span style={{ padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 800, color: status.color, background: status.bg }}>{status.label}{match?.paused ? ' · пауза' : ''}</span>
+            {r.isActive && !closed && <span title="Комната показана на общем экране" style={{ padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 800, color: '#b91c1c', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)' }}>📺 На ТВ</span>}
+            {r.settings?.tournamentId != null && <span title="Стол турнира: перезапуск и реванш — только через менеджер турнира" style={{ padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: 'var(--surface-2)' }}>🏆 стол турнира</span>}
+            <span style={{ fontSize: 11, opacity: 0.45 }}>#{r.id}</span>
           </div>
-        </td>
-      </tr>
-      {expandedMods && (
-        <tr>
-          <td colSpan={7} style={{ background: 'var(--surface-2)', padding: 16 }}>
-            <ModeratorsPanel room={r} />
-          </td>
-        </tr>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+            {chips.map((c, i) => <span key={i} style={{ fontSize: 12, padding: '2px 9px', borderRadius: 8, background: 'var(--surface-2)', border: '1px solid var(--border-soft)', whiteSpace: 'nowrap' }}>{c}</span>)}
+          </div>
+        </div>
+        <button onClick={onCopy} title="Скопировать код" style={{ textAlign: 'right', background: 'transparent', border: '1px dashed var(--border)', borderRadius: 12, padding: '6px 14px', cursor: 'pointer', color: 'var(--text)' }}>
+          <div style={{ fontSize: 11, opacity: 0.55 }}>Код для подключения</div>
+          <div style={{ fontFamily: 'monospace', fontSize: 26, fontWeight: 800, letterSpacing: 4, lineHeight: 1.15 }}>{r.joinCode}</div>
+          <div style={{ fontSize: 11, opacity: 0.55 }}>⧉ скопировать</div>
+        </button>
+      </div>
+
+      {/* игроки */}
+      <div style={{ marginTop: 12 }}>
+        <div style={{ fontSize: 12, opacity: 0.6, marginBottom: 6 }}>
+          Игроки <b style={{ color: 'var(--text)' }}>{players.length}</b> / {maxPlayers}{players.length > 0 && players.some((p: any) => !p.online) ? ` · офлайн: ${players.filter((p: any) => !p.online).length}` : ''}
+          {r.status === 'lobby' && <> · готовы <b style={{ color: 'var(--text)' }}>{players.filter((p: any) => p.ready).length}</b></>}
+        </div>
+        {players.length === 0 ? (
+          <div style={{ fontSize: 13, opacity: 0.55, padding: '8px 0' }}>Никто ещё не подключился — выведите комнату на ТВ и назовите код.</div>
+        ) : (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {players.map((p: any) => {
+              const team = balance?.sides[p.userId];
+              return (
+                <span key={p.userId} title={`${p.nickname}${p.isModerator ? ' · модератор' : ''}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 10px 4px 6px', borderRadius: 999, background: 'var(--surface-2)', border: `1px solid ${team ? (team === 'red' ? 'rgba(239,68,68,0.5)' : 'rgba(59,130,246,0.5)') : 'var(--border-soft)'}`, fontSize: 13, opacity: p.online ? 1 : 0.5 }}>
+                  <span style={{ width: 22, height: 22, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: team ? (team === 'red' ? 'rgba(239,68,68,0.9)' : 'rgba(59,130,246,0.9)') : 'var(--accent)', color: '#fff', fontSize: 12, fontWeight: 800 }}>{p.avatarEmoji || (p.nickname || '?').slice(0, 1).toUpperCase()}</span>
+                  {p.nickname}
+                  {p.isModerator && <span title="Модератор">👑</span>}
+                  {r.status === 'lobby' && <span style={{ color: p.ready ? 'var(--ok)' : 'var(--text-muted)', fontSize: 11 }}>{p.ready ? '✓ готов' : 'ждёт'}</span>}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ход боя */}
+      {r.status === 'playing' && (
+        <div style={{ marginTop: 10, padding: '8px 12px', borderRadius: 10, background: 'var(--bg-deep)', fontSize: 13, display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+          {match ? (
+            <>
+              <span style={{ fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{match.countdownLeft > 0 ? `Отсчёт: ${Math.ceil(match.countdownLeft)}` : match.paused ? 'Пауза' : `Осталось ${fmtClock(match.timeLeft)}`}</span>
+              {match.gameMode && <span style={{ opacity: 0.6 }}>{GAME_MODES.find(g => g.id === match.gameMode)?.name}</span>}
+            </>
+          ) : <span style={{ opacity: 0.7 }}>Партия идёт — ходите на общем экране или в «Истории».</span>}
+          <span style={{ marginLeft: 'auto', fontSize: 12, opacity: 0.6 }}>Состояние на ТВ и телефонах — в реальном времени</span>
+        </div>
       )}
-      {expandedSettings && (
-        <tr>
-          <td colSpan={7} style={{ background: 'var(--surface-2)', padding: 16 }}>
-            <RoomSettingsPanel room={r} onSaved={onReload} />
-          </td>
-        </tr>
+
+      {/* действия */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 14 }}>
+        {r.status === 'lobby' && (
+          <>
+            <button onClick={onStart} disabled={!canStart} title={startHint} style={{ ...actionBtn, background: 'var(--ok)', opacity: canStart ? 1 : 0.55 }}>▶ Старт</button>
+            <span style={{ fontSize: 12, opacity: 0.6 }}>{startHint}</span>
+          </>
+        )}
+        {r.status === 'playing' && (
+          <button onClick={() => onPaused(!match?.paused)} style={actionBtn}>{match?.paused ? '▶ Продолжить' : '⏸ Пауза'}</button>
+        )}
+        {r.status === 'finished' && (
+          <button onClick={onRestart} disabled={r.settings?.tournamentId != null} title={r.settings?.tournamentId != null ? 'Стол турнира — следующую партию запускает менеджер турнира' : ''} style={{ ...actionBtn, background: 'var(--ok)', opacity: r.settings?.tournamentId != null ? 0.5 : 1 }}>🔄 Реванш в лобби</button>
+        )}
+        {!closed && r.status !== 'playing' && !r.isActive && (
+          <button onClick={onMakeActive} title="Показать комнату на общем экране с QR-кодом" style={actionBtn}>📺 На ТВ</button>
+        )}
+        {r.status === 'lobby' && (
+          <button onClick={toggle('settings')} style={{ ...actionBtn, background: open('settings') ? 'var(--violet)' : undefined }}>⚙ Настройки</button>
+        )}
+        {teamsMode && r.status === 'lobby' && (
+          <button onClick={toggle('teams')} style={{ ...actionBtn, background: open('teams') ? 'var(--violet)' : undefined }}>🔴🔵 Команды{balance && !balance.ok ? ' ⚠' : ''}</button>
+        )}
+        {!closed && (
+          <button onClick={toggle('mods')} style={{ ...actionBtn, background: open('mods') ? 'var(--violet)' : undefined }}>👑 Модераторы</button>
+        )}
+        {!closed && (
+          <button onClick={onClose} style={{ ...actionBtn, background: 'var(--danger)', marginLeft: 'auto' }}>Закрыть комнату</button>
+        )}
+      </div>
+
+      {open('settings') && r.status === 'lobby' && (
+        <div style={{ marginTop: 14, padding: 16, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--border-soft)' }}>
+          <RoomSettingsPanel room={r} onSaved={onReload} />
+        </div>
       )}
-    </>
+      {open('teams') && teamsMode && r.status === 'lobby' && (
+        <div style={{ marginTop: 14, padding: 16, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--border-soft)' }}>
+          <TeamsPanel room={r} balance={balance} onTeam={onTeam} />
+        </div>
+      )}
+      {open('mods') && (
+        <div style={{ marginTop: 14, padding: 16, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--border-soft)' }}>
+          <ModeratorsPanel room={r} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Расстановка по командам для «Танков»: кто выбрал сам, кого расставил ведущий */
+function TeamsPanel({ room, balance, onTeam }: { room: any; balance: any; onTeam: (userId: number, team: 'red' | 'blue' | null) => void }) {
+  const prefs = parseTeamPrefs(room.settings?.teams);
+  const players: any[] = room.players || [];
+  const col = (team: 'red' | 'blue', label: string, color: string) => (
+    <div style={{ flex: 1, minWidth: 220, padding: 12, borderRadius: 12, border: `1px solid ${color}66`, background: `${color}14` }}>
+      <div style={{ fontWeight: 800, fontSize: 13, color, marginBottom: 8 }}>{label} · {players.filter((p: any) => balance.sides[p.userId] === team).length}</div>
+      {players.filter((p: any) => balance.sides[p.userId] === team).map((p: any) => (
+        <div key={p.userId} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 0', borderBottom: '1px solid var(--border-soft)', fontSize: 13 }}>
+          <span style={{ flex: 1 }}>{p.nickname}{prefs[p.userId] ? <span style={{ fontSize: 11, opacity: 0.55 }}> · выбрал сам</span> : <span style={{ fontSize: 11, opacity: 0.55 }}> · автодбор</span>}</span>
+          <button onClick={() => onTeam(p.userId, team === 'red' ? 'blue' : 'red')} style={{ ...smallBtn, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)' }} title="Перевести в другую команду">→ {team === 'red' ? 'в синие' : 'в красные'}</button>
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <div>
+      <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>Команды · комната {room.joinCode}</div>
+      <div style={{ fontSize: 12, opacity: 0.65, marginBottom: 10, lineHeight: 1.5 }}>
+        Игроки выбирают сторону сами на телефоне; без выбора они добираются поровну. Вы можете перевести любого игрока — кнопка справа от имени.
+        {balance && !balance.ok && <div style={{ color: 'var(--danger)', fontWeight: 700, marginTop: 4 }}>⚠ Команды не уравновешены: красных {balance.red}, синих {balance.blue}. Бой не начнётся, пока не станет поровну.</div>}
+        {balance && balance.ok && <div style={{ color: 'var(--ok)', marginTop: 4 }}>Уравновешено: {balance.red} × {balance.blue}.</div>}
+      </div>
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        {col('red', 'Красные', '#ef4444')}
+        {col('blue', 'Синие', '#3b82f6')}
+      </div>
+      <button onClick={() => players.forEach((p: any) => prefs[p.userId] && onTeam(p.userId, null))} style={{ ...smallBtn, background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)', marginTop: 10 }}>↺ Сбросить выбор игроков (все — автодбор)</button>
+    </div>
+  );
+}
+
+/** стороны по правилам движка: выбранные — как выбрали, остальные добираются в меньшую команду */
+function teamBalance(room: any): { ok: boolean; red: number; blue: number; sides: Record<number, 'red' | 'blue'> } {
+  const players: Array<{ userId: number }> = (room.players || []).map((p: any) => ({ userId: p.userId }));
+  const sides = resolveTeams(players, 'teams', parseTeamPrefs(room.settings?.teams));
+  const out: Record<number, 'red' | 'blue'> = {};
+  players.forEach((p, i) => { out[p.userId] = sides[i]; });
+  const red = sides.filter(t => t === 'red').length, blue = sides.length - red;
+  return { ok: red === blue, red, blue, sides: out };
+}
+
+/** короткие плашки настроек комнаты */
+function roomChips(r: any): string[] {
+  const s = r.settings || {};
+  const out: string[] = [];
+  if (r.gameModuleId === 'tanks') {
+    const gm: GameMode | undefined = GAME_MODES.find(g => g.id === (s.gameMode || 'deathmatch'))?.id as GameMode | undefined;
+    const teamsOnly = s.gameMode === 'squads' || s.gameMode === 'ctf';
+    out.push(teamsOnly || s.mode === 'teams' ? 'Команды' : 'Каждый за себя');
+    if (s.gameMode && s.gameMode !== 'deathmatch') out.push(GAME_MODES.find(g => g.id === s.gameMode)?.name || s.gameMode);
+    out.push(`${s.gameMode === 'blitz' ? 60 : Math.round(s.durationS || 180)} с`);
+    if (MAPS[Number(s.mapId) || 0]) out.push(`карта ${MAPS[Number(s.mapId) || 0].name}`);
+    if (s.weather && s.weather !== 'auto') out.push(WEATHER_SHORT[s.weather] || s.weather);
+    out.push(s.upgrades === 'off' ? 'без улучшений' : s.upgrades === 'cap2' ? 'улучшения ≤ 2 ур.' : 'с улучшениями');
+    out.push(s.powerups === false ? 'без бонусов' : 'с бонусами');
+    void gm;
+  } else if (isDuelModule(r.gameModuleId)) {
+    out.push(chessRoomLabel(s));
+  } else if (r.gameModuleId === 'mountain_aul') {
+    const preset = AUL_PRESETS.find(p => p.id === 'standard');
+    void preset;
+    out.push(`альмастов ${s.mafiaCount ?? 1}`);
+    if (s.speechesEnabled === false) out.push('без выступлений');
+    out.push(`день ${Math.round((s.daySeconds ?? 120) / 60)} мин`);
+  }
+  return out.filter(Boolean);
+}
+const WEATHER_SHORT: Record<string, string> = { clear: 'ясно', rain: 'дождь', fog: 'туман', night: 'ночь', snow: 'снег' };
+function fmtClock(sec: number) { const t = Math.max(0, Math.round(sec)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }
+function plural(n: number, forms: [string, string, string]) { const m10 = n % 10, m100 = n % 100; return m10 === 1 && m100 !== 11 ? forms[0] : m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20) ? forms[1] : forms[2]; }
+
+/** Простое подтверждение «да / нет» (вместо системного confirm) */
+function ConfirmDialog({ title, text, confirmLabel, danger, onConfirm, onCancel }: { title: string; text: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<void>; onCancel: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div onClick={onCancel} style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(2,6,23,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }} role="dialog" aria-modal="true">
+      <div onClick={e => e.stopPropagation()} style={{ width: 'min(460px, 100%)', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 16, padding: 20, boxShadow: '0 20px 60px rgba(0,0,0,0.35)' }}>
+        <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 8 }}>{title}</div>
+        <div style={{ fontSize: 14, opacity: 0.8, lineHeight: 1.5 }}>{text}</div>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 18 }}>
+          <button onClick={onCancel} style={{ ...actionBtn, background: 'var(--surface-2)' }}>Отмена</button>
+          <button onClick={async () => { setBusy(true); try { await onConfirm(); } finally { setBusy(false); } }} disabled={busy} style={{ ...actionBtn, background: danger ? 'var(--danger)' : 'var(--ok)', opacity: busy ? 0.6 : 1 }}>{busy ? '…' : confirmLabel}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -862,10 +1150,15 @@ const cardStyle: CSSProperties = {
   background: 'linear-gradient(145deg, var(--surface) 0%, var(--bg-deep) 100%)',
   border: '1px solid var(--border-soft)', borderRadius: 18, padding: 18,
 };
-const theadRow: CSSProperties = { textAlign: 'left', fontSize: 12 };
-const tbodyRow: CSSProperties = { borderTop: '1px solid var(--surface-2)', fontSize: 12 };
-const th: CSSProperties = { padding: '8px 10px', fontWeight: 600 };
-const td: CSSProperties = { padding: '9px 10px' };
+/** кнопка действия в карточке: нейтральная, цвет — через background */
+const actionBtn: CSSProperties = {
+  padding: '8px 14px', fontSize: 13, fontWeight: 700,
+  background: 'var(--surface-2)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 10, cursor: 'pointer',
+  transition: 'filter 120ms, transform 80ms',
+};
+const linkBtn: CSSProperties = {
+  background: 'transparent', border: 'none', color: 'var(--text)', cursor: 'pointer', padding: '4px 6px', opacity: 0.8,
+};
 const btn: CSSProperties = {
   padding: '10px 18px', fontSize: 14, fontWeight: 700,
   background: 'linear-gradient(90deg,var(--accent),var(--violet))', color: 'var(--accent-text)',

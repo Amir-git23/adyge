@@ -1,6 +1,24 @@
 # Task 7 — «Танки»: аркада в реальном времени (телефон — джойстик, ТВ — экран) + гараж
 
-## Status: DONE (v4.0 — v3 + команды из лобби, «Звенья 2×2 / 3×3», «Царь горы», «Захват флага», реакции во всех играх)
+## Status: DONE (v4.1 — мгновенное управление и лёгкий телефон; v4.0 — команды из лобби, «Звенья 2×2 / 3×3», «Царь горы», «Захват флага», реакции во всех играх)
+
+## v4.1 (что изменено)
+- **Тик сервера 50 Гц**: `REALTIME_TICK_MS = 20` (manager), `realtime: { tickHz: 50, inputHz: 60 }`, `MAX_INPUT_RATE_HZ = 60`.
+  `advance()` шагает по STEP (1/20 с) — тик 20 мс — это полшага, шаги накапливаются до целого (детерминизм сохранён).
+- **Вход применяется сразу** в `handleGameInput` (без ожидания тика), поэтому джойстик → сервер → ТВ ≈ 20 мс + сеть.
+- **Телефонам меньше данных**: `broadcastMatchUpdate(..., { phones })` — `game:private` каждые 3-й тик (~17 Гц),
+  slim `game:public` в `room:` — каждые 25-й тик (2 Гц); ТВ получает полный снимок каждый тик. `activeMatches[].tickNo`.
+- **Кэш комнаты**: `roomPlayersCached` / `roomRainCached` (TTL 1 с) — рассылка не делает SELECT по БД на каждом тике.
+- **ТВ**: `RENDER_DELAY_MS = 40` (было 70), React уведомляется не чаще 80 мс (`NOTIFY_MS`), свечение (снайпер, огни
+  карты, бонусы, мины, снаряды, туман) — готовые спрайты `glowSprite()` вместо `shadowBlur`/`createRadialGradient` на кадр.
+- **Телефон**: вход отправляется при изменении (лимит 60/с), напоминание об удерживаемых командах — 10/с (было 25/с);
+  джойстик кэширует геометрию на время касания (`rectRef`, `knobRef`); карточки HUD (`TopLeftCard`, `TimerPill`,
+  `ScoreCard`) мемоизированы — лента 17 Гц перерисовывает только изменившуюся карточку.
+- Админка «Комнаты и игры» (v4.1): статистика сверху (Лобби / В бою / На ТВ), карточки комнат по статусу
+  (активные → лобби → в бою → архив закрыт), создание комнаты плитками игр, панель «Команды» (🔴/🔵/авто, баланс,
+  блокировка старта при перевесе), пауза/продолжение, реванш, диалог подтверждения вместо `confirm`.
+  Сервер: `GET /api/admin/rooms` отдаёт `match { timeLeft, countdownLeft, elapsed, paused, gameMode, status }`,
+  `POST /rooms/:id/pause { paused }`, `PATCH /rooms/:id/teams { userId, team }` (админ обходит проверку модератора).
 
 ## v4.0 (что добавлено)
 - `settings.gameMode`: + `squads` | `koth` | `ctf` (`GAME_MODES` — 9). `TEAM_ONLY_MODES` (squads, ctf) принудительно
@@ -93,17 +111,17 @@
     свои снаряды пролетают свою турель; убийство турелью — в зачёт владельцу (`kill.byTurret`).
   - **Погода и зоны**: `WEATHER` (clear/rain/fog/night/snow: скорость, инерция «grip», дальность, дым, дальность
     турелей), `ZONE_FX` (water/mud/ice), настройка комнаты `weather: 'auto' | …`.
-- `games/tanks/index.ts` — GameModule v2.0.0: `realtime {tickHz: 20, inputHz: 30}`, `loadouts: 'tanks'`,
+- `games/tanks/index.ts` — GameModule (v4.1.0): `realtime {tickHz: 50, inputHz: 60}`, `loadouts: 'tanks'`,
   `settingsSchema` (включая `weather`), `getPublicView` (игроки с guard/rage/dash/sniper/ammo/captures, снаряды с
   `kind`/`bounces`, `obstacles`, `obstaclesVersion`, `zones`, `weather`, `turrets`, `mines`, `smokes`),
   `getPrivateView` (`tank.ability`, `tank.ammo`, `mines`, `smokes`, `deployReadyIn`, `board[].c`), `getResults`
   (stats.captures, stats.turrets).
 - Контракт `shared/src/index.ts`: `validateStart?`, `realtime?`, `onInput?`, `loadouts?`.
-- Сервер: `handleGameInput` (лимит inputHz/с на игрока, без рассылки), `tickRealtimeMatches` (50 мс, пауза замораживает),
+- Сервер: `handleGameInput` (лимит inputHz/с на игрока, без рассылки), `tickRealtimeMatches` (20 мс, пауза замораживает),
   `registerLoadoutProvider('tanks', …)` → `options.__loadouts/__catalog` в `createState`;
   `server/src/tanks/garage.ts` — таблицы `tank_garage`, `tank_upgrades`, `tank_selected`; каталог с правками
   (`system_settings.tanks.catalog`); роуты `/api/tanks/*`, `/api/admin/tanks/*`. Покупки — через `debit`.
-- ТВ: `clients/tv/src/Tanks.tsx` (Canvas 60 к/с, интерполяция снимков 20 Гц, эффекты, HUD, WebAudio), `tanksFeed.ts`,
+- ТВ: `clients/tv/src/Tanks.tsx` (Canvas 60 к/с, интерполяция снимков 50 Гц с задержкой 40 мс, эффекты, HUD, WebAudio), `tanksFeed.ts`,
   `tanksMock.ts` (`/tv/#tanks-mock?n=6&mode=teams&map=5`). С v2: статичный слой перерисовывается по
   `obstaclesVersion`; турели (тумба, ствол, кольцо владельца, дуга захвата, прочность, остов с отсчётом), мины, дым,
   7 иконок бонусов, цвета снарядов по типу, щит/ярость/снайперский оверлеи, ночь (тёмный слой с «фарами» через
@@ -124,7 +142,7 @@
 - Вход игрока: `game:input { input: { move: {x,y}, aim: number|null, fire: boolean, ability?: boolean,
   drop?: 'mine'|'smoke'|null, ammo?: 'std'|'ap'|'he' } }` → `onInput`; без ack, без рассылки. `ability` и `drop`
   срабатывают на фронт (false → true), `ammo` хранится пока приходит во входе.
-- Сервер → клиенты 20 Гц: `game:public` и `game:private` (см. вьюхи выше). Для модулей `realtime` полный
+- Сервер → клиенты 50 Гц: `game:public` и `game:private` (см. вьюхи выше; телефонам — `game:private` каждые 3-й тик, выжимка `game:public` — каждые 25-й). Для модулей `realtime` полный
   `game:public` уходит только в комнату `tv:${roomId}` (ТВ подключаются к ней в `tv:subscribe`), а телефонам в
   `room:${roomId}` — выжимка (`game, status, elapsed, timeLeft, countdownLeft, map, weather, settings, rain`);
   телефон в бою пользуется только `game:private` (там есть `elapsed`, `weather`, `map`, `mode`). Лента телефона

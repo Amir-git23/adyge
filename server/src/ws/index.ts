@@ -179,7 +179,7 @@ export function setupWS(httpServer: HttpServer) {
       ack?.({ ok: true });
     });
 
-    // Джойстик («Танки»): быстрый вход без подтверждения; состояние придёт тиком (20 Гц)
+    // Джойстик («Танки»): быстрый вход без подтверждения; состояние придёт тиком (50 Гц)
     socket.on('game:input', (payload: { input: any } = { input: null }) => {
       if (!userId) return;
       const room = getUserActiveRoom(userId);
